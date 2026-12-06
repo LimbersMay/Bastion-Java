@@ -43,8 +43,10 @@
 
 	// Los dos guerreros, delante, pegados al muro por dentro: aguantan la brecha. Detrás, los soldados a lo largo del
 	// pasaje. Los tiradores solo disparan a lo que ven y desde el paso de ronda no se ve nada (el parapeto tapa la
-	// subida y el pasaje queda debajo): un pirómano y un arquero van en lo alto de la torre de la esquina, que ve la
-	// puerta y parte de la subida, y otros dos al final del pasaje, en el patio, que ven casi todo el pasaje.
+	// subida y el pasaje queda debajo): un pirómano va en lo alto de la torre de la esquina, y los arqueros y el otro
+	// pirómano al final del pasaje, en el patio, que ven casi todo el pasaje. El arquero de la torre bajó al pasaje
+	// (Limbers, 2026-12-06): desde arriba no se ve el pie de la puerta y en la partida no soltó ni una flecha, ni con
+	// alcance 28. Queda pendiente comprobar el pirómano de la torre cuando tenga rol.
 	"allies": [
 		{ "unit": "ally_warrior", "at": [-289.5, 125, 205.5] },
 		{ "unit": "ally_warrior", "at": [-289.5, 125, 211.5] },
@@ -56,7 +58,7 @@
 		{ "unit": "ally_soldier", "at": [-295.5, 126, 209.5] },
 		{ "unit": "ally_pyromancer", "at": [-284.5, 150, 212.5] },
 		{ "unit": "ally_pyromancer", "at": [-310.5, 128, 203.5] },
-		{ "unit": "ally_archer", "at": [-283.5, 149, 213.5] },
+		{ "unit": "ally_archer", "at": [-310.5, 128, 203.5] },
 		{ "unit": "ally_archer", "at": [-312.5, 129, 207.5] },
 	],
 
@@ -76,9 +78,8 @@
 		{ "at": [-294.5, 126, 204.5], "kind": "side" },
 		{ "at": [-294.5, 126, 210.5], "kind": "side" },
 		{ "at": [-298.5, 127, 207.5], "kind": "side" },
-		// Para los que disparan, donde ven algo: lo alto de la torre de la esquina sureste y el final del pasaje.
-		{ "at": [-284.5, 150, 212.5], "kind": "high" },
-		{ "at": [-283.5, 149, 213.5], "kind": "high" },
+		// Para los que disparan, donde ven algo: el final del pasaje. Lo alto de la torre de la esquina sureste no es
+		// puesto: no ve el pie de la puerta y los refuerzos subirían a no disparar.
 		{ "at": [-310.5, 128, 203.5], "kind": "high" },
 		{ "at": [-312.5, 129, 207.5], "kind": "high" },
 	],

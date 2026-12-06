@@ -42,7 +42,7 @@ object DebugView {
 	}
 
 	private fun drawRoutes(level: ServerLevel) {
-		for (invader in level.getEntities(BastionEntities.INVADER_SOLDIER.type) { it.isAlive }) {
+		for (invader in level.getEntities(BastionEntities.INVADER_SOLDIER.type) { it.isAlive && it.hasAssault }) {
 			val route = invader.assault.plannedRoute
 			for (k in invader.assault.routeIndex until route.size) {
 				val step = route[k]

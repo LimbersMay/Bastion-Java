@@ -8,9 +8,13 @@ import kotlin.math.floor
 
 /**
  * Avanza siguiendo el campo de flujo de su batalla: mira la flecha de su casilla y anda hacia la siguiente. No calcula
- * ninguna ruta: por eso 200 unidades cuestan casi lo mismo que una. Solo cuando no tiene enemigo asignado.
+ * ninguna ruta: por eso 200 unidades cuestan casi lo mismo que una. Solo cuando no está peleando (`engaged`).
  */
-class FlowFieldGoal(private val unit: SiegeUnit) : Goal() {
+class FlowFieldGoal(
+	private val unit: SiegeUnit,
+	/** Si está ocupado peleando: entonces no avanza. El soldado, con enemigo; el arquero, solo si tiene tiro. */
+	private val engaged: () -> Boolean = { unit.target?.isAlive == true },
+) : Goal() {
 	init {
 		setFlags(EnumSet.of(Flag.MOVE))
 	}
@@ -28,7 +32,7 @@ class FlowFieldGoal(private val unit: SiegeUnit) : Goal() {
 		return if (after != null && after.y == here && next.y == here) after else next
 	}
 
-	override fun canUse(): Boolean = unit.battle != null && unit.target?.isAlive != true && nextCell() != null
+	override fun canUse(): Boolean = unit.battle != null && !engaged() && nextCell() != null
 
 	override fun canContinueToUse(): Boolean = canUse()
 

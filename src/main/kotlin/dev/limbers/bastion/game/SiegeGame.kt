@@ -11,7 +11,7 @@ import dev.limbers.bastion.core.game.SiegeEvent
 import dev.limbers.bastion.core.game.SiegeState
 import dev.limbers.bastion.core.map.MapDef
 import dev.limbers.bastion.core.map.Pos
-import dev.limbers.bastion.core.map.PostKind
+import dev.limbers.bastion.core.map.PostAssignment
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wave.SpawnOrder
@@ -22,6 +22,7 @@ import dev.limbers.bastion.map.BastionMaps.toBlockPos
 import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.unit.Invader
+import dev.limbers.bastion.unit.InvaderArcher
 import dev.limbers.bastion.unit.SiegeUnit
 import dev.limbers.bastion.world.LevelCells
 import net.minecraft.core.BlockPos
@@ -84,7 +85,6 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 	private var nextReinforcement = 0L
 	private var reinforcementCursor = 0
 	private val reinforcementUnits = map.reinforcements?.units.orEmpty().filter { BastionEntities.byId(it) != null }
-	private val reinforcementPosts = map.defensePosts.filter { it.kind != PostKind.HIGH }
 
 	private val gateWalls: List<Wall> = map.gates.flatMap { it.walls }
 
@@ -218,9 +218,14 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 		val gate = map.gates.firstOrNull()
 		for ((_, order) in due) {
 			val invader = spawn(order.unit, map.invaderSpawns[order.pointIndex]) as? Invader ?: continue
-			// Con la puerta cerrada no hay campo de flujo hasta él: planea su ruta hasta dentro de la puerta y la pica.
-			invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
-			invader.digArea = { x, y, z -> digBoxes.any { it.minX <= x && x <= it.maxX && it.minY <= y && y <= it.maxY && it.minZ <= z && z <= it.maxZ } }
+			if (invader is InvaderArcher) {
+				// El arquero no pica: con la puerta cerrada se acerca hasta delante de ella y dispara desde fuera.
+				invader.destination = gate?.outside?.let { Vec3(it.x, it.y, it.z) }
+			} else {
+				// Con la puerta cerrada no hay campo de flujo hasta él: planea su ruta hasta dentro de la puerta y la pica.
+				invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
+				invader.digArea = { x, y, z -> digBoxes.any { it.minX <= x && x <= it.maxX && it.minY <= y && y <= it.maxY && it.minZ <= z && z <= it.maxZ } }
+			}
 			invaderSpawnTicks.add(ticks)
 		}
 	}
@@ -235,18 +240,21 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 			val i = reinforcementCursor++
 			val defender = spawn(reinforcementUnits[i % reinforcementUnits.size], r.spawns[i % r.spawns.size]) as? Defender ?: return@repeat
 			reserve--
-			// Sale del patio y va andando a un puesto con sitio (ReturnToPostGoal); sin sitio, espera en el patio.
-			defender.post = freePost() ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition()
+			// Sale del patio y va andando a un puesto con sitio (ReturnToPostGoal): los arqueros, al alto más cercano; los
+			// demás, a la puerta. Sin sitio, espera en el patio.
+			defender.post = postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition()
 			defender.postRadius = POST_RADIUS
 		}
 		if (count > 0) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $count refuerzos (quedan $reserve)")
 	}
 
-	/** El primer puesto de tierra (frente o lado) con plazas libres, contando a los aliados que ya lo tienen. */
-	private fun freePost(): BlockPos? = reinforcementPosts.firstOrNull { p ->
-		val pos = p.at.toBlockPos()
-		battle.defenders.count { it.post == pos } < p.slots
-	}?.at?.toBlockPos()
+	/** Puesto con plaza para un aliado nuevo (`PostAssignment`), contando a los aliados que ya lo tienen; nulo si no hay. */
+	private fun postFor(defender: Defender): BlockPos? {
+		val posts = map.defensePosts
+		val occupied = posts.map { p -> p.at.toBlockPos().let { pos -> battle.defenders.count { it !== defender && it.post == pos } } }
+		val from = defender.position().let { Pos(it.x, it.y, it.z) }
+		return PostAssignment.choose(posts, occupied, defender.unit.ranged != null, from)?.let { posts[it].at.toBlockPos() }
+	}
 
 	/**
 	 * Hace nacer una unidad en un punto del mapa y la mete en la batalla; nula si su rol aún no existe. Si a los pies hay

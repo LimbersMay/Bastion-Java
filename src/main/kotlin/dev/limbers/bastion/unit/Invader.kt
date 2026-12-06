@@ -23,7 +23,7 @@ import net.minecraft.world.phys.Vec3
  * mismo planea: camina, pica o pone escaleras, con su hacha o sus escaleras en la mano. En una batalla grande sigue
  * el campo de flujo de la batalla (`FlowFieldGoal`) y pelea con quien le asigne el director.
  */
-class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) : SiegeUnit(type, level, unit) {
+open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) : SiegeUnit(type, level, unit) {
 	/** Escaleras de mano que lleva. Cada una que coloca se gasta: no hay escaleras infinitas. */
 	var ladders: Int = 0
 
@@ -48,6 +48,9 @@ class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) : Sieg
 	 */
 	lateinit var assault: AssaultGoal
 		private set
+
+	/** Si tiene `AssaultGoal` (los arqueros no la tienen: no pican ni ponen escaleras). */
+	val hasAssault: Boolean get() = ::assault.isInitialized
 
 	override fun registerGoals() {
 		assault = AssaultGoal(this)

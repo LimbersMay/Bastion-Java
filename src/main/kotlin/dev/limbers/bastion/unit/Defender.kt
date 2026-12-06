@@ -17,7 +17,7 @@ import net.minecraft.world.level.Level
 /**
  * Defensor aliado cuerpo a cuerpo (de momento, el soldado aliado de `Units`). De momento aguanta en su puesto (`post`) y pelea con quien llegue a él.
  */
-class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef) : SiegeUnit(type, level, unit) {
+open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef) : SiegeUnit(type, level, unit) {
 	/** Su puesto: pelea con quien llegue a él y vuelve a él. Nulo: pelea donde sea. */
 	var post: BlockPos? = null
 

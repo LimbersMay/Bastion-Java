@@ -14,7 +14,7 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.level.Level
 
 /**
- * Registro de las entidades del mod: una por ficha de `Units` **cuyo rol ya existe** (de momento, los soldados).
+ * Registro de las entidades del mod: una por ficha de `Units` **cuyo rol ya existe** (de momento, soldados y arqueros).
  * Las demás fichas se registran cuando llegue su rol: una unidad sin comportamiento no debe poder nacer.
  */
 object BastionEntities {
@@ -23,8 +23,10 @@ object BastionEntities {
 
 	val INVADER_SOLDIER = register(Units.INVADER_SOLDIER, ::Invader, Invader::createAttributes)
 	val ALLY_SOLDIER = register(Units.ALLY_SOLDIER, ::Defender, Defender::createAttributes)
+	val INVADER_ARCHER = register(Units.INVADER_ARCHER, ::InvaderArcher, InvaderArcher::createAttributes)
+	val ALLY_ARCHER = register(Units.ALLY_ARCHER, ::AllyArcher, AllyArcher::createAttributes)
 
-	val ALL: List<Registered<*>> = listOf(INVADER_SOLDIER, ALLY_SOLDIER)
+	val ALL: List<Registered<*>> = listOf(INVADER_SOLDIER, ALLY_SOLDIER, INVADER_ARCHER, ALLY_ARCHER)
 
 	/** La entidad registrada para esa ficha, o nula si su rol aún no existe (no puede nacer). */
 	fun byId(id: String): Registered<*>? = ALL.firstOrNull { it.unit.id == id }

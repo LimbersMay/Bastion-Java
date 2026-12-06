@@ -88,6 +88,8 @@ En especial, no se rehacen: marcadores (`bastion:waypoint`), etiquetas como filt
 | Arquero invasor | Invasor | Arquero | 24 | 3 | 0,26 | Arco | Flecha de 4, cada 2-3 s, a 20 bloques; nunca apunta al muro |
 
 - **Variación:** ±10 % de vida al nacer y ±10 % en cada golpe; las cifras de 2-3 quedan fijas.
+- **Vida por 2 en Java** (Limbers, 2026-11-07): con la de la tabla, un duelo entre soldados duraba de 3 a 4,7 s
+  (la regla es de 6 a 10,5 s). Ver `Units.HEALTH_SCALE`.
 - **Velocidad:** el valor de Bedrock está en la misma escala que el atributo de velocidad de Java (el zombi va a
   0,23). Comprobar que se siente igual.
 - **Familias:** los aliados atacan a los monstruos del juego (después de los invasores), y los monstruos los

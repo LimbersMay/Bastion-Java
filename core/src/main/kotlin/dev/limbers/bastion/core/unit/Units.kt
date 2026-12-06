@@ -47,28 +47,37 @@ data class UnitDef(
 
 /**
  * Las unidades de Bastion, con las cifras de Bedrock (`../Bastion/scripts/units/catalog.ts`, v0.1.55), que eligió
- * Limbers. Añadir una unidad: una ficha aquí, sus skins en `assets/bastion/textures/entity/` y su nombre en los
- * idiomas; si su rol ya existe en el mod, se registra en `BastionEntities`.
+ * Limbers; la vida, multiplicada por `HEALTH_SCALE`. Añadir una unidad: una ficha aquí, sus skins en
+ * `assets/bastion/textures/entity/` y su nombre en los idiomas; si su rol ya existe en el mod, se registra en
+ * `BastionEntities`.
  */
 object Units {
-	val ALLY_SOLDIER = UnitDef("ally_soldier", Side.ALLY, Role.MELEE, health = 60.0, damage = 10.0, speed = 0.29, weapon = "minecraft:iron_sword", skins = 4)
+	/**
+	 * La vida de Bedrock se multiplica por esto (Limbers, 2026-11-07). En Java, con el golpe de la ficha y un golpe por
+	 * segundo, un duelo entre soldados duraba de 3 a 4,7 s; su regla es de 6 a 10,5 s. Se sube la vida y no se baja el
+	 * golpe, para que cada golpe siga pareciendo fuerte. Un solo factor para todas: así se mantiene el equilibrio entre
+	 * ellas. Con arqueros y magos habrá que ver si sus flechas y proyectiles (que no cambian) se quedan cortos.
+	 */
+	const val HEALTH_SCALE = 2.0
+
+	val ALLY_SOLDIER = UnitDef("ally_soldier", Side.ALLY, Role.MELEE, health = 60.0 * HEALTH_SCALE, damage = 10.0, speed = 0.29, weapon = "minecraft:iron_sword", skins = 4)
 
 	/** El tanque de la brecha (Limbers, 2026-11-06): más vida y golpe, más lento, y no lo empujan. */
-	val ALLY_WARRIOR = UnitDef("ally_warrior", Side.ALLY, Role.MELEE, health = 80.0, damage = 13.0, speed = 0.26, weapon = "minecraft:iron_axe", skins = 4, knockbackResistance = 1.0)
+	val ALLY_WARRIOR = UnitDef("ally_warrior", Side.ALLY, Role.MELEE, health = 80.0 * HEALTH_SCALE, damage = 13.0, speed = 0.26, weapon = "minecraft:iron_axe", skins = 4, knockbackResistance = 1.0)
 
 	/** Pirómano: bola de fuego como la del Ghast, desde su puesto. */
-	val ALLY_PYROMANCER = UnitDef("ally_pyromancer", Side.ALLY, Role.CASTER, health = 30.0, damage = 2.0, speed = 0.24, weapon = "minecraft:blaze_rod", skins = 4)
+	val ALLY_PYROMANCER = UnitDef("ally_pyromancer", Side.ALLY, Role.CASTER, health = 30.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:blaze_rod", skins = 4)
 
 	/** Cifras de Limbers (2026-11-06): flecha de 5, una cada 1,5-2 s, a 24 bloques. */
-	val ALLY_ARCHER = UnitDef("ally_archer", Side.ALLY, Role.ARCHER, health = 30.0, damage = 3.0, speed = 0.25, weapon = "minecraft:bow", skins = 4, ranged = Ranged(1.5, 2.0, 24.0, 5.0))
+	val ALLY_ARCHER = UnitDef("ally_archer", Side.ALLY, Role.ARCHER, health = 30.0 * HEALTH_SCALE, damage = 3.0, speed = 0.25, weapon = "minecraft:bow", skins = 4, ranged = Ranged(1.5, 2.0, 24.0, 5.0))
 
-	val INVADER_SOLDIER = UnitDef("invader_soldier", Side.INVADER, Role.MELEE, health = 40.0, damage = 9.0, speed = 0.28, weapon = "minecraft:iron_axe", skins = 5)
+	val INVADER_SOLDIER = UnitDef("invader_soldier", Side.INVADER, Role.MELEE, health = 40.0 * HEALTH_SCALE, damage = 9.0, speed = 0.28, weapon = "minecraft:iron_axe", skins = 5)
 
 	/** Ataca el muro hasta la brecha con un proyectil arcano que explota. */
-	val INVADER_WIZARD = UnitDef("invader_wizard", Side.INVADER, Role.CASTER, health = 24.0, damage = 2.0, speed = 0.24, weapon = "minecraft:breeze_rod", skins = 4)
+	val INVADER_WIZARD = UnitDef("invader_wizard", Side.INVADER, Role.CASTER, health = 24.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:breeze_rod", skins = 4)
 
 	/** Cifras de Limbers (2026-11-06): flecha de 4, una cada 2-3 s, a 20 bloques. Nunca apunta al muro. */
-	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 1, ranged = Ranged(2.0, 3.0, 20.0, 4.0))
+	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0 * HEALTH_SCALE, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 1, ranged = Ranged(2.0, 3.0, 20.0, 4.0))
 
 	val ALL: List<UnitDef> = listOf(ALLY_SOLDIER, ALLY_WARRIOR, ALLY_PYROMANCER, ALLY_ARCHER, INVADER_SOLDIER, INVADER_WIZARD, INVADER_ARCHER)
 

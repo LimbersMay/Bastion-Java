@@ -78,6 +78,8 @@ En `core`, un paquete por tema: hoy `route`, `flow`, `unit` y `map`; más adelan
     fichas esperan a su rol: una unidad sin comportamiento no debe poder nacer.
   - **El golpe de la ficha incluye el arma.** El juego suma a cualquier criatura lo que da el arma de la mano
     (hacha de hierro, 8; espada de hierro, 5), así que `SiegeUnit` pone de base la ficha menos el arma.
+  - **Vida por 2** (`Units.HEALTH_SCALE`, decisión de Limbers): con la de Bedrock los duelos duraban la mitad de
+    su regla (6 a 10,5 s).
   - Variación de Limbers (`core.unit.Variation`): ±10 % de vida al nacer y ±10 % en cada golpe; las cifras de 2-3
     no varían.
   - Skins: `assets/bastion/textures/entity/<id>_<n>.png`; nombres: `entity.bastion.<id>` en los idiomas.

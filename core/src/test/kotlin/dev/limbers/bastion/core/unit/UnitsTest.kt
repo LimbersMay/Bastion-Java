@@ -21,11 +21,13 @@ class UnitsTest {
 	}
 
 	@Test
-	fun `las cifras de la ficha de Bedrock`() {
+	fun `las cifras de la ficha de Bedrock, con la vida por 2`() {
+		assertEquals(2.0, Units.HEALTH_SCALE)
 		val s = Units.ALLY_SOLDIER
-		assertEquals(listOf(60.0, 10.0, 0.29), listOf(s.health, s.damage, s.speed))
+		assertEquals(listOf(120.0, 10.0, 0.29), listOf(s.health, s.damage, s.speed))
 		val i = Units.INVADER_SOLDIER
-		assertEquals(listOf(40.0, 9.0, 0.28), listOf(i.health, i.damage, i.speed))
+		assertEquals(listOf(80.0, 9.0, 0.28), listOf(i.health, i.damage, i.speed))
+		assertEquals(48.0, Units.INVADER_ARCHER.health)
 		assertEquals(1.0, Units.ALLY_WARRIOR.knockbackResistance)
 		assertEquals(24.0, Units.ALLY_ARCHER.ranged!!.radius)
 		assertEquals(4.0, Units.INVADER_ARCHER.ranged!!.damage)

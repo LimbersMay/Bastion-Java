@@ -179,7 +179,7 @@ class BastionGameTest {
 
 	/**
 	 * Duelo de un soldado invasor contra un soldado aliado en campo abierto, sin puesto ni batalla. Regla de Limbers
-	 * (Bedrock): un duelo entre soldados dura de 6 a 10,5 s. De momento solo se mide y se apunta.
+	 * (de Bedrock): un duelo entre soldados dura de 6 a 10,5 s desde el primer golpe.
 	 */
 	@GameTest(structure = ARENA, maxTicks = 1200)
 	fun duelo(helper: GameTestHelper) {
@@ -195,6 +195,7 @@ class BastionGameTest {
 			val winner = if (invader.isAlive) "gana el invasor con ${invader.health}" else "gana el aliado con ${ally.health}"
 			val seconds = (helper.tick - firstHit) / 20.0
 			listOf(invader, ally).forEach { it.discard() }
+			helper.assertTrue(seconds in 6.0..10.5, "el duelo ha durado ${"%.1f".format(seconds)} s; la regla es de 6 a 10,5 s")
 			report(helper, "duelo", "${"%.1f".format(seconds)} s desde el primer golpe; $winner")
 		}
 	}

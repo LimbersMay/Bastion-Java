@@ -5,10 +5,15 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-11-07 (segunda sesión). Fase 2 (estructura y datos) casi hecha, en la rama
-`feature/fase-2-estructura`, sin commit todavía: módulo `core`, paquetes nuevos, ficha de las 7 unidades, Stonehill
-en JSON comprobado sobre el mundo (43 de 43 puntos), `tools/mundo.sh` y `/bastion ver`. Falta: que Limbers lo vea,
-convertir los otros tres mundos (hay que descargarlos de mcpedl) y decidir la duración de los duelos.*
+*Última actualización: 2026-11-07 (segunda sesión, cierre). **Fase 2 hecha** (commits `cb0952a` y el de la vida),
+en la rama `feature/fase-2-estructura`, salvo los otros tres mundos: Limbers tiene que descargarlos de mcpedl.
+**Lo siguiente: la Fase 3, primera partida jugable en Stonehill**, cuando Limbers la retome en otra sesión (pidió
+no empezarla todavía).*
+
+- **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
+  `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
+  `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
+  `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
 
 - **Fase 2, estructura y datos (2026-11-07).** Rama `feature/fase-2-estructura`.
   - **Módulo `core`** (Gradle, Kotlin sin Minecraft): rutas, campo de flujo y rejilla movidos allí con sus 37
@@ -22,9 +27,11 @@ convertir los otros tres mundos (hay que descargarlos de mcpedl) y decidir la du
     invasor pegaba 17 (9 + 8 del hacha) y el defensor 15 (10 + 5 de la espada). Ahora pegan lo de la ficha, 9 y 10.
   - **Variación** de Limbers (±10 % de vida al nacer y en cada golpe), como en Bedrock. Medido (GameTest
     `fichaDeUnidades`, 5 pasadas): invasores con 36,4 a 43,9 de vida; aliados con 54,1 a 65,8.
-  - **Duelo** (GameTest `duelo`, 5 pasadas, un soldado contra otro en llano, mod 0.0.1): **3,0 a 4,7 s** desde el
-    primer golpe; gana siempre el aliado (con 12 a 33 de vida). La regla de Bedrock dice 6 a 10,5 s: **pendiente
-    de que Limbers decida** (ver «Decisiones abiertas»).
+  - **Duelo** (GameTest `duelo`, un soldado contra otro en llano, mod 0.0.1): con la vida de Bedrock, **3,0 a
+    4,7 s** desde el primer golpe (5 pasadas); la regla de Limbers es de 6 a 10,5 s. **Decidido por Limbers:** subir
+    la vida. Con la vida por 2 (`Units.HEALTH_SCALE`, para todas las unidades), **7,0 a 9,5 s** (10 pasadas, gana
+    siempre el aliado). La prueba exige ya de 6 a 10,5 s. Soldados: invasor 80 de vida (73-85 al nacer), aliado
+    120 (109-126).
   - **Mapas en JSON** (`data/bastion/maps/<id>.json`, con comentarios): formato `core.map.MapDef`, lector
     `MapFormat` (kotlinx.serialization, que ya trae fabric-language-kotlin) y comprobaciones `MapValidator`. Sin
     los parches de Bedrock (rutas de subida y de regreso, bloqueos, muros retirados). Stonehill pasado con sus datos
@@ -252,7 +259,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
       raíz. Rutas, campo de flujo y rejilla movidos a `core`. Ver [ARQUITECTURA.md](ARQUITECTURA.md).
 - [x] Reordenar los paquetes del mod: `unit`, `director`, `world`, `map`, `debug` (`game` llegará en la Fase 3).
 - [x] Ficha de unidad en Kotlin con las 7 unidades de Bedrock, con la variación de ±10 %. Solo nacen los
-      soldados. De paso, el arma ya no cuenta dos veces en el golpe.
+      soldados. De paso, el arma ya no cuenta dos veces en el golpe, y la vida va por 2 (duelos de 7 a 9,5 s).
 - [x] Mapas en JSON: formato, lector y comprobaciones. Stonehill con sus datos de Bedrock, 43 de 43 puntos bien
       sobre el mundo.
 - [ ] Convertir Old Fallen Castle, The Combat Castle e Ice Castle con `tools/mundo.sh` y comprobar sus
@@ -331,14 +338,15 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 - **Fases por rebanadas jugables (Limbers, 2026-11-07):** ver «Fases».
 - **Portar de Bedrock solo lo que haga falta (Limbers, 2026-11-07):** primero se prueba sin el módulo; mucha de
   esa lógica parcheaba carencias de Bedrock.
+- **Vida por 2 para todas las unidades (Limbers, 2026-11-07):** para que un duelo entre soldados dure de 6 a
+  10,5 s, la regla de Bedrock. Se sube la vida y no se baja el golpe.
 - **Estructura (Limbers, 2026-11-07):** módulo `core` sin Minecraft, mapas en JSON y unidades en una ficha de
   Kotlin. Ver [ARQUITECTURA.md](ARQUITECTURA.md).
 
 ## Decisiones abiertas
 
-- **Duración de los duelos:** la regla de Bedrock es de 6 a 10,5 s entre soldados; en Java, con las cifras de la
-  ficha y el ritmo de golpes del juego (uno por segundo), duran de 3 a 4,7 s. Opciones: dejarlo, subir la vida,
-  bajar el golpe, o espaciar los golpes.
+- **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Cuando lleguen arqueros y magos (Fase 3 y
+  4), ver si se quedan cortos.
 
 - **Barcos:** barco del juego dirigido por Mixin, o entidad balsa propia de varias plazas.
 - **Modelos:** cuándo pasar del modelo humanoide del juego a modelos propios con GeckoLib.

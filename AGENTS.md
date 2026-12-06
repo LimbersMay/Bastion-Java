@@ -21,6 +21,8 @@ El reparto busca **ahorrar Opus**: Codex hace el trabajo pesado de leer e invest
   Bedrock con sus pruebas. Su trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
 - **Claude:** comprueba los planes, habla con Limbers, escribe el pegamento con el juego, lanza pruebas y juego,
   mide y pone al día la documentación.
+- **Los planes y revisiones de Astra se guardan** en [docs/planes/](docs/planes/), uno por pieza, con la fecha y
+  lo que se hizo con ellos, para tenerlos de referencia (Limbers, 2026-12-06).
 - **Codex no decide:** el diseño y las fases los decide Limbers. Las reglas de este archivo valen igual para lo
   que haga Codex: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
 

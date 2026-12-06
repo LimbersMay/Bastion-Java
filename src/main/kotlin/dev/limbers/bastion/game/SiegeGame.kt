@@ -1,9 +1,11 @@
 package dev.limbers.bastion.game
 
+import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.core.unit.Role
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.flow.Box
 import dev.limbers.bastion.core.flow.FlowField
+import dev.limbers.bastion.core.flow.FlowFieldBuilder
 import dev.limbers.bastion.core.game.Phase
 import dev.limbers.bastion.core.game.Siege
 import dev.limbers.bastion.core.game.SiegeConfig
@@ -54,7 +56,15 @@ import kotlin.math.roundToInt
  *
  * Solo nacen las unidades cuyo rol ya existe (`BastionEntities.byId`); las demás se saltan y se cuentan en `skipped`.
  */
-class SiegeGame(val level: ServerLevel, val map: MapDef) {
+class SiegeGame(
+	val level: ServerLevel,
+	val map: MapDef,
+	/**
+	 * A quién contarle cómo ha ido el arranque (la orden `partida empezar`): con él, al cargar los chunks se comprueba
+	 * que el mundo sea el del mapa y se avisa del resultado. Nulo (las pruebas): sin comprobar.
+	 */
+	private val report: ((ok: Boolean, message: String) -> Unit)? = null,
+) {
 	val config = SiegeConfig(
 		totalWaves = map.waves.size,
 		countdownTicks = ticks(map.countdownSeconds),
@@ -106,32 +116,95 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 
 	val active: Boolean get() = !finished && Siege.isActive(state.phase)
 
-	/** Monta la partida: el campo de flujo, la batalla y los aliados del mapa; empieza la cuenta atrás. */
+	/**
+	 * Monta la partida: pide los chunks de la zona y, cuando el juego los ha cargado (`finishStart`, desde `tick`),
+	 * los aliados del mapa, el campo de flujo y la cuenta atrás. Leer bloques de chunks sin cargar los carga de golpe
+	 * en el hilo del servidor: en Stonehill, en frío, era un tick de 443 ms (docs/planes/pico-180ms.md).
+	 */
 	fun start() {
-		battle = Battle(level, computeFlow()).also { it.persistent = true }
-		keepLoaded(battle.flow.box)
-		clearLeftovers()
-		for (ally in map.allies) {
-			val defender = spawn(ally.unit, ally.at) as? Defender ?: continue
-			defender.post = ally.at.toBlockPos()
-			defender.postRadius = POST_RADIUS
+		val box = flowBox()
+		battle = Battle(level, FlowField.empty(box)).also { it.persistent = true }
+		keepLoaded(box)
+		preparing = true
+	}
+
+	/** Esperando a que carguen los chunks de la zona; y cuántos ticks lleva. */
+	private var preparing = false
+	private var preparingTicks = 0
+
+	/** Los chunks de la partida ya están cargados (o se ha esperado demasiado). */
+	private fun chunksReady(): Boolean =
+		preparingTicks >= MAX_PREPARING_TICKS || (toLoad.isEmpty() && loaded.all { level.chunkSource.hasChunk(it.x, it.z) })
+
+	private fun finishStart() {
+		val started = System.nanoTime()
+		preparing = false
+		// Si se ha esperado demasiado, se piden de una vez los que falten.
+		while (toLoad.isNotEmpty()) requestChunks()
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: ${loaded.size} chunks listos en $preparingTicks ticks" +
+			if (preparingTicks >= MAX_PREPARING_TICKS) " (no todos: se empieza igual)" else "")
+		report?.let { tell ->
+			// La partida usa las coordenadas del mapa: si el mundo no es el suyo, las unidades saldrían dentro de la roca.
+			val problems = BastionMaps.check(level, map)
+			if (problems.isNotEmpty()) {
+				tell(false, "El mundo no es el de ${map.name}: ${problems.size} puntos mal (mira /bastion mapa ${map.id} comprobar).")
+				stop(discard = true)
+				return
+			}
 		}
+		val tCheck = System.nanoTime()
+		startFlow()
+		val tFlow = System.nanoTime()
+		clearLeftovers()
+		val tClear = System.nanoTime()
+		// Los aliados nacen de dos en dos, en los primeros ticks de la cuenta atrás (`spawnAllies`): todos a la vez eran
+		// 36 ms en un tick en Stonehill.
+		allyQueue.addAll(map.allies)
 		BattleDirector.start(battle)
 		val opening = gateOpening()
 		watchGate = gateWalls.isNotEmpty() && opening == null
 		if (opening != null) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la puerta ya está abierta (hueco en ${opening.toShortString()}); no se vigila")
-		val reached = map.invaderSpawns.count { battle.flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: el campo de flujo llega a $reached de ${map.invaderSpawns.size} puntos de salida")
 		apply(Siege.step(state, SiegeEvent.Start, config))
+		updateBar()
+		fun ms(a: Long, b: Long) = (b - a) / 1_000_000
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: montada en ${ms(started, System.nanoTime())} ms (comprobar ${ms(started, tCheck)}, " +
+			"campo ${ms(tCheck, tFlow)}, retirar ${ms(tFlow, tClear)})")
+		spawnAllies()
+	}
+
+	/** Aliados del mapa que faltan por nacer. */
+	private val allyQueue = ArrayDeque<dev.limbers.bastion.core.map.UnitSpawn>()
+
+	/** Hace nacer a los siguientes aliados del mapa en su puesto; con el último, avisa de que la partida está lista. */
+	private fun spawnAllies() {
+		if (allyQueue.isEmpty()) return
+		repeat(ALLIES_PER_TICK) {
+			val ally = allyQueue.removeFirstOrNull() ?: return@repeat
+			val defender = spawn(ally.unit, ally.at) as? Defender ?: return@repeat
+			defender.post = ally.at.toBlockPos()
+			defender.postRadius = POST_RADIUS
+		}
+		if (allyQueue.isNotEmpty()) return
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: ${battle.defenders.size} aliados en sus puestos, ${map.waves.size} oleadas, " +
 			"cuenta atrás de ${config.countdownTicks / 20.0} s" + skippedText())
-		updateBar()
+		report?.invoke(true, "Partida en ${map.name}: ${summary()}")
 	}
 
 	/** Un tick de la partida (lo llama `SiegeGames` al final de cada tick del nivel). */
 	fun tick() {
 		if (finished) return
+		if (preparing) {
+			requestChunks()
+			if (!chunksReady()) {
+				preparingTicks++
+				return
+			}
+			finishStart()
+			if (finished) return
+		}
 		ticks++
+		spawnAllies()
+		advanceFlow()
 		apply(Siege.step(state, SiegeEvent.Tick(1), config))
 		if (state.phase == Phase.WAVE) {
 			spawnDue()
@@ -163,6 +236,7 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 		if (finished) return
 		finished = true
 		pending.clear()
+		flowBuilder = null
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
 		if (discard) units.forEach { it.discard() }
@@ -185,6 +259,11 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 	}
 
 	private fun startWave(index: Int) {
+		// Los invasores necesitan el campo: si aún no está (cuenta atrás muy corta), se termina ahora de una vez.
+		if (flowBuilder != null) {
+			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la oleada empieza antes de terminar el campo de flujo; se termina ahora")
+			advanceFlow(Long.MAX_VALUE)
+		}
 		val wave = map.waves[index]
 		val orders = WavePlan.plan(wave, map.invaderSpawns.size)
 		pending.clear()
@@ -202,7 +281,8 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 
 	private fun breach() {
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: brecha en la puerta; se recalcula el campo de flujo")
-		battle.flow = computeFlow()
+		// El campo nuevo se calcula en varios ticks; mientras, siguen con el anterior.
+		startFlow()
 		title("", "¡Han abierto la puerta!")
 	}
 
@@ -299,12 +379,20 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 		for (cx in (box.minX shr 4)..(box.maxX shr 4)) for (cz in (box.minZ shr 4)..(box.maxZ shr 4)) chunks.add(ChunkPos.pack(cx, cz))
 		val points = map.allies.map { it.at } + map.reinforcements?.spawns.orEmpty()
 		for (p in points) chunks.add(ChunkPos.pack(p.blockX shr 4, p.blockZ shr 4))
-		for (key in chunks) {
-			val pos = ChunkPos.unpack(key)
+		for (key in chunks) toLoad.add(ChunkPos.unpack(key))
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: ${toLoad.size} chunks por cargar mientras dure")
+	}
+
+	/** Chunks que faltan por pedir: se piden unos pocos por tick para no cargarlos todos en el mismo. */
+	private val toLoad = ArrayDeque<ChunkPos>()
+
+	/** Pide los siguientes chunks de la partida (`CHUNKS_PER_TICK`). */
+	private fun requestChunks() {
+		repeat(CHUNKS_PER_TICK) {
+			val pos = toLoad.removeFirstOrNull() ?: return
 			level.chunkSource.addTicketWithRadius(SiegeGames.TICKET, pos, TICKET_RADIUS)
 			loaded.add(pos)
 		}
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: ${loaded.size} chunks cargados mientras dure")
 	}
 
 	/**
@@ -323,7 +411,45 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 	 * El campo de flujo de los invasores: hacia el patio (`rallyPoints`), en la caja que envuelve los puntos de
 	 * aparición, las puertas, el patio y los puestos, con margen, dentro del área del mapa.
 	 */
-	private fun computeFlow(): FlowField {
+	/** El campo de flujo que se está calculando por tandas (`FlowFieldBuilder`), o nulo. */
+	private var flowBuilder: FlowFieldBuilder? = null
+
+	/** Lo que lleva gastado el cálculo en curso (ns) y en cuántos ticks. */
+	private var flowNanos = 0L
+	private var flowTicks = 0
+
+	/**
+	 * Avanza el cálculo del campo de flujo hasta gastar `budgetNanos` en este tick. Al terminar, la batalla pasa a
+	 * usarlo. Repartido así, una brecha no para el servidor 200 ms en un tick (docs/planes/pico-180ms.md).
+	 */
+	private fun advanceFlow(budgetNanos: Long = FLOW_BUDGET_NANOS) {
+		val builder = flowBuilder ?: return
+		val start = System.nanoTime()
+		var done = false
+		while (!done && System.nanoTime() - start < budgetNanos) done = builder.step(FLOW_STEP)
+		flowNanos += System.nanoTime() - start
+		flowTicks++
+		if (!done) return
+		flowBuilder = null
+		val flow = builder.result()
+		battle.flow = flow
+		val b = builder.box
+		val reached = map.invaderSpawns.count { flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo de flujo de ${flow.reachable} casillas (caja ${b.sizeX}x${b.sizeY}x${b.sizeZ}) " +
+			"en ${flowNanos / 1_000_000} ms repartidos en $flowTicks ticks; llega a $reached de ${map.invaderSpawns.size} puntos de salida")
+	}
+
+	/** Empieza a calcular el campo de flujo hacia el patio (o la torre) por tandas; lo termina `advanceFlow`. */
+	private fun startFlow(): FlowFieldBuilder {
+		val box = flowBox()
+		val goals = map.rallyPoints.ifEmpty { listOfNotNull(map.keep) }.map { Cell(it.blockX, it.blockY, it.blockZ) }
+		flowNanos = 0L
+		flowTicks = 0
+		return FlowFieldBuilder(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE))).also { flowBuilder = it }
+	}
+
+	/** La zona del campo de flujo: los puntos del mapa con margen, dentro del área del mapa. */
+	private fun flowBox(): Box {
 		val points = map.invaderSpawns + map.rallyPoints + map.defensePosts.map { it.at } + listOfNotNull(map.keep) +
 			map.gates.flatMap { listOf(it.outside, it.inside) }
 		val a = map.area
@@ -337,11 +463,7 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 		)
 		val volume = box.sizeX.toLong() * box.sizeY * box.sizeZ
 		check(volume <= MAX_FLOW_CELLS) { "la zona del campo de flujo (${box.sizeX}x${box.sizeY}x${box.sizeZ}) pasa de $MAX_FLOW_CELLS casillas: los puntos del mapa están demasiado separados" }
-		val goals = map.rallyPoints.ifEmpty { listOfNotNull(map.keep) }.map { Cell(it.blockX, it.blockY, it.blockZ) }
-		val start = System.nanoTime()
-		val flow = FlowField.compute(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE)))
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo de flujo de ${flow.reachable} casillas (caja ${box.sizeX}x${box.sizeY}x${box.sizeZ}) en ${(System.nanoTime() - start) / 1_000_000} ms")
-		return flow
+		return box
 	}
 
 	/**
@@ -424,6 +546,21 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 
 		/** Tope de casillas de la caja del campo de flujo (unos 50 MB de memoria). Stonehill usa 482.000. */
 		const val MAX_FLOW_CELLS = 4_000_000L
+
+		/** Tiempo por tick para calcular el campo de flujo (4 ms de los 50 de un tick). */
+		const val FLOW_BUDGET_NANOS = 4_000_000L
+
+		/** Casillas por tanda entre consultas del reloj. */
+		const val FLOW_STEP = 256
+
+		/** Lo más que se espera a que carguen los chunks al empezar (20 s). */
+		const val MAX_PREPARING_TICKS = 400
+
+		/** Aliados del mapa que nacen por tick al empezar. */
+		const val ALLIES_PER_TICK = 2
+
+		/** Chunks que se piden por tick al empezar. */
+		const val CHUNKS_PER_TICK = 2
 
 		/** Radio del ticket de carga: 2 deja el chunk con sus criaturas en marcha, como `/forceload`. */
 		const val TICKET_RADIUS = 2

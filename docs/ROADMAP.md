@@ -5,7 +5,7 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-11-07 (segunda sesión, cierre). **Fase 2 hecha** (commits `cb0952a` y el de la vida),
+*Última actualización: 2026-11-07 (segunda sesión, cierre). **Fase 2 hecha** (commits `a525feb` y `fd76dc0`),
 en la rama `feature/fase-2-estructura`, salvo los otros tres mundos: Limbers tiene que descargarlos de mcpedl.
 **Lo siguiente: la Fase 3, primera partida jugable en Stonehill**, cuando Limbers la retome en otra sesión (pidió
 no empezarla todavía).*
@@ -56,7 +56,7 @@ no empezarla todavía).*
     qué se puede reusar: ver [PORTAR-DESDE-BEDROCK.md](PORTAR-DESDE-BEDROCK.md), «Qué se puede reusar
     (comprobado)».
 
-- **Escena C de la prueba inicial, hecha (2026-11-07).** Commits `eb2872d` (llano) y `fdddc34` (terreno real).
+- **Escena C de la prueba inicial, hecha (2026-11-07).** Commits `eb2872d` (llano) y `6f64f78` (terreno real).
   - **Lógica pura con pruebas:** `logic/flow/FlowField.kt` (campo de flujo: Dijkstra al revés desde la meta, andar,
     subir un escalón, caer hasta 3; 7 pruebas) y `logic/flow/SpatialGrid.kt` (rejilla de 8 bloques para el enemigo
     más cercano; 5 pruebas).

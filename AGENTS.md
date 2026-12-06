@@ -1,7 +1,19 @@
 # Reglas de trabajo en Bastion (Java)
 
-Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes, sin commits ni push sin su OK, sin
-atribución a Claude, nunca commit en `main` ni con `git add -A` o `git add .`, y respuestas en español.
+Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes (salvo Codex, abajo), sin commits ni
+push sin su OK, sin atribución a Claude (ni línea `Co-Authored-By` en los commits), nunca commit en `main` ni con
+`git add -A` o `git add .`, y respuestas en español.
+
+## Codex (permitido por Limbers, 2026-12-06)
+
+En este proyecto se puede usar Codex (el plugin de Codex de Claude Code) como única excepción a «sin subagentes»:
+
+- **Revisor:** antes de proponer un commit con código, Codex revisa los cambios. Lo que encuentre se comprueba
+  antes de tocar nada, y se le cuenta a Limbers qué se arregló y qué se descartó.
+- **Tareas sueltas y bien delimitadas:** por ejemplo, portar un módulo de lógica pura de Bedrock con sus pruebas.
+  Su trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
+- **No decide:** el diseño, las fases y las preguntas a Limbers no pasan por Codex. Las reglas de este archivo
+  valen igual para lo que haga: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
 
 ## Con Limbers
 

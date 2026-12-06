@@ -8,14 +8,20 @@ import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.flow.SpatialGrid
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.player.Player
 import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.hypot
 
 /**
  * Una batalla: sus unidades, el campo de flujo que siguen los invasores hacia su meta, y las rejillas de cada bando
  * para elegir enemigo. Las unidades de una batalla no buscan enemigo por su cuenta (`NearestAttackableTargetGoal` del
  * juego mira a todas las entidades cercanas): se lo asigna `BattleDirector`, por turnos.
  */
-class Battle(val level: ServerLevel, val flow: FlowField) {
+class Battle(val level: ServerLevel, flow: FlowField) {
+	/** El campo de flujo; la partida lo cambia cuando cambia el terreno (por ejemplo, al abrirse una brecha). */
+	var flow: FlowField = flow
+
 	val invaders = ArrayList<Invader>()
 	val defenders = ArrayList<Defender>()
 
@@ -32,7 +38,24 @@ class Battle(val level: ServerLevel, val flow: FlowField) {
 		}
 	}
 
+	/**
+	 * Si el campo de flujo llega a donde está la unidad (en el aire mira también la casilla de arriba y la de abajo).
+	 * Si no llega (por ejemplo, fuera del castillo con la puerta cerrada), el invasor planea su propia ruta.
+	 */
+	fun flowReaches(unit: SiegeUnit): Boolean {
+		val x = floor(unit.x).toInt()
+		val z = floor(unit.z).toInt()
+		val y = floor(unit.y + 0.01).toInt()
+		return flow.distance(x, y, z) >= 0 || flow.distance(x, y - 1, z) >= 0 || flow.distance(x, y + 1, z) >= 0
+	}
+
 	val alive: Boolean get() = invaders.isNotEmpty() || defenders.isNotEmpty()
+
+	/**
+	 * Una batalla de partida (`game.SiegeGame`) no termina sola cuando se queda sin unidades (entre oleadas puede no
+	 * haber invasores): la termina la partida con `BattleDirector.stop`.
+	 */
+	var persistent: Boolean = false
 
 	companion object {
 		/** Lado de las casillas de la rejilla, en bloques. */
@@ -64,6 +87,12 @@ object BattleDirector {
 	/** Invasores y defensores en pie, sumando todas las batallas. */
 	fun counts(): Pair<Int, Int> = battles.sumOf { it.invaders.size } to battles.sumOf { it.defenders.size }
 
+	/** Termina una batalla: sus unidades se quedan, ya sin director (buscan enemigo por su cuenta). */
+	fun stop(battle: Battle) {
+		(battle.invaders + battle.defenders).forEach { it.battle = null }
+		battles.remove(battle)
+	}
+
 	/** Termina todas las batallas (las unidades se quedan, ya sin director). */
 	fun stopAll() {
 		for (b in battles) (b.invaders + b.defenders).forEach { it.battle = null }
@@ -77,13 +106,24 @@ object BattleDirector {
 				val battle = iterator.next()
 				if (battle.level !== level) continue
 				tick(battle)
-				if (!battle.alive) {
+				if (!battle.alive && !battle.persistent) {
 					Bastion.LOGGER.info("[bastion] Batalla: terminada")
 					iterator.remove()
 				}
 			}
 		}
 	}
+
+	/**
+	 * Sin defensores cerca, el invasor va a por el jugador más cercano (en supervivencia o aventura): si no, cuando cae
+	 * la guarnición los invasores se quedarían al lado de los jugadores sin hacerles nada.
+	 */
+	private fun nearestPlayer(b: Battle, u: Invader): Player? = nearestPlayer(b.level.players(), u.x, u.z)
+
+	/** El jugador más cercano en horizontal a (x, z), a `ENGAGE_RADIUS` o menos, vivo y ni en creativo ni espectador. */
+	fun nearestPlayer(players: Collection<Player>, x: Double, z: Double): Player? = players
+		.filter { it.isAlive && !it.isSpectator && !it.isCreative && hypot(it.x - x, it.z - z) <= ENGAGE_RADIUS }
+		.minByOrNull { hypot(it.x - x, it.z - z) }
 
 	private fun tick(b: Battle) {
 		b.ticks++
@@ -103,7 +143,7 @@ object BattleDirector {
 			val i = b.cursor++ % all
 			if (i < b.invaders.size) {
 				val u = b.invaders[i]
-				u.target = b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive }
+				u.target = b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive } ?: nearestPlayer(b, u)
 			} else {
 				val u = b.defenders[i - b.invaders.size]
 				u.target = b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive }

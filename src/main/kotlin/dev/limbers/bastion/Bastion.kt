@@ -4,6 +4,7 @@ import dev.limbers.bastion.director.BattleDirector
 import dev.limbers.bastion.debug.Bench
 import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.command.BastionCommands
+import dev.limbers.bastion.game.SiegeGames
 import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.unit.BastionEntities
 import net.fabricmc.api.ModInitializer
@@ -22,6 +23,7 @@ object Bastion : ModInitializer {
 		BastionMaps.register()
 		BastionCommands.register()
 		BattleDirector.register()
+		SiegeGames.register()
 		Bench.register()
 		DebugView.register()
 		LOGGER.info("[bastion] Cargado")

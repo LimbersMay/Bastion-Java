@@ -59,15 +59,15 @@ El mod se queda en la raíz y no en una carpeta `mod/`: así `run/`, las tareas 
 |---|---|---|
 | `unit` | Entidades, su registro desde la ficha, roles y sus `Goal` (`unit.ai`) | `SiegeUnit`, `Invader`, `Defender`, `BastionEntities`, `AssaultGoal` |
 | `director` | Directores que reparten trabajo cada tick: batalla, grupos, moral, rescate | `BattleDirector` |
-| `game` | La partida: cuenta atrás, oleadas, descanso, victoria y derrota | — |
+| `game` | La partida: cuenta atrás, oleadas, descanso, refuerzos, victoria y derrota | `SiegeGame`, `SiegeGames` |
 | `world` | Leer y tocar el mundo: casillas, picar, zonas, muros | `LevelCells`, `Digging` |
 | `map` | Cargar los mapas JSON y comprobarlos sobre el mundo | `BastionMaps` |
 | `command` | Órdenes `/bastion` | `BastionCommands` |
 | `debug` | Escenas de prueba, ver rutas y campos, medir | `AssaultScene`, `BattleScene`, `Bench`, `DebugView` |
 | `client` | Solo cliente: dibujo, modelos, texturas | `SiegeUnitRenderer` |
 
-En `core`, un paquete por tema: hoy `route`, `flow`, `unit` y `map`; más adelante `wave`, `squad`, `morale`,
-`wall`...
+En `core`, un paquete por tema: hoy `route`, `flow`, `unit`, `map`, `game` (máquina de estados de la partida) y
+`wave` (plan de oleadas y refuerzos); más adelante `squad`, `morale`, `wall`...
 
 ### Datos
 

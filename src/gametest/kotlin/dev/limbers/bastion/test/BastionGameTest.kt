@@ -11,13 +11,29 @@ import dev.limbers.bastion.core.unit.Variation
 import dev.limbers.bastion.core.flow.Box
 import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.route.Cell
+import dev.limbers.bastion.core.route.RouteOptions
+import dev.limbers.bastion.core.route.RoutePlanner
 import dev.limbers.bastion.world.LevelCells
 import dev.limbers.bastion.debug.AssaultScene
+import dev.limbers.bastion.core.game.Phase
+import dev.limbers.bastion.core.map.BlockBox
+import dev.limbers.bastion.core.map.DefensePost
+import dev.limbers.bastion.core.map.Gate
+import dev.limbers.bastion.core.map.MapDef
+import dev.limbers.bastion.core.map.Pos
+import dev.limbers.bastion.core.map.PostKind
+import dev.limbers.bastion.core.map.Reinforcements
+import dev.limbers.bastion.core.map.UnitCount
+import dev.limbers.bastion.core.map.Wall
+import dev.limbers.bastion.core.map.Wave
+import dev.limbers.bastion.game.SiegeGame
+import dev.limbers.bastion.game.SiegeGames
 import net.fabricmc.fabric.api.gametest.v1.GameTest
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.entity.EntitySpawnReason
+import net.minecraft.world.level.GameType
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -188,6 +204,12 @@ class BastionGameTest {
 		val ally = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(14, 1, 5), EntitySpawnReason.COMMAND)!!
 		var firstHit = -1L
 		helper.onEachTick {
+			// Solo se pelean entre ellos: buscando enemigo por su cuenta (hasta 48 bloques) podían irse a por las unidades
+			// de otra prueba que corre al lado (pasó una vez: 57,8 s).
+			if (invader.isAlive && ally.isAlive) {
+				if (invader.target !== ally) invader.target = ally
+				if (ally.target !== invader) ally.target = invader
+			}
 			if (firstHit < 0 && (invader.health < invader.maxHealth || ally.health < ally.maxHealth)) firstHit = helper.tick
 		}
 		helper.succeedWhen {
@@ -199,6 +221,159 @@ class BastionGameTest {
 			report(helper, "duelo", "${"%.1f".format(seconds)} s desde el primer golpe; $winner")
 		}
 	}
+
+	// --- La partida (fase 3) ---
+
+	/**
+	 * Oleada de 4 soldados y 2 arqueros en tandas de 2 cada 20 ticks, tras 1 s de cuenta atrás: los soldados salen a su
+	 * hora por los dos puntos, los arqueros (sin rol aún) se saltan, y al caer los 4 la partida (de una oleada) se gana.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 200)
+	fun partidaOleadas(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 3), at(origin, 2, 7)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 4), UnitCount("invader_archer", 2)), batchSize = 2, batchIntervalTicks = 20))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var cleared = false
+		helper.onEachTick {
+			if (!cleared && game.invaderSpawnTicks.size == 4 && game.ticks > 41) {
+				game.battle.invaders.forEach { it.discard() }
+				cleared = true
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.phase == Phase.VICTORY, "la partida está en ${game.state.phase}")
+			helper.assertTrue(game.invaderSpawnTicks == listOf(20L, 20L, 40L, 40L), "salidas en los ticks ${game.invaderSpawnTicks}; se esperaban 20, 20, 40, 40")
+			helper.assertTrue(game.skipped == mapOf("invader_archer" to 2), "saltadas: ${game.skipped}")
+			helper.assertTrue(game.finished, "la partida no se ha cerrado")
+			report(helper, "partidaOleadas", "salidas en ${game.invaderSpawnTicks}, saltados ${game.skipped}, victoria")
+		}
+	}
+
+	/**
+	 * Refuerzos: mínimo 3 aliados en el campo, reserva de 5, tandas de 2, cada segundo. Con 0 en el campo salen 2, luego 1;
+	 * al caer uno sale otro; y cada uno va a su puesto.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 300)
+	fun partidaRefuerzos(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val post = at(origin, 21, 10)
+		// El invasor espera en la otra esquina, a más de 16 bloques: nadie pelea y la oleada no se acaba sola.
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0)), rally = at(origin, 1, 0),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0),
+			reinforcements = Reinforcements(listOf(at(origin, 21, 9), at(origin, 20, 10)), listOf("ally_soldier", "ally_archer"),
+				minField = 3, reservePerWave = 5, batch = 2, everySeconds = 1.0),
+			posts = listOf(DefensePost(post, PostKind.FRONT)))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val seen = ArrayList<String>()
+		var killed = false
+		helper.onEachTick {
+			// Oleada en el tick 20; refuerzos en los ticks 40 (2), 60 (1), 80 (0); cae uno en el 90 y se repone en el 100.
+			if (game.ticks == 85L) seen.add("${game.battle.defenders.size}/${game.reserve}")
+			if (game.ticks == 90L && !killed) { game.battle.defenders.first().discard(); killed = true }
+			if (game.ticks == 105L) seen.add("${game.battle.defenders.size}/${game.reserve}")
+			if (game.ticks == 110L) {
+				helper.assertTrue(game.battle.defenders.all { it.post == post.let { p -> BlockPos(p.blockX, p.blockY, p.blockZ) } }, "algún refuerzo sin su puesto")
+				game.battle.invaders.forEach { it.discard() }
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.finished, "la partida sigue (${game.state.phase})")
+			helper.assertTrue(seen == listOf("3/2", "3/1"), "aliados/reserva: $seen; se esperaba 3/2 y 3/1")
+			report(helper, "partidaRefuerzos", "aliados/reserva $seen")
+		}
+	}
+
+	/**
+	 * La puerta: un muro de ladrillo con una puerta de tablones de roble oscuro. El campo de flujo no llega fuera, así que
+	 * el invasor planea su ruta y pica la puerta él mismo; la partida ve el hueco (brecha), recalcula el campo y el invasor
+	 * llega al patio, en 30 s o menos y sin saltos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun partidaPuerta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val bricks = Blocks.STONE_BRICKS.defaultBlockState()
+		val planks = Blocks.DARK_OAK_PLANKS.defaultBlockState()
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(12, y, z), if (z in 4..6 && y <= 3) planks else bricks, 2)
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, 14, 5),
+			walls = listOf(Wall(at(origin, 12, 4), Pos(origin.x + 12.5, origin.y + 3.0, origin.z + 6.5), "minecraft:dark_oak_planks")))
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		// Sin saltos de más de 1,5 bloques entre ticks. Se vigila aquí y no con `watchNoTeleport`: el invasor aún no
+		// existe, y añadir tareas por tick desde dentro de otra rompe la lista que el juego está recorriendo.
+		var last: Vec3? = null
+		helper.onEachTick {
+			val now = game.battle.invaders.firstOrNull()?.position() ?: return@onEachTick
+			last?.let { if (now.distanceToSqr(it) > 1.5 * 1.5) helper.fail("El invasor ha saltado de $it a $now en un tick") }
+			last = now
+		}
+		helper.succeedWhen {
+			val invader = game.battle.invaders.firstOrNull()
+			helper.assertTrue(invader != null, "el invasor aún no ha salido")
+			helper.assertTrue(game.state.breached, "la puerta sigue cerrada")
+			helper.assertTrue(invader!!.x >= origin.x + 18, "el invasor va por x = ${"%.1f".format(invader.x - origin.x)}")
+			val broken = invader.blocksBroken
+			game.stop(discard = true)
+			helper.assertTrue(broken > 0, "ha pasado sin picar")
+			report(helper, "partidaPuerta", "$broken bloques picados; brecha y patio")
+		}
+	}
+
+	/**
+	 * En una partida solo se pica en la puerta: con un muro de tablones de lado a lado y la puerta en un extremo, la ruta
+	 * sin límite pica en línea recta; con la zona de la partida, todos los bloques que pica están en la puerta.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 40)
+	fun picarSoloEnLaPuerta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(12, y, z), if (y <= 3) Blocks.OAK_PLANKS.defaultBlockState() else Blocks.STONE_BRICKS.defaultBlockState(), 2)
+		val gate = BlockBox(Pos(origin.x + 12.0, origin.y + 1.0, origin.z + 8.0), Pos(origin.x + 12.0, origin.y + 3.0, origin.z + 10.0))
+		fun breaks(canDig: ((Int, Int, Int) -> Boolean)?): List<Cell> {
+			val route = RoutePlanner.plan(origin.x + 2.5, origin.y + 1.0, origin.z + 0.5, origin.x + 20.5, origin.y + 1.0, origin.z + 0.5,
+				LevelCells(helper.level, ItemStack(Items.IRON_AXE), canDig), RouteOptions(maxNodes = 4000, reach = 1.0))
+			helper.assertTrue(route != null && route.complete, "sin ruta completa (zona: ${canDig != null})")
+			return route!!.steps.flatMap { it.breaks }
+		}
+		helper.succeedWhen {
+			val free = breaks(null)
+			val limited = breaks { x, y, z -> gate.contains(Pos(x.toDouble(), y.toDouble(), z.toDouble())) }
+			helper.assertTrue(free.any { it.z - origin.z < 8 }, "sin límite debería picar fuera de la puerta: $free")
+			helper.assertTrue(limited.isNotEmpty() && limited.all { gate.contains(Pos(it.x.toDouble(), it.y.toDouble(), it.z.toDouble())) }, "con la zona pica fuera de la puerta: $limited")
+			report(helper, "picarSoloEnLaPuerta", "sin límite pica en z ${free.map { it.z - origin.z }.distinct()}, con la zona en z ${limited.map { it.z - origin.z }.distinct()}")
+		}
+	}
+
+	/**
+	 * Sin defensores cerca, el invasor elige al jugador más cercano en supervivencia; no al de creativo ni al que está a
+	 * más de 16 bloques.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 20)
+	fun invasorBuscaJugador(helper: GameTestHelper) {
+		val origin = flat(helper)
+		fun player(mode: GameType, x: Double) = helper.makeMockPlayer(mode).also { it.setPos(origin.x + x, origin.y + 1.0, origin.z + 5.5) }
+		val creative = player(GameType.CREATIVE, 3.5)
+		val near = player(GameType.SURVIVAL, 10.5)
+		val far = player(GameType.SURVIVAL, 22.5)
+		helper.succeedWhen {
+			val chosen = BattleDirector.nearestPlayer(listOf(creative, near, far), origin.x + 2.5, origin.z + 5.5)
+			helper.assertTrue(chosen === near, "eligió a ${chosen?.gameMode()} en x = ${chosen?.x?.minus(origin.x)}")
+			helper.assertTrue(BattleDirector.nearestPlayer(listOf(creative, far), origin.x + 2.5, origin.z + 5.5) == null, "eligió al creativo o al lejano")
+			report(helper, "invasorBuscaJugador", "elige al de supervivencia a 8 bloques")
+		}
+	}
+
+	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */
+	private fun testMap(origin: BlockPos, invaderSpawns: List<Pos>, rally: Pos, wave: Wave, reinforcements: Reinforcements? = null,
+		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList()) = MapDef(
+		id = "prueba", name = "Prueba",
+		area = BlockBox(Pos(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble()), Pos(origin.x + 22.0, origin.y + 6.0, origin.z + 10.0)),
+		gates = gates, playerSpawns = listOf(rally), invaderSpawns = invaderSpawns, defensePosts = posts, rallyPoints = listOf(rally),
+		reinforcements = reinforcements, waves = listOf(wave), lives = 3, countdownSeconds = 1.0, intermissionSeconds = 1.0,
+	)
+
+	/** El punto de pie en (x, z) del llano: centro de la casilla, encima del suelo. */
+	private fun at(origin: BlockPos, x: Int, z: Int) = Pos(origin.x + x + 0.5, origin.y + 1.0, origin.z + z + 0.5)
 
 	/** Llano de piedra en toda la estructura, sin muros: devuelve la esquina (y = suelo). */
 	private fun flat(helper: GameTestHelper): BlockPos {

@@ -26,6 +26,9 @@ object BastionEntities {
 
 	val ALL: List<Registered<*>> = listOf(INVADER_SOLDIER, ALLY_SOLDIER)
 
+	/** La entidad registrada para esa ficha, o nula si su rol aún no existe (no puede nacer). */
+	fun byId(id: String): Registered<*>? = ALL.firstOrNull { it.unit.id == id }
+
 	private fun <T : SiegeUnit> register(
 		unit: UnitDef,
 		create: (EntityType<T>, Level, UnitDef) -> T,

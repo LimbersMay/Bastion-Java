@@ -21,7 +21,12 @@ import kotlin.math.ceil
  *
  * El coste de romper sale del tiempo real de picar con la herramienta que lleva la unidad (`Digging`).
  */
-class LevelCells(private val level: Level, private val tool: ItemStack) : CellAt {
+class LevelCells(
+	private val level: Level,
+	private val tool: ItemStack,
+	/** Dónde se puede picar; nulo, en cualquier sitio. Fuera de ahí los bloques son macizos (en una partida, solo la puerta y las zonas de asedio). */
+	private val canDig: ((Int, Int, Int) -> Boolean)? = null,
+) : CellAt {
 	private val pos = BlockPos.MutableBlockPos()
 
 	override fun at(x: Int, y: Int, z: Int): RouteCell {
@@ -37,7 +42,7 @@ class LevelCells(private val level: Level, private val tool: ItemStack) : CellAt
 		val partial = !state.isCollisionShapeFullBlock(level, pos)
 		val flammable = state.ignitedByLava()
 		val noStep = block is FenceBlock || block is WallBlock || block is FenceGateBlock || block is TrapDoorBlock || shape.max(Direction.Axis.Y) > 1.0
-		if (!Digging.canBreak(level, pos, state)) {
+		if (!Digging.canBreak(level, pos, state) || canDig?.invoke(x, y, z) == false) {
 			return RouteCell.SOLID.copy(partial = partial, flammable = flammable, noStep = noStep)
 		}
 		val cost = ceil(Digging.ticksToBreak(level, pos, state, tool) / TICKS_PER_STEP).coerceAtLeast(1.0)

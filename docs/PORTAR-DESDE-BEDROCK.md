@@ -60,7 +60,8 @@ pruebas a JUnit, es lo más seguro: las pruebas dicen si la traducción es corre
 | `huntLogic.ts` (80) | La caza: a quién perseguir y avance por un rastro | Parte del director de invasores |
 | `wallLogic.ts` (157) | Qué bloques forman el muro, qué se lleva cada proyectil y cuándo hay hueco (brecha) | Igual |
 | `intruderLogic.ts` (52) | Zona del castillo donde un monstruo del juego es intruso | Igual |
-| `wavePlan.ts` (62) | Qué sale en cada oleada, por dónde y cuándo | Igual |
+| `game/siegeState.ts` | Fases de la partida (cuenta atrás, oleada, descanso, victoria, derrota), brecha y vidas | **Portado** (2026-12-06): `core.game.Siege` |
+| `wavePlan.ts` (62) | Qué sale en cada oleada, por dónde y cuándo | **Portado** (2026-12-06): `core.wave.WavePlan`, con el cálculo de refuerzos de `digLogic` |
 | `raftLogic.ts` (58), `returnLogic.ts` (89) | Balsas en línea recta y regreso del agua con empujones | **No:** en Java, barcos de verdad y navegación anfibia |
 | `stallLogic.ts` (44), `stuckLogic.ts` (93) | Abandono a los 45 s sin avances; rescate de encajados | **No de entrada.** Si vuelve a hacer falta, primero buscar la causa con el depurador |
 

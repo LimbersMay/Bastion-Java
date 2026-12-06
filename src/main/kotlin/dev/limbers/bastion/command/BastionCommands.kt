@@ -11,13 +11,18 @@ import dev.limbers.bastion.debug.Bench
 import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.debug.BattleScene
+import dev.limbers.bastion.game.SiegeGame
+import dev.limbers.bastion.game.SiegeGames
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.commands.SharedSuggestionProvider
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.core.registries.Registries
 import net.minecraft.network.chat.Component
+import net.minecraft.resources.Identifier
+import net.minecraft.resources.ResourceKey
 
 /**
  * Órdenes del mod.
@@ -30,6 +35,9 @@ import net.minecraft.network.chat.Component
  * - `/bastion mapas`: los mapas leídos (`data/<espacio>/maps/<id>.json`).
  * - `/bastion mapa <id> comprobar`: comprueba el mapa sobre el mundo cargado (que en cada punto quepa alguien de pie).
  * - `/bastion mapa <id> ir`: lleva a quien lo pide al primer punto de los jugadores del mapa.
+ * - `/bastion partida empezar <mapa>`: empieza una partida en ese mapa (el mundo cargado debe ser el del mapa).
+ * - `/bastion partida parar`: termina la partida y retira sus unidades.
+ * - `/bastion partida estado`: fase, oleada, tiempo, vidas y unidades de la partida.
  * - `/bastion ver rutas|campo|nada`: enseña con partículas las rutas de los invasores o el campo de flujo (`DebugView`).
  */
 object BastionCommands {
@@ -58,6 +66,11 @@ object BastionCommands {
 				.then(Commands.literal("comprobar").executes { checkMap(it) })
 				.then(Commands.literal("ir").executes { goToMap(it) }),
 		)
+		val gameMap = Commands.argument("id", StringArgumentType.word()).suggests { _, builder -> SharedSuggestionProvider.suggest(BastionMaps.maps.keys, builder) }
+		val partida = Commands.literal("partida")
+			.then(Commands.literal("empezar").then(gameMap.executes { startGame(it) }))
+			.then(Commands.literal("parar").executes { stopGame(it) })
+			.then(Commands.literal("estado").executes { gameStatus(it) })
 		dispatcher.register(
 			Commands.literal("bastion")
 				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -70,8 +83,56 @@ object BastionCommands {
 						.then(Commands.literal("campo").executes { view(it, routes = DebugView.routes, flow = !DebugView.flow) })
 						.then(Commands.literal("nada").executes { view(it, routes = false, flow = false) }),
 				)
-				.then(mapa),
+				.then(mapa)
+				.then(partida),
 		)
+	}
+
+	private fun startGame(context: CommandContext<CommandSourceStack>): Int {
+		val map = mapArg(context) ?: return 0
+		// La partida va en la dimensión del mapa, se pida desde donde se pida.
+		val dimension = ResourceKey.create(Registries.DIMENSION, Identifier.parse(map.dimension))
+		val level = context.source.server.getLevel(dimension) ?: run {
+			context.source.sendFailure(Component.literal("El mapa ${map.name} es de la dimensión ${map.dimension}, que no existe en este mundo."))
+			return 0
+		}
+		SiegeGames.inLevel(level)?.let {
+			context.source.sendFailure(Component.literal("Ya hay una partida en ${it.map.name}. Párala con /bastion partida parar."))
+			return 0
+		}
+		// La partida usa las coordenadas del mapa: si el mundo no es el suyo, las unidades saldrían dentro de la roca.
+		val problems = BastionMaps.check(level, map)
+		if (problems.isNotEmpty()) {
+			context.source.sendFailure(Component.literal("El mundo no es el de ${map.name}: ${problems.size} puntos mal (mira /bastion mapa ${map.id} comprobar)."))
+			return 0
+		}
+		val game = try {
+			SiegeGames.start(SiegeGame(level, map))
+		} catch (e: IllegalStateException) {
+			context.source.sendFailure(Component.literal("No se puede empezar en ${map.name}: ${e.message}"))
+			return 0
+		}
+		context.source.sendSuccess({ Component.literal("Partida en ${map.name}: ${game.summary()}") }, true)
+		return 1
+	}
+
+	private fun stopGame(context: CommandContext<CommandSourceStack>): Int {
+		val game = SiegeGames.inLevel(context.source.level) ?: SiegeGames.active.firstOrNull() ?: run {
+			context.source.sendFailure(Component.literal("No hay ninguna partida en marcha."))
+			return 0
+		}
+		game.stop(discard = true)
+		context.source.sendSuccess({ Component.literal("Partida en ${game.map.name} parada; unidades retiradas.") }, true)
+		return 1
+	}
+
+	private fun gameStatus(context: CommandContext<CommandSourceStack>): Int {
+		val game = SiegeGames.inLevel(context.source.level) ?: SiegeGames.active.firstOrNull() ?: run {
+			context.source.sendFailure(Component.literal("No hay ninguna partida en marcha."))
+			return 0
+		}
+		context.source.sendSuccess({ Component.literal(game.summary()) }, false)
+		return 1
 	}
 
 	/**

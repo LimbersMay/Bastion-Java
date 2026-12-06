@@ -5,15 +5,59 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-11-07 (segunda sesión, cierre). **Fase 2 hecha** (commits `a525feb` y `fd76dc0`),
-en la rama `feature/fase-2-estructura`, salvo los otros tres mundos: Limbers tiene que descargarlos de mcpedl.
-**Lo siguiente: la Fase 3, primera partida jugable en Stonehill**, cuando Limbers la retome en otra sesión (pidió
-no empezarla todavía).*
+*Última actualización: 2026-12-06. **Fase 3 empezada** en la rama `feature/fase-3-partida` (sale de
+`feature/fase-2-estructura`, cuyo PR a `main` está por abrir: `gh` no está instalado). Hecho: **la partida**
+(cuenta atrás, oleadas, descanso, refuerzos, vidas, victoria y derrota) jugable en Stonehill con
+`/bastion partida empezar stonehill`. **Lo siguiente:** arqueros (los dos bandos) y guerreros aliados, para que
+salgan todas las tropas del mapa; luego el pico de 180 ms.*
 
 - **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
   `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
   `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
   `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+
+- **Fase 3, la partida (2026-12-06).** Rama `feature/fase-3-partida`.
+  - **Lógica pura (portada por Codex, revisada y probada):** `core.game.Siege` (máquina de estados de la partida:
+    fases, oleada, tiempo, brecha, vidas; devuelve los efectos que el juego debe aplicar) y `core.wave.WavePlan`
+    (qué invasor sale, por qué punto y en qué tick; cuántos refuerzos hacen falta). 19 pruebas JUnit nuevas.
+  - **Pegamento** (`game.SiegeGame` y `game.SiegeGames`): una partida por nivel; barra de jefe con fase, oleada,
+    invasores que quedan y vidas; títulos al empezar cada oleada y al ganar o perder. La batalla de la partida no
+    se acaba entre oleadas (`Battle.persistent`). Al empezar comprueba que el mundo sea el del mapa.
+  - **Solo nacen las unidades con rol:** en Stonehill salen 15, 34 y 52 soldados invasores por oleada y 6 de los 12
+    aliados; arqueros, magos, guerreros y pirómanos se saltan y se cuentan en el registro.
+  - **Refuerzos aliados:** salen del patio y van andando a los puestos de la puerta (frente y lados).
+  - **La zona de la batalla se mantiene cargada** durante la partida (42 chunks en Stonehill): sin un jugador cerca,
+    el juego descargaba los chunks con las unidades dentro y la batalla las perdía. Con un ticket propio (como
+    `/forceload`, pero no se guarda con el mundo: si el servidor se cae, no quedan chunks cargados).
+  - **Invasores fuera del campo de flujo:** si el campo no llega a donde están (por ejemplo, con la puerta
+    cerrada), planean su ruta, pican o escalan (`AssaultGoal`), en vez de quedarse quietos. Probado en la GameTest
+    `partidaPuerta`: un invasor pica la puerta de tablones, la partida ve el hueco (brecha), recalcula el campo de
+    flujo y el invasor llega al patio, 5 de 5.
+  - **Muro de la puerta:** en el mundo de Stonehill la puerta está abierta; el muro de roble del mapa lo pondrá la
+    partida en la Fase 4. Si la puerta ya está abierta al empezar, no se vigila la brecha.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, `/bastion medir 240` con la
+    partida en marcha): oleada 1 vencida en 57 s (solo con los 6 aliados y sus refuerzos), descanso de 20 s y
+    oleada 2; **20,00 ticks/s, 1,83 ms por tick de media, p95 3,57 ms, peor 47 ms**. Campo de flujo de Stonehill:
+    6.034 casillas (caja 93x73x71) en 206 ms, una vez al empezar. Tras los arreglos de la revisión, otra vez
+    (`/bastion medir 150`): oleada 1 vencida en 61 s; **20,00 ticks/s, 2,03 ms de media, p95 3,70 ms, peor 21 ms**.
+  - Sin jugadores, los aliados pierden la oleada 2 y la partida espera: solo se pierde cuando mueren los jugadores.
+    Por eso, sin defensores cerca, **los invasores van a por el jugador más cercano** (en supervivencia; no en
+    creativo ni espectador).
+  - **Revisión de Codex (13 puntos, todos comprobados y arreglados):** los invasores solo pican en los muros de la
+    puerta y en las zonas de asedio del mapa (antes podían abrir túneles en la ladera); van a por los jugadores; una
+    muerte solo cuenta si el jugador estaba dentro del mapa; la brecha solo cuenta a ras de suelo; los tickets no
+    se guardan; también se cargan los puntos de aliados y refuerzos; al empezar se retiran las unidades sueltas de
+    una partida anterior; la barra no reaparece al acabar; la partida va en la dimensión del mapa; las tropas nacen
+    encima de una losa; tope de 4 millones de casillas para el campo de flujo; las unidades sin rol se saltan al
+    montar la oleada; los refuerzos respetan las plazas de los puestos (sin sitio, al patio).
+  - **Arreglo en las GameTest:** una prueba añadía tareas por tick desde dentro de otra tarea por tick y el servidor
+    de pruebas se caía a veces. Y el duelo podía irse a por unidades de otra prueba (una vez duró 57,8 s): ahora
+    los dos solo se pelean entre ellos.
+  - El servidor de desarrollo se pausaba a los 60 s sin jugadores: `pause-when-empty-seconds=0` en
+    `run/server.properties` (no va al repositorio).
+  - Pruebas: 76 JUnit en `core` y 13 GameTest (5 nuevas: `partidaOleadas`, `partidaRefuerzos`, `partidaPuerta`,
+    `picarSoloEnLaPuerta`, `invasorBuscaJugador`), 10 de 10 pasadas sin fallos (`tools/gametest-5.sh 10`); duelos
+    de 7,1 a 8,8 s.
 
 - **Fase 2, estructura y datos (2026-11-07).** Rama `feature/fase-2-estructura`.
   - **Módulo `core`** (Gradle, Kotlin sin Minecraft): rutas, campo de flujo y rejilla movidos allí con sus 37
@@ -257,7 +301,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 
 - [x] Separar la lógica pura en el módulo `core` (Kotlin sin Minecraft, pruebas JUnit); el mod se queda en la
       raíz. Rutas, campo de flujo y rejilla movidos a `core`. Ver [ARQUITECTURA.md](ARQUITECTURA.md).
-- [x] Reordenar los paquetes del mod: `unit`, `director`, `world`, `map`, `debug` (`game` llegará en la Fase 3).
+- [x] Reordenar los paquetes del mod: `unit`, `director`, `world`, `map`, `debug` (`game` llegó en la Fase 3).
 - [x] Ficha de unidad en Kotlin con las 7 unidades de Bedrock, con la variación de ±10 %. Solo nacen los
       soldados. De paso, el arma ya no cuenta dos veces en el golpe, y la vida va por 2 (duelos de 7 a 9,5 s).
 - [x] Mapas en JSON: formato, lector y comprobaciones. Stonehill con sus datos de Bedrock, 43 de 43 puntos bien
@@ -270,11 +314,15 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 
 ### Fase 3: primera partida jugable en Stonehill
 
-- [ ] Partida: cuenta atrás, oleadas, descanso, vidas compartidas, victoria y derrota (`siegeState`,
+- [x] Partida: cuenta atrás, oleadas, descanso, vidas compartidas, victoria y derrota (`siegeState`,
       `wavePlan`).
-- [ ] Oleadas desde los puntos de aparición del mapa, con las cifras de Limbers. Refuerzos aliados.
-- [ ] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta.
-- [ ] Invasores que siguen el campo de flujo hasta la puerta y pican o ponen escaleras cuando hace falta.
+- [x] Oleadas desde los puntos de aparición del mapa, con las cifras de Limbers. Refuerzos aliados.
+- [ ] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta. *En parte:* la
+      meta es el patio y los aliados de tierra guardan la puerta; faltan los de las murallas (arqueros, pirómanos).
+- [ ] Invasores que siguen el campo de flujo hasta la puerta y pican o ponen escaleras cuando hace falta. *En
+      parte:* donde el campo no llega planean su ruta y pican (GameTest `partidaPuerta`); falta verlo con el muro
+      de la puerta puesto (Fase 4) y con escaleras.
+- [ ] Guerreros aliados (cuerpo a cuerpo, como el soldado): necesitan sus skins.
 - [ ] Arqueros de los dos bandos: arco, línea de visión y puestos en alto.
 - [ ] El pico de 180 ms visto en Stonehill: de dónde sale.
 

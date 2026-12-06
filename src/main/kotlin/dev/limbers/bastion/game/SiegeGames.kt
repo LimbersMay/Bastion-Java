@@ -1,0 +1,54 @@
+package dev.limbers.bastion.game
+
+import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import dev.limbers.bastion.Bastion
+import net.minecraft.core.Registry
+import net.minecraft.core.registries.BuiltInRegistries
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.server.level.TicketType
+import net.minecraft.server.level.ServerPlayer
+
+/**
+ * Las partidas en marcha: las hace avanzar al final de cada tick de su nivel y les avisa cuando muere un jugador de
+ * su nivel. Con órdenes hay como mucho una por nivel; las pruebas pueden tener varias a la vez.
+ */
+object SiegeGames {
+	private val games = ArrayList<SiegeGame>()
+
+	/**
+	 * Ticket de carga de las partidas: mantiene cargados sus chunks con las criaturas en marcha (como `/forceload`),
+	 * pero no se guarda con el mundo.
+	 */
+	lateinit var TICKET: TicketType
+		private set
+
+	val active: List<SiegeGame> get() = games
+
+	fun inLevel(level: ServerLevel): SiegeGame? = games.firstOrNull { it.level === level }
+
+	/** Monta la partida y la pone en marcha. */
+	fun start(game: SiegeGame): SiegeGame {
+		game.start()
+		games.add(game)
+		return game
+	}
+
+	fun register() {
+		TICKET = Registry.register(BuiltInRegistries.TICKET_TYPE, Bastion.id("siege"),
+			TicketType(0L, TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE))
+		ServerTickEvents.END_LEVEL_TICK.register { level ->
+			for (game in games.toList()) if (game.level === level) game.tick()
+			games.removeIf { it.finished }
+		}
+		ServerLivingEntityEvents.AFTER_DEATH.register { entity, _ ->
+			if (entity is ServerPlayer) games.filter { it.level === entity.level() }.forEach { it.playerDied(entity.blockPosition()) }
+		}
+		// Al cerrar el servidor las partidas no se guardan: se terminan (las unidades quedan en el mundo).
+		ServerLifecycleEvents.SERVER_STOPPING.register { _ ->
+			games.forEach { it.stop(discard = false) }
+			games.clear()
+		}
+	}
+}

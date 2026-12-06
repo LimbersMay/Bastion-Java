@@ -30,6 +30,12 @@ class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) : Sieg
 	/** Adónde ir si no tiene a nadie a quien atacar (por ejemplo, el otro lado del muro). */
 	var destination: Vec3? = null
 
+	/**
+	 * Dónde puede picar al planear su ruta; nulo, en cualquier sitio (las escenas de prueba). En una partida, solo los
+	 * muros de la puerta y las zonas de asedio del mapa: no abre túneles en la ladera ni rompe el puente.
+	 */
+	var digArea: ((Int, Int, Int) -> Boolean)? = null
+
 	/** Contadores para las pruebas y el registro: lo que ha hecho él, no el juego. */
 	var laddersPlaced: Int = 0
 	var blocksBroken: Int = 0

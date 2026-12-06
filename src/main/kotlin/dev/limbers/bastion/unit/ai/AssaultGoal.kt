@@ -91,9 +91,14 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		return if (unit.target?.isAlive == true) horizontal <= FIGHT_DISTANCE && vertical <= 1.5 else horizontal <= 1.0 && vertical <= 1.0
 	}
 
+	/**
+	 * En una batalla grande no planea rutas propias mientras el campo de flujo llegue a donde está: lo sigue
+	 * (`FlowFieldGoal`). Donde no llega (fuera del castillo con la puerta cerrada) planea la suya: pica o escala.
+	 */
+	private fun followsFlow(): Boolean = unit.battle?.flowReaches(unit) == true
+
 	override fun canUse(): Boolean {
-		// En una batalla grande no planea rutas propias: sigue el campo de flujo (FlowFieldGoal).
-		if (unit.battle != null) return false
+		if (followsFlow()) return false
 		val goal = goal() ?: return false
 		return !arrived(goal)
 	}
@@ -104,6 +109,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	 */
 	override fun canContinueToUse(): Boolean {
 		if (phase is Ladder) return true
+		if (followsFlow()) return false
 		val goal = goal() ?: return false
 		return !arrived(goal)
 	}
@@ -150,7 +156,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 			reach = if (unit.target != null) FIGHT_DISTANCE - 1.0 else 1.0,
 			ladders = unit.ladders.coerceAtMost(MAX_LADDER),
 		)
-		val found = RoutePlanner.plan(unit.x, unit.y, unit.z, goal.x, goal.y, goal.z, LevelCells(level, unit.weapon), options)
+		val found = RoutePlanner.plan(unit.x, unit.y, unit.z, goal.x, goal.y, goal.z, LevelCells(level, unit.weapon, unit.digArea), options)
 		route = found?.steps ?: emptyList()
 		complete = found?.complete ?: false
 		index = 0

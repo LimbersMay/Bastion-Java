@@ -8,12 +8,29 @@ sesión, actualiza «Dónde nos quedamos».
 *Última actualización: 2026-12-06. **Fase 3** en la rama `feature/fase-3-arqueros` (las fases 1-2 y la partida
 ya están en `main`, PR #1 y #2). Hecho: **la partida** jugable en Stonehill y **los arqueros de los dos bandos**,
 con la salida de la guardia y la entrada de los arqueros invasores sin escolta (el empate al final de la oleada).
-**Lo siguiente:** guerreros aliados (necesitan skins), equilibrio de la oleada 2 de Stonehill y el pico de 180 ms.*
+Después, **los guerreros aliados** y **sin picos al empezar la partida**.
+**Lo siguiente:** el pirómano aliado y el equilibrio de la oleada 2 de Stonehill.*
 
 - **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
   `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
   `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
   `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+
+- **Fase 3, guerreros y picos (2026-12-06).**
+  - **Guerreros aliados** con su ficha (más vida y golpe, no los empujan) y las skins de Bedrock. Guardan su
+    puesto como el soldado, pero no salen con la guardia: se quedan en la puerta (GameTest `guerrerosNoSalen`).
+  - **Picos al empezar** (diagnóstico de Astra en [planes/pico-180ms.md](planes/pico-180ms.md)): lo que pesaba era
+    cargar chunks en frío (443-617 ms en un tick al hacer `partida empezar`) y el campo de flujo de una vez (206-267
+    ms). Ahora la partida pide los chunks de dos en dos y espera a que carguen; el campo de flujo se calcula por
+    tandas (4 ms por tick como mucho; `FlowFieldBuilder` en core, con JUnit) también al abrir brecha; y los aliados
+    nacen de dos en dos. `/bastion medir` apunta los ticks de más de 50 ms con la hora, los chunks y el guardado.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo en pacífico y sin jugadores, Stonehill
+    recién repuesto): `/bastion medir 150` desde antes de empezar hasta la oleada 2: **20,01 ticks/s, 2,15 ms de
+    media, p95 4,01 ms, peor 58 ms** (antes, 443-617 ms al empezar); los dos ticks de más de 50 ms, de los primeros
+    aliados en la cuenta atrás. Luego `/bastion medir 120` en plena oleada 2 (29 invasores y 11 defensores al
+    empezar): **20,00 ticks/s, 1,39 ms, p95 2,68 ms, peor 37 ms**, ningún tick de más de 50 ms.
+  - **El pico de 180 ms de noviembre** fue en la escena `batalla-terreno` (400 unidades de golpe), que calcula el
+    campo y hace nacer a todos en un tick: es una herramienta de medida y se deja como está.
 
 - **Fase 3, los arqueros (2026-12-06).** Rama `feature/fase-3-arqueros`. Plan y revisiones de Astra en
   [planes/arqueros.md](planes/arqueros.md), [planes/arqueros-revision.md](planes/arqueros-revision.md) y
@@ -343,13 +360,14 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Oleadas desde los puntos de aparición del mapa, con las cifras de Limbers. Refuerzos aliados.
 - [ ] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta. *En parte:* la
       meta es el patio y los aliados de tierra guardan la puerta; faltan los de las murallas (arqueros, pirómanos).
-- [ ] Invasores que siguen el campo de flujo hasta la puerta y pican o ponen escaleras cuando hace falta. *En
-      parte:* donde el campo no llega planean su ruta y pican (GameTest `partidaPuerta`); falta verlo con el muro
-      de la puerta puesto (Fase 4) y con escaleras.
-- [ ] Guerreros aliados (cuerpo a cuerpo, como el soldado): necesitan sus skins.
+- [x] Invasores que siguen el campo de flujo hasta la puerta y pican cuando hace falta: donde el campo no llega
+      planean su ruta y pican (GameTest `partidaPuerta`). Verlo con el muro de la puerta puesto y con escaleras
+      pasa a la Fase 4 (muro de la puerta; escaleras dentro de la batalla grande).
+- [x] Guerreros aliados (cuerpo a cuerpo, como el soldado), con las skins de Bedrock.
 - [x] Arqueros de los dos bandos: arco, línea de visión y puestos en alto. Con la salida de la guardia y la
       entrada de los arqueros invasores sin escolta.
-- [ ] El pico de 180 ms visto en Stonehill: de dónde sale.
+- [x] El pico de 180 ms visto en Stonehill: de dónde sale. Era de la escena de prueba; en la partida, los picos
+      eran la carga de chunks y el campo de flujo al empezar, ya repartidos (peor tick 58 ms, en combate 37 ms).
 
 ### Fase 4: muros y asedio
 

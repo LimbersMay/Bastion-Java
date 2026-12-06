@@ -5,6 +5,14 @@ out/
 run/
 runs/
 .kotlin/
+classes/
+bin/
+
+# Volcados de la JVM
+hs_err_*.log
+replay_*.log
+*.hprof
+*.jfr
 
 # IDE
 .idea/
@@ -18,3 +26,6 @@ Thumbs.db
 # Secretos (nunca al repositorio)
 .env*
 .claude.json
+
+# Mundos y mapas de terceros (Stonehill, Old Fallen Castle...): sin licencia para redistribuirlos
+*.mcworld

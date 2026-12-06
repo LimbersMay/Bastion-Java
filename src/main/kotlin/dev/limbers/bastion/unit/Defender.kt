@@ -3,6 +3,8 @@ package dev.limbers.bastion.unit
 import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.unit.ai.GuardPostMeleeGoal
 import dev.limbers.bastion.unit.ai.ReturnToPostGoal
+import dev.limbers.bastion.unit.ai.SortieGoal
+import net.minecraft.world.entity.LivingEntity
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
@@ -24,8 +26,12 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	/** Hasta dónde del puesto sale a pelear. */
 	var postRadius: Double = POST_RADIUS
 
+	/** El tirador a por el que ha salido (`GuardSortie`); nulo si está en su puesto. Lo pone y lo quita el director. */
+	var sortieTarget: LivingEntity? = null
+
 	override fun registerGoals() {
 		goalSelector.addGoal(0, FloatGoal(this))
+		goalSelector.addGoal(1, SortieGoal(this))
 		goalSelector.addGoal(2, GuardPostMeleeGoal(this, { post }) { postRadius })
 		goalSelector.addGoal(3, ReturnToPostGoal(this) { post })
 		goalSelector.addGoal(7, LookAtPlayerGoal(this, Player::class.java, 8f))

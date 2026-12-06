@@ -5,16 +5,40 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-06. **Fase 3 empezada** en la rama `feature/fase-3-partida` (sale de
-`feature/fase-2-estructura`, cuyo PR a `main` está por abrir: `gh` no está instalado). Hecho: **la partida**
-(cuenta atrás, oleadas, descanso, refuerzos, vidas, victoria y derrota) jugable en Stonehill con
-`/bastion partida empezar stonehill`. **Lo siguiente:** arqueros (los dos bandos) y guerreros aliados, para que
-salgan todas las tropas del mapa; luego el pico de 180 ms.*
+*Última actualización: 2026-12-06. **Fase 3** en la rama `feature/fase-3-arqueros` (las fases 1-2 y la partida
+ya están en `main`, PR #1 y #2). Hecho: **la partida** jugable en Stonehill y **los arqueros de los dos bandos**,
+con la salida de la guardia y la entrada de los arqueros invasores sin escolta (el empate al final de la oleada).
+**Lo siguiente:** guerreros aliados (necesitan skins), equilibrio de la oleada 2 de Stonehill y el pico de 180 ms.*
 
 - **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
   `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
   `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
   `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+
+- **Fase 3, los arqueros (2026-12-06).** Rama `feature/fase-3-arqueros`. Plan y revisiones de Astra en
+  [planes/arqueros.md](planes/arqueros.md), [planes/arqueros-revision.md](planes/arqueros-revision.md) y
+  [planes/empate-arqueros.md](planes/empate-arqueros.md).
+  - **Flechas de verdad** lanzadas como las del esqueleto: daño de la ficha (aliado 5, invasor 4; cada acierto
+    quita de 4 a 6), tensión de 20 ticks y cadencia de la ficha. Antes de soltar siguen la curva de la flecha: no
+    tiran contra muros ni por aspilleras que solo dejan ver. Fuego amigo: la flecha se para sin herir a su bando.
+  - **Aliado** en su puesto alto; los refuerzos arqueros van al alto libre más cercano o al patio. **Invasor:**
+    avanza con el flujo (o hasta la puerta si está cerrada) y se para a disparar al tener tiro.
+  - **Cuerpo a cuerpo solo contra enemigos a su altura** (±4 bloques): antes los soldados invasores se quedaban al
+    pie de la torre mirando al arquero de arriba.
+  - **Stonehill:** el arquero de la torre bajó al pasaje: desde arriba no ve el pie de la puerta (0 flechas en toda
+    una partida, también con alcance 28). La torre ya no es puesto alto.
+  - **El empate** (arqueros invasores tirando desde fuera y soldados aliados quietos en su puesto): los arqueros
+    invasores sin escolta y con fuego ineficaz (4 flechas que quitan menos de 4) entran andando y pelean dentro con
+    su golpe de 3; si a los soldados les disparan desde donde no alcanzan (2 flechas en 5 s), salen hasta 2 a por el
+    tirador (siempre queda 1 guardando), como mucho 20 bloques y 15 s, y vuelven a su puesto.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo en pacífico y sin jugadores, `/bastion
+    medir 60` en la oleada 1): con los arqueros, **20,00 ticks/s, 2,39 ms de media, p95 4,21 ms, peor 20,7 ms**;
+    con la salida y la entrada, **20,00 ticks/s, 1,55 ms, p95 2,10 ms, peor 19,5 ms**. La oleada 1 termina por
+    combate; en la 2 (46 invasores) los aliados caen, como ya pasaba sin arqueros (faltan guerreros y pirómanos).
+  - 22 GameTest (6 de arqueros y 4 del empate), 5 pasadas seguidas en verde; JUnit de `ArcherTiming`,
+    `PostAssignment`, `ArcherAdvance` y `GuardSortie`.
+  - **Pendiente:** el servidor de desarrollo está en pacífico (dispersión máxima de las flechas y los invasores no
+    pueden apuntar al jugador: vanilla); el pirómano de la torre, comprobar su vista cuando tenga rol.
 
 - **Fase 3, la partida (2026-12-06).** Rama `feature/fase-3-partida`.
   - **Lógica pura (portada por Codex, revisada y probada):** `core.game.Siege` (máquina de estados de la partida:
@@ -323,7 +347,8 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
       parte:* donde el campo no llega planean su ruta y pican (GameTest `partidaPuerta`); falta verlo con el muro
       de la puerta puesto (Fase 4) y con escaleras.
 - [ ] Guerreros aliados (cuerpo a cuerpo, como el soldado): necesitan sus skins.
-- [ ] Arqueros de los dos bandos: arco, línea de visión y puestos en alto.
+- [x] Arqueros de los dos bandos: arco, línea de visión y puestos en alto. Con la salida de la guardia y la
+      entrada de los arqueros invasores sin escolta.
 - [ ] El pico de 180 ms visto en Stonehill: de dónde sale.
 
 ### Fase 4: muros y asedio
@@ -393,8 +418,8 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 
 ## Decisiones abiertas
 
-- **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Cuando lleguen arqueros y magos (Fase 3 y
-  4), ver si se quedan cortos.
+- **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Las flechas (5 y 4) se dejaron como en
+  Bedrock; si en partida los arqueros apenas influyen, subir a 7/6 (decisión de Limbers). Magos (Fase 4), por ver.
 
 - **Barcos:** barco del juego dirigido por Mixin, o entidad balsa propia de varias plazas.
 - **Modelos:** cuándo pasar del modelo humanoide del juego a modelos propios con GeckoLib.

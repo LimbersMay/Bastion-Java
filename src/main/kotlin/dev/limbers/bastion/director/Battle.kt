@@ -9,6 +9,9 @@ import dev.limbers.bastion.unit.InvaderArcher
 import dev.limbers.bastion.unit.SiegeUnit
 import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.flow.SpatialGrid
+import dev.limbers.bastion.core.game.GuardSortie
+import dev.limbers.bastion.core.unit.ArcherAdvance
+import dev.limbers.bastion.core.unit.Role
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.LivingEntity
@@ -34,6 +37,35 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	internal val defenderGrid = SpatialGrid<Defender>(GRID_CELL)
 	internal var cursor = 0
 	internal var ticks = 0L
+
+	/** Invasores cuerpo a cuerpo que aún no han salido (lo pone la partida). */
+	var pendingMelee = 0
+
+	/** Quedan invasores cuerpo a cuerpo, vivos o por salir: los arqueros invasores los cubren desde fuera. */
+	var escorted = false
+		internal set
+
+	/** La salida de la guardia contra un tirador al que no alcanzan desde sus puestos. */
+	val sortie = GuardSortie()
+
+	/**
+	 * Un arquero ha soltado la flecha `arrowId` hacia `target`. Cuenta para saber si el fuego del arquero invasor sirve
+	 * (`ArcherAdvance`) y, si iba a un soldado en su puesto que no le alcanza desde allí, para la salida de la guardia.
+	 */
+	fun archerShot(archer: SiegeUnit, target: LivingEntity, arrowId: Int) {
+		if (archer !is InvaderArcher) return
+		archer.advance.shot(arrowId, ticks, escorted)
+		if (target is Defender && target.unit.ranged == null && atPost(target) && !nearPost(target, archer)) sortie.shotAt(archer.id, ticks)
+	}
+
+	/** El defensor está en su puesto (a su radio o menos). */
+	internal fun atPost(d: Defender): Boolean = d.post != null && nearPost(d, d)
+
+	/** `e` está al radio del puesto de `d` o más cerca (desde su puesto, `d` puede pelear con él). */
+	internal fun nearPost(d: Defender, e: LivingEntity): Boolean {
+		val p = d.post ?: return true
+		return e.distanceToSqr(p.x + 0.5, p.y.toDouble(), p.z + 0.5) <= d.postRadius * d.postRadius
+	}
 
 	fun add(unit: SiegeUnit) {
 		unit.battle = this
@@ -97,14 +129,29 @@ object BattleDirector {
 
 	/** Termina una batalla: sus unidades se quedan, ya sin director (buscan enemigo por su cuenta). */
 	fun stop(battle: Battle) {
-		(battle.invaders + battle.defenders).forEach { it.battle = null }
+		release(battle)
 		battles.remove(battle)
 	}
 
 	/** Termina todas las batallas (las unidades se quedan, ya sin director). */
 	fun stopAll() {
-		for (b in battles) (b.invaders + b.defenders).forEach { it.battle = null }
+		for (b in battles) release(b)
 		battles.clear()
+	}
+
+	/**
+	 * Suelta las unidades de una batalla: sin director, sin salida en marcha (los guardias vuelven a su puesto) y los
+	 * arqueros invasores otra vez con su arco, buscando enemigo por su cuenta.
+	 */
+	private fun release(battle: Battle) {
+		for (u in battle.invaders) {
+			u.battle = null
+			if (u is InvaderArcher) u.advance.reset()
+		}
+		for (u in battle.defenders) {
+			u.battle = null
+			u.sortieTarget = null
+		}
 	}
 
 	fun register() {
@@ -166,10 +213,86 @@ object BattleDirector {
 		return nearestPlayer(b.level.players(), u.x, u.z, radius) { clearShot(u, it, radius) }
 	}
 
+	/** Enemigo de un invasor cuerpo a cuerpo: el defensor más cercano a su altura o, sin defensores, el jugador. */
+	private fun meleeTarget(b: Battle, u: Invader): LivingEntity? =
+		b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) } ?: nearestPlayer(b, u)
+
+	/**
+	 * El arquero invasor según `ArcherAdvance`: apoya desde fuera con el arco; sin escolta y con fuego ineficaz entra
+	 * andando, sin blanco para no pararse a tirar; al cruzar la puerta pelea dentro cuerpo a cuerpo.
+	 */
+	private fun invaderArcherTarget(b: Battle, u: InvaderArcher): LivingEntity? {
+		val state = u.advance.update(b.ticks, b.escorted, b.flowReaches(u))
+		if (state == ArcherAdvance.State.ADVANCE && u.pastGate()) {
+			u.advance.crossed()
+			Bastion.LOGGER.info("[bastion] Batalla: el arquero ${u.id} ha entrado; pelea dentro")
+		}
+		return when (u.advance.state) {
+			ArcherAdvance.State.SUPPORT -> archerTarget(b, u, b.defenderGrid, players = true)
+			ArcherAdvance.State.ADVANCE -> null
+			ArcherAdvance.State.INSIDE -> insideTarget(b, u)
+		}
+	}
+
+	/**
+	 * Enemigo del arquero que ya ha entrado: el más cercano a su altura y a la vista, que no esté fuera en una salida
+	 * (no vuelve a salir tras él). Sin ninguno, sigue el flujo hacia el patio.
+	 */
+	private fun insideTarget(b: Battle, u: InvaderArcher): LivingEntity? =
+		b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && it.sortieTarget == null && reachable(u, it) && u.sensing.hasLineOfSight(it) }
+			?: nearestPlayer(b.level.players(), u.x, u.z) { reachable(u, it) && u.sensing.hasLineOfSight(it) }
+
+	/**
+	 * La salida de la guardia (`GuardSortie`): la pone en marcha cuando un tirador lo merece, la termina (tirador caído,
+	 * tiempo agotado, nadie guardando) y apunta quién ha vuelto a su puesto.
+	 */
+	private fun tickSortie(b: Battle) {
+		val s = b.sortie
+		val t = b.ticks
+		fun defender(id: Int) = b.defenders.firstOrNull { it.id == id }
+		s.active?.let { active ->
+			for (id in active.guards.toList()) {
+				val d = defender(id)
+				if (d == null) s.back(id, t) else if (d.sortieTarget == null) s.drop(id, t)
+			}
+			val running = s.active ?: run {
+				Bastion.LOGGER.info("[bastion] Batalla: termina la salida (sin ruta o caídos); vuelven a sus puestos")
+				return@let
+			}
+			val shooter = b.invaders.firstOrNull { it.id == running.shooter && it.isAlive }
+			val home = b.defenders.count { it.unit.ranged == null && it.sortieTarget == null && it.id !in s.returning && b.atPost(it) }
+			if (shooter == null || s.expired(t) || home == 0) {
+				for (id in running.guards) defender(id)?.sortieTarget = null
+				s.end(t)
+				Bastion.LOGGER.info("[bastion] Batalla: termina la salida (${if (shooter == null) "tirador caído" else if (home == 0) "sin guardia en los puestos" else "tiempo agotado"}); vuelven a sus puestos")
+			}
+		}
+		for (id in s.stuck(t)) {
+			Bastion.LOGGER.info("[bastion] Batalla: el soldado $id no consigue volver a su puesto; deja de contar como fuera")
+			s.back(id, t)
+		}
+		for (id in s.returning.toList()) {
+			val d = defender(id)
+			val p = d?.post
+			if (d == null || p == null || d.distanceToSqr(p.x + 0.5, p.y.toDouble(), p.z + 0.5) <= GuardSortie.BACK_DISTANCE * GuardSortie.BACK_DISTANCE) s.back(id, t)
+		}
+		if (t % 10 != 0L) return
+		val shooterId = s.trigger(t) { id -> b.invaders.any { it.id == id && it.isAlive } } ?: return
+		val shooter = b.invaders.firstOrNull { it.id == shooterId && it.isAlive } ?: return
+		val available = b.defenders.filter { it.isAlive && it.unit.ranged == null && it.sortieTarget == null && b.atPost(it) }
+		val ids = s.choose(available.map { GuardSortie.Guard(it.id, it.distanceTo(shooter).toDouble()) })
+		if (ids.isEmpty()) return
+		for (id in ids) defender(id)?.sortieTarget = shooter
+		s.start(shooterId, ids, t)
+		Bastion.LOGGER.info("[bastion] Batalla: salen ${ids.size} soldados a por el tirador ${shooter.id} (quedan ${available.size - ids.size} guardando)")
+	}
+
 	private fun tick(b: Battle) {
 		b.ticks++
 		b.invaders.removeIf { !it.isAlive || it.isRemoved }
 		b.defenders.removeIf { !it.isAlive || it.isRemoved }
+		b.escorted = b.pendingMelee > 0 || b.invaders.any { it.unit.role == Role.MELEE }
+		tickSortie(b)
 
 		b.invaderGrid.clear()
 		b.defenderGrid.clear()
@@ -184,11 +307,16 @@ object BattleDirector {
 			val i = b.cursor++ % all
 			if (i < b.invaders.size) {
 				val u = b.invaders[i]
-				u.target = if (u.unit.ranged != null) archerTarget(b, u, b.defenderGrid, players = true)
-				else b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) } ?: nearestPlayer(b, u)
+				u.target = if (u is InvaderArcher) invaderArcherTarget(b, u)
+				else if (u.unit.ranged != null) archerTarget(b, u, b.defenderGrid, players = true)
+				else meleeTarget(b, u)
 			} else {
 				val u = b.defenders[i - b.invaders.size]
-				u.target = if (u.unit.ranged != null) archerTarget(b, u, b.invaderGrid, players = false)
+				val chase = u.sortieTarget
+				// El que vuelve de una salida no se para a pelear hasta llegar a su puesto.
+				u.target = if (chase != null && chase.isAlive) chase
+				else if (u.id in b.sortie.returning) null
+				else if (u.unit.ranged != null) archerTarget(b, u, b.invaderGrid, players = false)
 				else b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
 			}
 		}

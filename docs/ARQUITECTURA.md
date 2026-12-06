@@ -143,6 +143,11 @@ Con 400 unidades no se calculan 400 rutas.
 - **El grupo elige; la unidad ejecuta.** El director de grupos (`squadLogic`, contra la «bolita») asigna un
   enemigo por grupo, repartido en el frente, y cada miembro hace `setTarget` al enemigo más cercano de ese reparto.
 - **Frecuencias:** grupos cada 20 ticks, unidades cada 5-10, todo repartido por turnos.
+- **Hecho (Fase 3):** `BattleDirector` asigna enemigo a una décima parte de las unidades por tick con dos rejillas
+  (`SpatialGrid`). Cuerpo a cuerpo, el más cercano a su altura (±4 bloques). Arqueros, el más cercano con tiro
+  limpio: alcance 3D, vista y la curva de la flecha sin bloques (`Archery.canHit`). El arquero invasor sigue
+  `ArcherAdvance` (apoya fuera, entra sin escolta, pelea dentro) y el director lleva la salida de la guardia
+  (`GuardSortie`) contra el tirador al que los puestos no alcanzan. Ver [planes/empate-arqueros.md](planes/empate-arqueros.md).
 
 ## Unidades
 

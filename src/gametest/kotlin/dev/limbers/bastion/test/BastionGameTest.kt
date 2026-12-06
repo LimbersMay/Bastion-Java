@@ -18,6 +18,7 @@ import dev.limbers.bastion.core.route.RoutePlanner
 import dev.limbers.bastion.world.LevelCells
 import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.core.game.Phase
+import dev.limbers.bastion.core.unit.ArcherAdvance
 import dev.limbers.bastion.core.map.BlockBox
 import dev.limbers.bastion.core.map.DefensePost
 import dev.limbers.bastion.core.map.Gate
@@ -31,6 +32,8 @@ import dev.limbers.bastion.core.map.Wave
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
 import net.fabricmc.fabric.api.gametest.v1.GameTest
+import net.minecraft.world.phys.AABB
+import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
@@ -354,6 +357,8 @@ class BastionGameTest {
 		val battle = Battle(helper.level, flow)
 		val archer = BastionEntities.INVADER_ARCHER.type.spawn(helper.level, origin.offset(0, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
 		val defender = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(22, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		// La escolta: con un soldado invasor vivo el arquero apoya desde fuera aunque falle (si no, entraría a pelear).
+		val escort = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(0, 1, 10), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
 		BattleDirector.start(battle)
 		val startX = archer.x
 		var hitAt = -1.0
@@ -363,8 +368,142 @@ class BastionGameTest {
 			helper.assertTrue(archer.x > startX + 0.5, "no ha avanzado")
 			helper.assertTrue(hitAt in 2.5..20.5, "le acertó a ${"%.1f".format(hitAt)} bloques")
 			BattleDirector.stop(battle)
-			listOf(archer, defender).forEach { it.discard() }
+			listOf(archer, defender, escort).forEach { it.discard() }
 			report(helper, "arqueroAvanzaYApoya", "avanzó ${"%.1f".format(archer.x - startX)} bloques y acertó a ${"%.1f".format(hitAt)}")
+		}
+	}
+
+	// --- El empate de los arqueros (docs/planes/empate-arqueros.md) ---
+
+	/** Batalla en el llano con el campo de flujo hacia (21, 5), como `arqueroAvanzaYApoya`. */
+	private fun flatBattle(helper: GameTestHelper, origin: BlockPos): Battle {
+		val a = origin.offset(0, 1, 0)
+		val b = origin.offset(22, 3, 10)
+		return Battle(helper.level, FlowField.compute(Box(a.x, a.y, a.z, b.x, b.y, b.z), listOf(origin.offset(21, 1, 5).let { Cell(it.x, it.y, it.z) }),
+			LevelCells(helper.level, ItemStack(Items.IRON_AXE))))
+	}
+
+	/**
+	 * Retira las flechas en vuelo del llano, como si todas fallaran. Sirve para probar el fuego ineficaz: a una
+	 * criatura invulnerable el juego no deja apuntarle (`canBeSeenAsEnemy`).
+	 */
+	private fun dropArrows(helper: GameTestHelper, origin: BlockPos) =
+		helper.level.getEntitiesOfClass(AbstractArrow::class.java, AABB(Vec3.atLowerCornerOf(origin), Vec3.atLowerCornerOf(origin.offset(23, 8, 11)))).forEach { it.discard() }
+
+	/** Un soldado aliado en su puesto (su sitio), con el radio de la partida. */
+	private fun guard(helper: GameTestHelper, at: BlockPos, battle: Battle) =
+		BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, at, EntitySpawnReason.COMMAND)!!.also {
+			it.post = at
+			it.postRadius = 6.0
+			battle.add(it)
+		}
+
+	/**
+	 * Sin escolta y sin hacer daño (sus flechas se retiran en el aire, como si fallaran), el arquero invasor suelta 4 flechas,
+	 * deja el arco, cruza la puerta (de x 8 a x 12) andando y pelea dentro cuerpo a cuerpo. Mientras entra no suelta.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 700)
+	fun arqueroEntraSinEscolta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val battle = flatBattle(helper, origin)
+		val archer = BastionEntities.INVADER_ARCHER.type.spawn(helper.level, origin.offset(0, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		archer.gate = Vec3(origin.x + 8.5, origin.y + 1.0, origin.z + 5.5) to Vec3(origin.x + 12.5, origin.y + 1.0, origin.z + 5.5)
+		val defender = guard(helper, origin.offset(18, 1, 5), battle)
+		BattleDirector.start(battle)
+		var shotsAtAdvance = -1
+		var crossed = false
+		var hitInside = false
+		var lastHealth = defender.health
+		helper.onEachTick {
+			if (shotsAtAdvance < 0) dropArrows(helper, origin)
+			if (shotsAtAdvance < 0 && archer.advance.state != ArcherAdvance.State.SUPPORT) shotsAtAdvance = archer.bow.shots
+			if (archer.isAlive && archer.pastGate()) crossed = true
+			// Un golpe suyo ya dentro: el defensor pierde vida después del cruce (sus flechas ya no salen).
+			if (crossed && defender.health < lastHealth) hitInside = true
+			lastHealth = defender.health
+			if (shotsAtAdvance >= 0 && archer.bow.shots > shotsAtAdvance) helper.fail("ha soltado mientras entraba")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(shotsAtAdvance >= ArcherAdvance.WINDOW, "aún apoya desde fuera (${archer.bow.shots} sueltas)")
+			helper.assertTrue(crossed, "no ha cruzado la puerta (va por x = ${"%.1f".format(archer.x - origin.x)})")
+			helper.assertTrue(hitInside, "dentro aún no ha golpeado")
+			BattleDirector.stop(battle)
+			listOf(archer, defender).forEach { it.discard() }
+			report(helper, "arqueroEntraSinEscolta", "$shotsAtAdvance sueltas sin daño, entró y peleó dentro")
+		}
+	}
+
+	/** Con un soldado invasor vivo (la escolta), el arquero sigue apoyando desde fuera aunque no haga daño. */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun arqueroCubreConEscolta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val battle = flatBattle(helper, origin)
+		val archer = BastionEntities.INVADER_ARCHER.type.spawn(helper.level, origin.offset(0, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		val escort = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(0, 1, 10), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		val defender = guard(helper, origin.offset(18, 1, 5), battle)
+		BattleDirector.start(battle)
+		helper.onEachTick {
+			dropArrows(helper, origin)
+			if (archer.advance.state != ArcherAdvance.State.SUPPORT) helper.fail("ha dejado de apoyar con escolta")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(archer.bow.shots >= 6, "solo ${archer.bow.shots} sueltas")
+			BattleDirector.stop(battle)
+			listOf(archer, escort, defender).forEach { it.discard() }
+			report(helper, "arqueroCubreConEscolta", "${archer.bow.shots} sueltas sin daño y sigue fuera")
+		}
+	}
+
+	/**
+	 * Tres soldados en sus puestos y un arquero invasor (con escolta, para que no entre) a 16 bloques. Las flechas no
+	 * llegan (se retiran en el aire) y aun así salen dos a por él, uno se queda guardando todo el tiempo, lo matan y
+	 * vuelven cada uno a su puesto.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 700)
+	fun guardiasSalenAunqueFallen(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val battle = flatBattle(helper, origin)
+		val archer = BastionEntities.INVADER_ARCHER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		val escort = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(0, 1, 10), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		val guards = listOf(3, 5, 7).map { z -> guard(helper, origin.offset(18, 1, z), battle) }
+		BattleDirector.start(battle)
+		var most = 0
+		helper.onEachTick {
+			dropArrows(helper, origin)
+			most = maxOf(most, guards.count { it.sortieTarget != null })
+			if (guards.none { it.sortieTarget == null && it.id !in battle.sortie.returning && it.distanceToSqr(Vec3.atBottomCenterOf(it.post!!)) <= 36.0 })
+				helper.fail("nadie guarda los puestos")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(most == 2, "salieron $most (se esperaban 2)")
+			helper.assertTrue(!archer.isAlive, "el arquero sigue vivo")
+			helper.assertTrue(battle.sortie.active == null && battle.sortie.returning.isEmpty(), "aún no han vuelto todos")
+			helper.assertTrue(guards.all { it.distanceToSqr(Vec3.atBottomCenterOf(it.post!!)) <= 2.5 * 2.5 }, "alguno no está en su puesto")
+			BattleDirector.stop(battle)
+			(guards + escort).forEach { it.discard() }
+			report(helper, "guardiasSalenAunqueFallen", "salieron 2, quedó 1; tirador abatido y de vuelta a los puestos")
+		}
+	}
+
+	/**
+	 * Partida real de una oleada con un arquero invasor y tres soldados aliados en sus puestos: la oleada termina en
+	 * victoria por combate (la salida de la guardia lo abate), sin retirar invasores desde la prueba.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 900)
+	fun oleadaTerminaPorCombate(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_archer", 1)), batchSize = 1, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		listOf(3, 5, 7).forEach { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		var sallied = false
+		helper.onEachTick { if (game.battle.sortie.active != null) sallied = true }
+		helper.succeedWhen {
+			helper.assertTrue(game.finished, "la partida sigue (${game.state.phase}, ${game.battle.invaders.size} invasores)")
+			helper.assertTrue(game.state.phase == Phase.VICTORY, "terminó en ${game.state.phase}")
+			helper.assertTrue(sallied, "ganó sin salida de la guardia")
+			game.battle.defenders.forEach { it.discard() }
+			report(helper, "oleadaTerminaPorCombate", "victoria por combate tras una salida")
 		}
 	}
 

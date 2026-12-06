@@ -18,7 +18,11 @@ import java.util.EnumSet
  * No persigue ni se aparta: si el enemigo sale de su alcance o de su vista, deja el arco y hacen su trabajo las otras
  * tareas (volver al puesto, seguir el campo de flujo). Perder la vista a mitad de tensión la cancela.
  */
-class ArcherBowGoal(private val archer: SiegeUnit) : Goal() {
+class ArcherBowGoal(
+	private val archer: SiegeUnit,
+	/** Si ahora le toca disparar (el arquero invasor deja el arco al entrar andando: `ArcherAdvance`). */
+	private val allowed: () -> Boolean = { true },
+) : Goal() {
 	/**
 	 * La ficha de disparo. Se lee al usarla, no al crear la tarea: el juego crea las tareas desde el constructor de la
 	 * criatura, antes de que tenga su ficha.
@@ -46,6 +50,7 @@ class ArcherBowGoal(private val archer: SiegeUnit) : Goal() {
 	 * calcula como mucho cada [RECHECK_TICKS] con el mismo blanco: varias tareas preguntan en el mismo tick.
 	 */
 	fun hasShot(): Boolean {
+		if (!allowed()) return false
 		val target = archer.target ?: return false
 		if (!target.isAlive || !inRange(target)) return false
 		if (target !== checkedTarget || archer.tickCount - checkedAt >= RECHECK_TICKS) {
@@ -91,7 +96,8 @@ class ArcherBowGoal(private val archer: SiegeUnit) : Goal() {
 				checkedAt = archer.tickCount
 				return
 			}
-			Archery.shoot(archer, ranged, target, BowItem.getPowerForTime(drawn))
+			val arrow = Archery.shoot(archer, ranged, target, BowItem.getPowerForTime(drawn)) ?: return
+			archer.battle?.archerShot(archer, target, arrow.id)
 			shots++
 			cooldown = ArcherTiming.drawDelay(ArcherTiming.intervalTicks(ranged, archer.random.nextDouble()))
 		}

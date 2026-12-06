@@ -1,5 +1,6 @@
 package dev.limbers.bastion.game
 
+import dev.limbers.bastion.core.unit.Role
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.flow.Box
 import dev.limbers.bastion.core.flow.FlowField
@@ -192,6 +193,7 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 			if (BastionEntities.byId(order.unit) == null) skipped.merge(order.unit, 1, Int::plus) else pending.add(ticks + order.delayTicks to order)
 		}
 		waveTotal = pending.size
+		battle.pendingMelee = meleePending()
 		reserve = map.reinforcements?.reservePerWave ?: 0
 		nextReinforcement = ticks + ticks(map.reinforcements?.everySeconds ?: 0.0)
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${index + 1} (${wave.name}), ${orders.size} invasores en tandas de ${wave.batchSize}")
@@ -215,12 +217,14 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 		val due = pending.filter { it.first <= ticks }
 		if (due.isEmpty()) return
 		pending.removeAll(due.toSet())
+		battle.pendingMelee = meleePending()
 		val gate = map.gates.firstOrNull()
 		for ((_, order) in due) {
 			val invader = spawn(order.unit, map.invaderSpawns[order.pointIndex]) as? Invader ?: continue
 			if (invader is InvaderArcher) {
 				// El arquero no pica: con la puerta cerrada se acerca hasta delante de ella y dispara desde fuera.
 				invader.destination = gate?.outside?.let { Vec3(it.x, it.y, it.z) }
+				invader.gate = gate?.let { Vec3(it.outside.x, it.outside.y, it.outside.z) to Vec3(it.inside.x, it.inside.y, it.inside.z) }
 			} else {
 				// Con la puerta cerrada no hay campo de flujo hasta él: planea su ruta hasta dentro de la puerta y la pica.
 				invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
@@ -229,6 +233,9 @@ class SiegeGame(val level: ServerLevel, val map: MapDef) {
 			invaderSpawnTicks.add(ticks)
 		}
 	}
+
+	/** Invasores cuerpo a cuerpo que faltan por salir en esta oleada: la escolta de los arqueros (`ArcherAdvance`). */
+	private fun meleePending(): Int = pending.count { BastionEntities.byId(it.second.unit)?.unit?.role == Role.MELEE }
 
 	private fun reinforce() {
 		val r = map.reinforcements ?: return

@@ -34,8 +34,8 @@ object Archery {
 	 * (como los golpes), calibrado para que el impacto haga esos puntos: el juego multiplica el daño base por la
 	 * velocidad de la flecha.
 	 */
-	fun shoot(archer: SiegeUnit, ranged: Ranged, target: LivingEntity, power: Float) {
-		val level = archer.level() as? ServerLevel ?: return
+	fun shoot(archer: SiegeUnit, ranged: Ranged, target: LivingEntity, power: Float): AbstractArrow? {
+		val level = archer.level() as? ServerLevel ?: return null
 		val bow = archer.mainHandItem
 		val projectile = ItemStack(Items.ARROW)
 		val arrow = ProjectileUtil.getMobArrow(archer, projectile, power, bow)
@@ -49,6 +49,7 @@ object Archery {
 		val uncertainty = (14 - level.difficulty.id * 4).toFloat()
 		Projectile.spawnProjectileUsingShoot(arrow, level, projectile, dx, dy + horizontal * 0.2, dz, SPEED.toFloat(), uncertainty)
 		archer.playSound(SoundEvents.SKELETON_SHOOT, 1.0f, 1.0f / (archer.random.nextFloat() * 0.4f + 0.8f))
+		return arrow
 	}
 
 	/**
@@ -84,6 +85,9 @@ object Archery {
 	/** Ticks de vuelo que se siguen: de sobra para 24 bloques (unos 16). */
 	private const val MAX_FLIGHT_TICKS = 40
 
+	/** Vida (con absorción) de quien recibe una flecha de arquero, de ALLOW_DAMAGE a AFTER_DAMAGE del mismo impacto. */
+	private val healthBefore = HashMap<Int, Float>()
+
 	/** Prefijo de la etiqueta con el bando del arquero en sus flechas (`Entity.addTag`). */
 	private const val SIDE_TAG = "bastion.side."
 
@@ -107,11 +111,27 @@ object Archery {
 		ServerLivingEntityEvents.ALLOW_DAMAGE.register { victim, source, _ ->
 			val arrow = source.directEntity as? AbstractArrow ?: return@register true
 			val side = sideOfArrow(arrow) ?: return@register true
-			if (sideOf(victim) != side) return@register true
+			if (sideOf(victim) != side) {
+				// Vida antes del impacto: lo que quita de verdad (tras armadura y encantamientos) se mira en AFTER_DAMAGE.
+				healthBefore[victim.id] = victim.health + victim.absorptionAmount
+				return@register true
+			}
 			// Sin daño, el juego haría rebotar la flecha: se retira en el choque.
 			arrow.discard()
 			friendlyStops++
 			false
+		}
+		// Lo que hace cada flecha del arquero invasor, para saber si su fuego sirve (`ArcherAdvance`). El impacto mortal
+		// no pasa por AFTER_DAMAGE: va por AFTER_DEATH.
+		ServerLivingEntityEvents.AFTER_DAMAGE.register { victim, source, _, _, _ ->
+			val arrow = source.directEntity as? AbstractArrow ?: return@register
+			val before = healthBefore.remove(victim.id) ?: return@register
+			val lost = (before - victim.health - victim.absorptionAmount).toDouble()
+			if (lost > 0) (source.entity as? InvaderArcher)?.advance?.hit(arrow.id, lost)
+		}
+		ServerLivingEntityEvents.AFTER_DEATH.register { _, source ->
+			val arrow = source.directEntity as? AbstractArrow ?: return@register
+			(source.entity as? InvaderArcher)?.advance?.killed(arrow.id)
 		}
 	}
 }

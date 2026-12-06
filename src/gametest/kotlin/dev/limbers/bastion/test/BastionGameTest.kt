@@ -486,6 +486,36 @@ class BastionGameTest {
 	}
 
 	/**
+	 * Los guerreros aguantan la brecha: con dos guerreros y dos soldados en sus puestos, ante un tirador que no
+	 * alcanzan, sale un soldado (el otro se queda) y ningún guerrero.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun guerrerosNoSalen(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val battle = flatBattle(helper, origin)
+		val archer = BastionEntities.INVADER_ARCHER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		val escort = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(0, 1, 10), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		val warriors = listOf(4, 6).map { z ->
+			val at = origin.offset(18, 1, z)
+			BastionEntities.ALLY_WARRIOR.type.spawn(helper.level, at, EntitySpawnReason.COMMAND)!!.also { it.post = at; it.postRadius = 6.0; battle.add(it) }
+		}
+		val soldiers = listOf(2, 8).map { z -> guard(helper, origin.offset(18, 1, z), battle) }
+		BattleDirector.start(battle)
+		var most = 0
+		helper.onEachTick {
+			dropArrows(helper, origin)
+			if (warriors.any { it.sortieTarget != null }) helper.fail("ha salido un guerrero")
+			most = maxOf(most, soldiers.count { it.sortieTarget != null })
+		}
+		helper.succeedWhen {
+			helper.assertTrue(most == 1, "salieron $most soldados (se esperaba 1)")
+			BattleDirector.stop(battle)
+			(warriors + soldiers + listOf(archer, escort)).forEach { it.discard() }
+			report(helper, "guerrerosNoSalen", "salió 1 soldado; los guerreros, en la puerta")
+		}
+	}
+
+	/**
 	 * Partida real de una oleada con un arquero invasor y tres soldados aliados en sus puestos: la oleada termina en
 	 * victoria por combate (la salida de la guardia lo abate), sin retirar invasores desde la prueba.
 	 */

@@ -279,7 +279,7 @@ object BattleDirector {
 		if (t % 10 != 0L) return
 		val shooterId = s.trigger(t) { id -> b.invaders.any { it.id == id && it.isAlive } } ?: return
 		val shooter = b.invaders.firstOrNull { it.id == shooterId && it.isAlive } ?: return
-		val available = b.defenders.filter { it.isAlive && it.unit.ranged == null && it.sortieTarget == null && b.atPost(it) }
+		val available = b.defenders.filter { it.isAlive && it.unit.ranged == null && it.sallies && it.sortieTarget == null && b.atPost(it) }
 		val ids = s.choose(available.map { GuardSortie.Guard(it.id, it.distanceTo(shooter).toDouble()) })
 		if (ids.isEmpty()) return
 		for (id in ids) defender(id)?.sortieTarget = shooter

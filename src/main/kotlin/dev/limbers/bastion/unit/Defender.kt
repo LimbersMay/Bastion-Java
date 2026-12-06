@@ -17,7 +17,8 @@ import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 
 /**
- * Defensor aliado cuerpo a cuerpo (de momento, el soldado aliado de `Units`). De momento aguanta en su puesto (`post`) y pelea con quien llegue a él.
+ * Defensor aliado cuerpo a cuerpo (el soldado y el guerrero aliados de `Units`): aguanta en su puesto (`post`), pelea
+ * con quien llegue a él y, si no es guerrero, sale con la guardia a por los tiradores (`GuardSortie`).
  */
 open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef) : SiegeUnit(type, level, unit) {
 	/** Su puesto: pelea con quien llegue a él y vuelve a él. Nulo: pelea donde sea. */
@@ -25,6 +26,9 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 
 	/** Hasta dónde del puesto sale a pelear. */
 	var postRadius: Double = POST_RADIUS
+
+	/** Si sale a perseguir tiradores (`GuardSortie`). El guerrero no: aguanta la brecha. */
+	var sallies = true
 
 	/** El tirador a por el que ha salido (`GuardSortie`); nulo si está en su puesto. Lo pone y lo quita el director. */
 	var sortieTarget: LivingEntity? = null

@@ -31,6 +31,8 @@ El reparto busca **ahorrar Opus**: Codex hace el trabajo pesado de leer e invest
   segundo plano y con la salida a un archivo:
   `PATH="$HOME/.local/bin:$PATH" node ~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs task --fresh --model gpt-6.2-astra --effort high "$(cat encargo.md)" > salida.txt 2>&1`.
   La respuesta va tras la línea «Turn completed». **Una tarea a la vez:** dos a la vez fallaron.
+  En el PC de Windows el plugin está en `C:/Users/limbe/.claude/plugins/...` (aunque la sesión corra con otro usuario)
+  y el CLI en `C:/Users/limbe/AppData/Roaming/npm` (eso, en el `PATH`).
 - **Cupo de Codex:** si dice «You've hit your usage limit», Limbers tiene dos cuentas. `tools/codex-cuenta.sh`
   (copia de `~/.local/bin/codex-cuenta`) guarda y cambia la sesión: `lista`, `usar <nombre>`, `nueva <nombre>`.
   Cambiar de cuenta es cosa suya: díselo y que lo haga él.

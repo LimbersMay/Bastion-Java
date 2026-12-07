@@ -12,6 +12,8 @@ import dev.limbers.bastion.core.game.SiegeConfig
 import dev.limbers.bastion.core.game.SiegeEffect
 import dev.limbers.bastion.core.game.SiegeEvent
 import dev.limbers.bastion.core.game.SiegeState
+import dev.limbers.bastion.core.game.WaveStall
+import dev.limbers.bastion.core.map.SpawnCells
 import dev.limbers.bastion.core.map.MapDef
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostAssignment
@@ -107,6 +109,17 @@ class SiegeGame(
 	 * el mundo tal cual la puerta suele estar abierta, y una puerta abierta desde el principio no es una brecha.
 	 */
 	private var watchGate = false
+
+	/** Dónde nace cada invasor de la tanda: así no salen unos encima de otros (`SpawnCells`). */
+	private val spawnCells = SpawnCells()
+
+	/** La red de seguridad de la oleada (`WaveStall`) y lo último que se vio de la batalla, para notar si pasa algo. */
+	private val stall = WaveStall()
+	private var lastBattleState: Any? = null
+
+	/** Invasores retirados por la red de seguridad (para las pruebas y el registro). */
+	var stranded = 0
+		private set
 	private val bar = ServerBossEvent(UUID.randomUUID(), Component.literal(map.name), BossEvent.BossBarColor.YELLOW, BossEvent.BossBarOverlay.PROGRESS)
 	private var waveTotal = 0
 
@@ -211,6 +224,7 @@ class SiegeGame(
 		if (state.phase == Phase.WAVE) {
 			spawnDue()
 			reinforce()
+			watchStall()
 			if (pending.isEmpty() && battle.invaders.isEmpty()) {
 				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${state.wave + 1} vencida")
 				apply(Siege.step(state, SiegeEvent.WaveCleared, config))
@@ -302,8 +316,9 @@ class SiegeGame(
 		pending.removeAll(due.toSet())
 		battle.pendingMelee = meleePending()
 		val gate = map.gates.firstOrNull()
+		spawnCells.clear()
 		for ((_, order) in due) {
-			val invader = spawn(order.unit, map.invaderSpawns[order.pointIndex]) as? Invader ?: continue
+			val invader = spawn(order.unit, spawnPoint(map.invaderSpawns[order.pointIndex])) as? Invader ?: continue
 			if (invader is InvaderArcher) {
 				// El arquero no pica: con la puerta cerrada se acerca hasta delante de ella y dispara desde fuera.
 				invader.destination = gate?.outside?.let { Vec3(it.x, it.y, it.z) }
@@ -316,6 +331,64 @@ class SiegeGame(
 			invaderSpawnTicks.add(ticks)
 		}
 	}
+
+	/**
+	 * La casilla donde nace un invasor de la tanda (`SpawnCells`): el punto del mapa si está seco, con suelo y nadie lo
+	 * ha cogido en esta tanda; si no, la casilla buena más cercana del 5x5. Sin ninguna, el punto del mapa.
+	 */
+	private fun spawnPoint(point: Pos): Pos {
+		val p = point.toBlockPos()
+		val cell = spawnCells.choose(Cell(p.x, p.y, p.z)) { goodSpawn(BlockPos(it.x, it.y, it.z)) }
+		if (cell == null) {
+			Bastion.LOGGER.warn("[bastion] Partida en ${map.id}: sin casilla seca y libre junto a la salida ${p.toShortString()}; nace en el punto del mapa")
+			return point
+		}
+		if (cell.x == p.x && cell.y == p.y && cell.z == p.z) return point
+		return Pos(cell.x + 0.5, cell.y.toDouble(), cell.z + 0.5)
+	}
+
+	/**
+	 * Seca (ni los pies ni la cabeza en un líquido), con sitio para el cuerpo y suelo (o una losa a los pies, como `spawn`).
+	 * El aire sobre una losa no vale: sería la misma plaza que la losa y dos invasores nacerían uno dentro de otro.
+	 */
+	private fun goodSpawn(feet: BlockPos): Boolean {
+		val state = level.getBlockState(feet)
+		val head = feet.above()
+		val headState = level.getBlockState(head)
+		if (!state.fluidState.isEmpty || !headState.fluidState.isEmpty || !headState.getCollisionShape(level, head).isEmpty) return false
+		val shape = state.getCollisionShape(level, feet)
+		if (!shape.isEmpty) return shape.max(Direction.Axis.Y) <= 0.5
+		val below = feet.below()
+		val belowState = level.getBlockState(below)
+		val ground = belowState.getCollisionShape(level, below)
+		return belowState.fluidState.isEmpty && !ground.isEmpty && ground.max(Direction.Axis.Y) > 0.5
+	}
+
+	/**
+	 * Red de seguridad de la oleada (`WaveStall`, decisión de Limbers del 2026-12-06). Es una trampa de último recurso:
+	 * si todas las tandas han salido y los invasores que quedan llevan 45 s atrapados en el agua sin que pase nada en la
+	 * batalla, se retiran (sin botín ni baja) y se registra. Cualquier baja, daño o brecha vuelve a empezar la espera.
+	 */
+	private fun watchStall() {
+		// Una vez por segundo: basta para una espera de 45 s. El daño llega aparte, al momento (`combat`).
+		if (ticks % 20 != 0L) return
+		val now = listOf(battle.invaders.size, battle.defenders.size, state.breached)
+		if (now != lastBattleState) {
+			lastBattleState = now
+			stall.progress(ticks)
+		}
+		val left = battle.invaders.filter { it.isAlive && !it.isRemoved }
+		if (!stall.stranded(ticks, pending.isEmpty(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped) })) return
+		for (u in left) {
+			Bastion.LOGGER.warn("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, invasor ${u.id} (${u.unit.id}) atrapado en el agua en " +
+				"${u.blockPosition().toShortString()} desde hace ${u.water.waterTicks / 20} s y sin combate: se retira (trampa de último recurso)")
+			u.discard()
+			stranded++
+		}
+	}
+
+	/** Daño de verdad en la batalla (a una unidad o a un jugador, `SiegeGames`): la red de seguridad vuelve a esperar. */
+	fun combat() = stall.progress(ticks)
 
 	/** Invasores cuerpo a cuerpo que faltan por salir en esta oleada: la escolta de los arqueros (`ArcherAdvance`). */
 	private fun meleePending(): Int = pending.count { BastionEntities.byId(it.second.unit)?.unit?.role == Role.MELEE }

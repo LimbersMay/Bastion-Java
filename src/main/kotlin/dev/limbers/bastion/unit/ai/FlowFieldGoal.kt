@@ -27,9 +27,11 @@ class FlowFieldGoal(
 		// Si está en el aire (saltando o cayendo), mira también la casilla de debajo.
 		val here = listOf(y, y - 1, y + 1).firstOrNull { flow.distance(x, it, z) >= 0 } ?: return null
 		val next = flow.next(x, here, z) ?: return null
-		// Mira una casilla más allá si sigue al mismo nivel: avanza más recto, sin zigzag de casilla en casilla.
-		val after = flow.next(next.x, next.y, next.z)
-		return if (after != null && after.y == here && next.y == here) after else next
+		// Mira una casilla más allá si sigue al mismo nivel y en la misma dirección: avanza más recto, sin zigzag de
+		// casilla en casilla. Si el segundo paso gira, no: recortaría la esquina (así caía al arroyo en Stonehill).
+		val after = flow.next(next.x, next.y, next.z) ?: return next
+		val straight = after.x - next.x == next.x - x && after.z - next.z == next.z - z
+		return if (straight && after.y == here && next.y == here) after else next
 	}
 
 	override fun canUse(): Boolean = unit.battle != null && !engaged() && nextCell() != null

@@ -5,24 +5,49 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-06. **La Fase 3 está completa** en la rama `feature/fase-3-arqueros`, con su PR
-abierto (#3; las fases 1-2 y la partida ya están en `main`, PR #1 y #2). Hecho en esta rama: **los arqueros de los
-dos bandos** (con la salida de la guardia y la entrada de los arqueros invasores sin escolta), **los guerreros
-aliados**, **sin picos al empezar la partida** y **el pirómano aliado**.*
+*Última actualización: 2026-12-06. **La Fase 3 está en `main`** (PR #3 fusionado). En la rama `fix/arquero-arroyo`
+(sin PR aún): **el arquero invasor ya no bloquea la oleada si cae al agua**. Esta sesión se trabajó desde **Windows**
+(ver «Desarrollar en Windows», abajo).*
 
 - **Para la próxima sesión (2026-12-06):**
-  1. Mira si Limbers ha fusionado el PR #3. Si no, sigue en esa rama o pregúntale; si sí, crea una rama nueva desde
-     `main` para lo siguiente (nunca commits en `main`).
-  2. **Lo siguiente, a elegir con Limbers:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la
+  1. Pregunta a Limbers si quiere el PR de `fix/arquero-arroyo` (push, PR y merge, solo cuando él lo pida).
+  2. **Medida pendiente:** el banco antes y después de este arreglo (`/bastion medir 240` en Stonehill, como en el
+     pirómano), mejor en el PC de Arch para comparar con las cifras de antes. Debería pesar poco: la búsqueda de
+     orilla solo corre con un invasor atascado en el agua, y la red de seguridad mira una vez por segundo.
+  3. **Lo siguiente, a elegir con Limbers:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la
      guarnición; sin jugadores, los aliados caen) o la **Fase 4** (muro de la puerta, magos invasores contra el
      muro, escaleras en la batalla grande). Para cada pieza nueva, diseño de Astra primero (AGENTS.md, «Codex»).
-  3. **Visto y sin arreglar:** un arquero invasor se quedó en el arroyo junto a su punto de salida, empujando la
-     orilla, y la oleada 1 no terminaba (agua, Fase 6; pero bloquea la partida). Al recargar el mundo, los defensores
-     pierden su puesto (`Defender.post` no se guarda; la partida tampoco sobrevive a una recarga). El pirómano del
-     patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
-  4. Reglas y preferencias de Limbers que antes solo estaban en la memoria de Claude: ahora en [AGENTS.md](../AGENTS.md)
-     (commits sin preguntar, implementar el plan de Astra sin volver a preguntar, cifras del juego, solo los enemigos
-     destruyen, relanzar el juego tras cada cambio, cómo llamar a Astra y cambiar de cuenta de Codex).
+  4. **Visto y sin arreglar:** al recargar el mundo, los defensores pierden su puesto (`Defender.post` no se guarda;
+     la partida tampoco sobrevive a una recarga). El pirómano del patio dispara entre 5 y 20 bolas según la partida:
+     vigilar su sitio.
+
+- **El arquero en el arroyo (2026-12-06).** Plan, diagnóstico y revisión de Astra en
+  [planes/arquero-arroyo.md](planes/arquero-arroyo.md). La oleada espera a que no quede ningún invasor vivo, y el
+  campo de flujo trata el agua como peligro: un arquero que caía al arroyo perdía la guía y empujaba una orilla de dos
+  bloques sin poder subir. En tres capas:
+  - **Que no caiga:** cada invasor de una tanda nace en su casilla (`SpawnCells`: el punto del mapa si está seco y
+    libre; si no, la buena más cercana del 5x5), en vez de varios en el mismo punto empujándose. El campo de flujo
+    solo mira dos casillas por delante en línea recta (antes recortaba esquinas).
+  - **Que salga él solo:** tras 3 s en el agua sin avanzar un bloque (`WaterStuck`), busca una orilla a la que se
+    pueda subir (un bloque sobre el agua como mucho; prefiere la que el campo de flujo une con la puerta) y nada
+    hasta ella por el agua (`ShoreEscape`, `ShoreEscapeGoal`). Sale empujando el borde mientras flota, como en el
+    juego. Si en 3 s no avanza, prueba otra. Sin teletransportes.
+  - **Red de seguridad (trampa de último recurso, decisión de Limbers):** si han salido todas las tandas y los
+    invasores que quedan están atrapados (45 s en el agua, atascados y sin orillas que probar) sin bajas, daño ni
+    brecha en ese tiempo, la partida los retira sin botín ni baja y lo registra como aviso (`WaveStall`, la cifra de
+    Bedrock).
+  - 3 GameTest nuevas: `arqueroSaleDelArroyo` (la navegación del juego ya lo saca, en 12 s),
+    `arqueroSaleDelArroyoSinGuia` (sale él solo por el escalón en 15,2 s) y `oleadaSinSalidaTermina` (retirado a
+    los 46 s). 30 en total, en verde. JUnit de las cuatro piezas de `core`.
+  - **Probado por Limbers** en Stonehill (Windows, con la versión de antes de la revisión): oleada 1 vencida en 2 min,
+    ningún invasor atascado en el agua.
+
+- **Desarrollar en Windows (2026-12-06).** Loom pide **Java 25**: si el del sistema es el 21, `JAVA_HOME` al de una
+  IDE de JetBrains (p. ej. `.../Programs/Rider/jbr`) para cada `./gradlew`. Las órdenes `tools/*.sh`, en Git Bash. No
+  hay `mkfifo`: las órdenes al servidor, desde el chat del juego (con `run/ops.json` para «Limbers»). `run/` se monta a
+  mano: `tools/mundo.sh convertir "../Bastion/assets/worlds/Stonehill Castle - v1.4.mcworld" stonehill`, `reponer`, y
+  `run/server.properties` (`level-name=stonehill`, `online-mode=false`, `difficulty=peaceful`) con `run/eula.txt`.
+  El cliente y el servidor comparten `run/logs`: el aviso «Unable to delete file ... latest.log» es inofensivo.
 
 - **Al retomar:** el servidor de desarrollo lee órdenes de una tubería (FIFO), para poder mandárselas desde la
   terminal:
@@ -65,7 +90,8 @@ aliados**, **sin picos al empezar la partida** y **el pirómano aliado**.*
   - 4 GameTest nuevas (`piromanoGuardaMuralla`, `piromanoBuscaTiroLimpio`, `bolaRespetaBando`,
     `bolaNoRompeNiQuema`), 27 en total, 5 pasadas seguidas en verde; JUnit de la ficha y la cadencia.
   - **Visto en una partida:** un arquero invasor se quedó en el arroyo junto a su punto de salida, empujando la
-    orilla, y la oleada 1 no terminaba. No es del pirómano: es agua (Fase 6), pero bloquea la oleada.
+    orilla, y la oleada 1 no terminaba. No es del pirómano: es agua (Fase 6), pero bloquea la oleada. Arreglado el
+    mismo día (arriba, «El arquero en el arroyo»).
 
 - **Fase 3, guerreros y picos (2026-12-06).**
   - **Guerreros aliados** con su ficha (más vida y golpe, no los empujan) y las skins de Bedrock. Guardan su

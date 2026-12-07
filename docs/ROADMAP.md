@@ -5,21 +5,32 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-06. **La Fase 3 está en `main`** (PR #3 fusionado). En la rama `fix/arquero-arroyo`
-(sin PR aún): **el arquero invasor ya no bloquea la oleada si cae al agua**. Esta sesión se trabajó desde **Windows**
-(ver «Desarrollar en Windows», abajo).*
+*Última actualización: 2026-12-06. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+fusionados). En la rama `docs/reparto-fable-workflows` (sin PR aún): el reparto nuevo de trabajo. Esta sesión se
+trabajó desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
-- **Para la próxima sesión (2026-12-06):**
-  1. Pregunta a Limbers si quiere el PR de `fix/arquero-arroyo` (push, PR y merge, solo cuando él lo pida).
-  2. **Medida pendiente:** el banco antes y después de este arreglo (`/bastion medir 240` en Stonehill, como en el
-     pirómano), mejor en el PC de Arch para comparar con las cifras de antes. Debería pesar poco: la búsqueda de
-     orilla solo corre con un invasor atascado en el agua, y la red de seguridad mira una vez por segundo.
-  3. **Lo siguiente, a elegir con Limbers:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la
-     guarnición; sin jugadores, los aliados caen) o la **Fase 4** (muro de la puerta, magos invasores contra el
-     muro, escaleras en la batalla grande). Para cada pieza nueva, diseño de Astra primero (AGENTS.md, «Codex»).
-  4. **Visto y sin arreglar:** al recargar el mundo, los defensores pierden su puesto (`Defender.post` no se guarda;
-     la partida tampoco sobrevive a una recarga). El pirómano del patio dispara entre 5 y 20 bolas según la partida:
-     vigilar su sitio.
+- **Reparto nuevo (Limbers, 2026-12-06):** Fable 5.2 en `high` como modelo principal, diseño en modo plan pieza a
+  pieza, workflows para tres usos (revisión antes del commit, portar lógica pura, diseños con varias opciones) y
+  Astra en reserva. Ver [AGENTS.md](../AGENTS.md), «Modelos y workflows».
+
+- **Para la próxima sesión: la Fase 4, en este orden** (cada pieza, con su plan aprobado por Limbers antes de
+  escribir código, y una parada para que la juegue al acabar cada bloque):
+  1. **Antes de empezar:** una medida de partida con el banco en el PC en que se vaya a trabajar (`/bastion medir
+     240` en Stonehill, como en el pirómano), para comparar cada pieza de la fase en la misma máquina. La medida
+     del arreglo del arroyo en el PC de Arch sigue pendiente, sin prisa: la búsqueda de orilla solo corre con un
+     invasor atascado en el agua, y la red de seguridad mira una vez por segundo.
+  2. **Bloque A:** muro de la puerta, brecha y magos invasores contra el muro. Parada: Limbers lo juega.
+  3. **Bloque B:** escaleras dentro de la batalla grande (el campo de flujo cuenta picar y escalar) y recálculo del
+     campo por zonas. Parada.
+  4. **Bloque C:** las unidades aliadas reparan el muro en el descanso (decisión de Limbers, abajo). Parada.
+  5. **Después de la Fase 4:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la guarnición).
+     Se deja para entonces porque el muro y los magos cambian la oleada entera: ajustarla antes sería trabajo
+     perdido. Y **guardar la partida** (hoy no sobrevive a una recarga, y los defensores pierden su puesto:
+     `Defender.post` no se guarda), como pieza propia, cuando el estado del muro ya exista y se guarde con ella.
+  6. **Fase 5:** la lógica pura se puede portar en paralelo (workflow); conectar cada módulo con el juego lo decide
+     Limbers tras jugar la Fase 4 («cada punto, solo si en Java hace falta»). La **Fase 6** espera a su decisión
+     sobre los barcos.
+  7. **Visto y sin arreglar:** el pirómano del patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
 
 - **El arquero en el arroyo (2026-12-06).** Plan, diagnóstico y revisión de Astra en
   [planes/arquero-arroyo.md](planes/arquero-arroyo.md). La oleada espera a que no quede ningún invasor vivo, y el
@@ -510,11 +521,20 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
   10,5 s, la regla de Bedrock. Se sube la vida y no se baja el golpe.
 - **Estructura (Limbers, 2026-11-07):** módulo `core` sin Minecraft, mapas en JSON y unidades en una ficha de
   Kotlin. Ver [ARQUITECTURA.md](ARQUITECTURA.md).
+- **El muro lo reparan las unidades (Limbers, 2026-12-06):** en el descanso, los aliados van al muro y colocan los
+  bloques ellos mismos; el juego no lo repone solo (en Bedrock era un `fill`). Cuántos reparan, a qué ritmo y qué
+  pasa con lo que no dé tiempo, en el plan de esa pieza.
+- **Fable 5.2 y workflows; Astra en reserva (Limbers, 2026-12-06):** ver [AGENTS.md](../AGENTS.md).
 
 ## Decisiones abiertas
 
 - **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Las flechas (5 y 4) se dejaron como en
-  Bedrock; si en partida los arqueros apenas influyen, subir a 7/6 (decisión de Limbers). Magos (Fase 4), por ver.
+  Bedrock; si en partida los arqueros apenas influyen, subir a 7/6 (decisión de Limbers).
+- **Mago invasor (Fase 4), recomendación a falta del OK de Limbers:** las cifras de Bedrock tal cual
+  (`arcane_bolt.json`, `invader_wizard.json`, `wallLogic.ts`): proyectil recto a 1,6 bloques por tick, 6 al que
+  toca, uno cada 2-3 s, a 16 bloques, y cada impacto se lleva el bloque tocado y sus 6 vecinos, solo los del muro.
+  Por decidir: en Bedrock la explosión (potencia 1, la de la bola del Ghast) también hería a los aliados cercanos,
+  rompía madera del castillo fuera del muro y prendía fuego. En Java el fuego se extiende por la madera.
 
 - **Barcos:** barco del juego dirigido por Mixin, o entidad balsa propia de varias plazas.
 - **Modelos:** cuándo pasar del modelo humanoide del juego a modelos propios con GeckoLib.

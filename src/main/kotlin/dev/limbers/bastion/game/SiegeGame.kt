@@ -163,6 +163,8 @@ class SiegeGame(
 		BattleDirector.start(battle)
 		val opening = gateOpening()
 		watchGate = gateWalls.isNotEmpty() && opening == null
+		// Con la puerta ya abierta, la batalla empieza como tras una brecha (el pirómano, a su alcance de combate).
+		battle.breached = opening != null
 		if (opening != null) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la puerta ya está abierta (hueco en ${opening.toShortString()}); no se vigila")
 		apply(Siege.step(state, SiegeEvent.Start, config))
 		updateBar()
@@ -281,6 +283,7 @@ class SiegeGame(
 
 	private fun breach() {
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: brecha en la puerta; se recalcula el campo de flujo")
+		battle.breached = true
 		// El campo nuevo se calcula en varios ticks; mientras, siguen con el anterior.
 		startFlow()
 		title("", "¡Han abierto la puerta!")

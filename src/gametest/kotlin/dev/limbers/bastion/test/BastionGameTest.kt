@@ -3,7 +3,9 @@ package dev.limbers.bastion.test
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.director.Battle
 import dev.limbers.bastion.director.BattleDirector
+import dev.limbers.bastion.unit.AllyBolt
 import dev.limbers.bastion.unit.Archery
+import dev.limbers.bastion.unit.Pyromancy
 import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.SiegeUnit
@@ -43,6 +45,9 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.tags.BlockTags
+import net.minecraft.world.entity.item.PrimedTnt
+import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
@@ -370,6 +375,125 @@ class BastionGameTest {
 			BattleDirector.stop(battle)
 			listOf(archer, defender, escort).forEach { it.discard() }
 			report(helper, "arqueroAvanzaYApoya", "avanzó ${"%.1f".format(archer.x - startX)} bloques y acertó a ${"%.1f".format(hitAt)}")
+		}
+	}
+
+	// --- El pirómano aliado (docs/planes/piromano.md) ---
+
+	/**
+	 * El pirómano guarda la muralla: en una plataforma a 4 de alto, lanza su bola a un invasor quieto a 18 bloques. Cada
+	 * acierto quita 6 (la bola de Bedrock), la primera suelta llega tras cargar 20 ticks, luego una cada 60-80 ticks (con
+	 * 2 de margen), y no baja de la plataforma.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun piromanoGuardaMuralla(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (x in 0..2) for (z in 4..6) helper.level.setBlock(origin.offset(x, 4, z), Blocks.STONE.defaultBlockState(), 2)
+		val post = origin.offset(1, 5, 5)
+		val pyro = BastionEntities.ALLY_PYROMANCER.type.spawn(helper.level, post, EntitySpawnReason.COMMAND)!!.also { it.post = post }
+		val target = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(19, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val hits = ArrayList<Float>()
+		val shots = ArrayList<Long>()
+		var last = target.health
+		helper.onEachTick {
+			if (target.health < last) hits.add(last - target.health)
+			last = target.health
+			if (pyro.fireball.shots > shots.size) shots.add(helper.tick)
+			if (pyro.y < post.y - 0.5) helper.fail("el pirómano ha bajado de la plataforma (y = ${pyro.y - origin.y})")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(hits.size >= 3, "solo ${hits.size} aciertos (${pyro.fireball.shots} sueltas)")
+			helper.assertTrue(hits.all { abs(it - AllyBolt.DAMAGE) < 0.01f }, "daño por bola distinto de ${AllyBolt.DAMAGE}: $hits")
+			helper.assertTrue(shots.first() >= ArcherTiming.DRAW_TICKS, "primera suelta en el tick ${shots.first()}, sin cargar")
+			val gaps = shots.zipWithNext { a, b -> (b - a).toInt() }
+			helper.assertTrue(gaps.all { it in 59..81 }, "intervalos $gaps fuera de 60-80")
+			listOf(pyro, target).forEach { it.discard() }
+			report(helper, "piromanoGuardaMuralla", "${hits.size} aciertos de ${shots.size} sueltas, daño $hits, intervalos $gaps ticks")
+		}
+	}
+
+	/**
+	 * Con el director: un invasor cerca, tapado por un muro, y otro más lejos a la vista. El pirómano no gasta bolas en
+	 * el tapado: le da al de la vista.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 300)
+	fun piromanoBuscaTiroLimpio(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..4) for (y in 1..3) helper.level.setBlock(origin.offset(6, y, z), Blocks.STONE.defaultBlockState(), 2)
+		val battle = flatBattle(helper, origin)
+		val post = origin.offset(2, 1, 5)
+		val pyro = BastionEntities.ALLY_PYROMANCER.type.spawn(helper.level, post, EntitySpawnReason.COMMAND)!!.also { it.post = post; battle.add(it) }
+		val hidden = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(8, 1, 2), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		val exposed = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(16, 1, 8), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		BattleDirector.start(battle)
+		helper.onEachTick {
+			if (hidden.health < hidden.maxHealth) helper.fail("le ha dado al invasor tapado por el muro")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(exposed.maxHealth - exposed.health >= 2 * AllyBolt.DAMAGE - 0.01f, "al de la vista le quedan ${exposed.health} de ${exposed.maxHealth} (${pyro.fireball.shots} sueltas)")
+			BattleDirector.stop(battle)
+			listOf(pyro, hidden, exposed).forEach { it.discard() }
+			report(helper, "piromanoBuscaTiroLimpio", "${pyro.fireball.shots} sueltas, todas al invasor de la vista")
+		}
+	}
+
+	/**
+	 * Fuego amigo: un soldado aliado se cruza delante de una bola ya en vuelo. La bola choca con él, desaparece sin
+	 * quitarle vida y el invasor de detrás queda intacto. Y el pirómano, por su cuenta, no suelta con un aliado en medio.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 200)
+	fun bolaRespetaBando(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val pyro = BastionEntities.ALLY_PYROMANCER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.post = it.blockPosition() }
+		val friend = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(7, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val enemy = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(14, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		var bolt: AllyBolt? = null
+		helper.onEachTick {
+			if (pyro.target == null) pyro.target = enemy
+			if (friend.health < friend.maxHealth) helper.fail("el soldado aliado ha perdido vida: ${friend.health}")
+			if (enemy.health < enemy.maxHealth) helper.fail("la bola ha pasado a través del aliado y ha dado al invasor")
+			// A mano, como si el aliado se hubiera cruzado tras la suelta.
+			if (helper.tick == 100L) bolt = Pyromancy.shoot(pyro, enemy) ?: error("no se pudo lanzar la bola")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(helper.tick >= 140, "esperando a la bola")
+			helper.assertTrue(bolt?.isRemoved == true, "la bola sigue en vuelo")
+			helper.assertTrue(pyro.fireball.shots == 0, "ha soltado ${pyro.fireball.shots} bolas por su cuenta con un aliado en medio")
+			listOf(pyro, friend, enemy).forEach { it.discard() }
+			report(helper, "bolaRespetaBando", "la bola se para en el aliado sin herirle; 0 sueltas por su cuenta")
+		}
+	}
+
+	/**
+	 * Los aliados no rompen el castillo (Limbers, 2026-12-06): con `mobGriefing` activado, una bola contra un muro de
+	 * tablones y otra contra un bloque de TNT. Los bloques siguen ahí, sin fuego y sin TNT encendida.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 100)
+	fun bolaNoRompeNiQuema(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val griefing = helper.level.gameRules.get(GameRules.MOB_GRIEFING)
+		helper.level.gameRules.set(GameRules.MOB_GRIEFING, true, helper.level.server)
+		for (z in 3..7) for (y in 1..3) helper.level.setBlock(origin.offset(9, y, z), Blocks.OAK_PLANKS.defaultBlockState(), 2)
+		val tnt = origin.offset(9, 2, 9)
+		helper.level.setBlock(tnt, Blocks.TNT.defaultBlockState(), 2)
+		val pyro = BastionEntities.ALLY_PYROMANCER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val bolts = ArrayList<AllyBolt>()
+		helper.onEachTick {
+			if (helper.tick == 5L) {
+				for (at in listOf(origin.offset(9, 2, 5), tnt)) bolts.add(Pyromancy.launch(pyro, Vec3.atCenterOf(at).subtract(Pyromancy.origin(pyro))) ?: error("no se pudo lanzar la bola"))
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(helper.tick >= 60, "esperando a las bolas")
+			helper.assertTrue(bolts.size == 2 && bolts.all { it.isRemoved }, "alguna bola sigue en vuelo")
+			for (z in 3..7) for (y in 1..3) helper.assertTrue(helper.level.getBlockState(origin.offset(9, y, z)).`is`(Blocks.OAK_PLANKS), "falta un tablón en z ${z}, y ${y}")
+			helper.assertTrue(helper.level.getBlockState(tnt).`is`(Blocks.TNT), "la TNT ya no está")
+			val area = AABB(Vec3.atLowerCornerOf(origin), Vec3.atLowerCornerOf(origin.offset(23, 7, 11)))
+			helper.assertTrue(helper.level.getEntitiesOfClass(PrimedTnt::class.java, area).isEmpty(), "la TNT se ha encendido")
+			for (x in 0..22) for (z in 0..10) for (y in 1..6) helper.assertTrue(!helper.level.getBlockState(origin.offset(x, y, z)).`is`(BlockTags.FIRE), "hay fuego en $x, $y, $z")
+			pyro.discard()
+			helper.level.gameRules.set(GameRules.MOB_GRIEFING, griefing, helper.level.server)
+			report(helper, "bolaNoRompeNiQuema", "tablones y TNT intactos, sin fuego, con mobGriefing activado")
 		}
 	}
 

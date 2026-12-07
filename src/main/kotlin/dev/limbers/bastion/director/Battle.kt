@@ -2,7 +2,9 @@ package dev.limbers.bastion.director
 
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.unit.AllyArcher
+import dev.limbers.bastion.unit.AllyPyromancer
 import dev.limbers.bastion.unit.Archery
+import dev.limbers.bastion.unit.Pyromancy
 import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.InvaderArcher
@@ -47,6 +49,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 
 	/** La salida de la guardia contra un tirador al que no alcanzan desde sus puestos. */
 	val sortie = GuardSortie()
+
+	/**
+	 * La puerta está abierta (lo pone la partida al abrirse la brecha, o al empezar si ya lo estaba). Con ella, el
+	 * pirómano dispara más lejos (`Ranged.breachRadius`), como en Bedrock al pasar de patrulla a combate.
+	 */
+	var breached = false
 
 	/**
 	 * Un arquero ha soltado la flecha `arrowId` hacia `target`. Cuenta para saber si el fuego del arquero invasor sirve
@@ -191,18 +199,22 @@ object BattleDirector {
 		.sortedBy { hypot(it.x - x, it.z - z) }
 		.firstOrNull(accept)
 
-	/** Tiro limpio: vivo, a su alcance (distancia 3D), a la vista y con la curva de la flecha libre (`Archery.canHit`). */
+	/**
+	 * Tiro limpio: vivo, a su alcance (distancia 3D) y con el camino del proyectil libre. Cada arma mira el suyo: la
+	 * flecha, su curva (`Archery.canHit`); la bola del pirómano, su línea recta, sin aliados en medio (`Pyromancy.canHit`).
+	 */
 	private fun clearShot(u: SiegeUnit, target: LivingEntity, radius: Double): Boolean =
-		target.isAlive && u.distanceToSqr(target) <= radius * radius && Archery.canHit(u, target)
+		target.isAlive && u.distanceToSqr(target) <= radius * radius &&
+			if (u is AllyPyromancer) Pyromancy.canHit(u, target) else Archery.canHit(u, target)
 
 	/**
-	 * Enemigo para un arquero: se queda con el que tiene mientras siga teniendo tiro limpio (no cambia de blanco a mitad
-	 * de tensar); si no, el más cercano con tiro limpio, aunque haya otro más cerca tapado. Los invasores, después de los
-	 * defensores, tiran a los jugadores (y no se quedan con un jugador si aparece un defensor con tiro). Sin tiro limpio,
-	 * nadie: el invasor sigue avanzando.
+	 * Enemigo para un tirador (arquero o pirómano): se queda con el que tiene mientras siga teniendo tiro limpio (no
+	 * cambia de blanco a mitad de tensar o de cargar); si no, el más cercano con tiro limpio, aunque haya otro más cerca
+	 * tapado. Los invasores, después de los defensores, tiran a los jugadores (y no se quedan con un jugador si aparece un
+	 * defensor con tiro). Sin tiro limpio, nadie: el invasor sigue avanzando y el aliado espera en su puesto.
 	 */
 	private fun <E : SiegeUnit> archerTarget(b: Battle, u: SiegeUnit, enemies: SpatialGrid<E>, players: Boolean): LivingEntity? {
-		val radius = u.unit.ranged!!.radius
+		val radius = u.unit.ranged!!.radius(b.breached)
 		// Solo se conserva un blanco del otro bando: la represalia (`HurtByTargetGoal`) puede haberle dado un compañero.
 		val current = u.target
 		if (current is SiegeUnit && current.unit.side != u.unit.side && clearShot(u, current, radius)) return current
@@ -325,10 +337,11 @@ object BattleDirector {
 			Bastion.LOGGER.info("[bastion] Batalla: ${b.invaders.size} invasores y ${b.defenders.size} defensores en pie")
 			// Sueltas de cada arquero aliado (con su altura) y de los invasores en total: para ver si los puestos tienen tiro.
 			val allies = b.defenders.filterIsInstance<AllyArcher>()
+			val pyromancers = b.defenders.filterIsInstance<AllyPyromancer>()
 			val invaders = b.invaders.filterIsInstance<InvaderArcher>()
-			if (allies.isNotEmpty() || invaders.isNotEmpty()) {
+			if (allies.isNotEmpty() || invaders.isNotEmpty() || pyromancers.isNotEmpty()) {
 				Bastion.LOGGER.info("[bastion] Batalla: sueltas de arqueros aliados ${allies.map { "y${it.blockY}=${it.bow.shots}" }}, " +
-					"de ${invaders.size} invasores ${invaders.sumOf { it.bow.shots }}")
+					"de pirómanos ${pyromancers.map { "y${it.blockY}=${it.fireball.shots}" }}, de ${invaders.size} invasores ${invaders.sumOf { it.bow.shots }}")
 			}
 		}
 	}

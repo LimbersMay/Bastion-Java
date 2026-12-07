@@ -31,7 +31,9 @@ class RealMapsTest {
 		// (los 2 puestos altos de la torre se quitaron el 2026-12-06: no ven el pie de la puerta)
 		assertEquals(41, map.standingPoints().size)
 		assertEquals(0, map.defensePosts.count { it.at.y >= 149.0 })
-		assertEquals("allies[8] (ally_pyromancer)", map.standingPoints().first { it.second == Pos(-284.5, 150.0, 212.5) }.first)
+		// Los pirómanos, al lado de los arqueros del patio (el de lo alto de la torre no veía la puerta, 2026-12-06).
+		assertEquals("allies[8] (ally_pyromancer)", map.standingPoints().first { it.second == Pos(-312.5, 129.0, 208.5) }.first)
+		assertEquals(0, map.allies.count { it.at.y >= 149.0 })
 	}
 }
 

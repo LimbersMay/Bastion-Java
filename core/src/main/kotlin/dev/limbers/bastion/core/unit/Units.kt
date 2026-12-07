@@ -6,13 +6,26 @@ enum class Side { ALLY, INVADER }
 /**
  * Cómo pelea.
  * - `MELEE`: cuerpo a cuerpo. Los invasores, además, pican y ponen escaleras.
- * - `CASTER`: lanza proyectiles. El aliado dispara desde su puesto; el invasor ataca el muro hasta la brecha.
+ * - `CASTER`: lanza proyectiles. El aliado (pirómano) dispara desde su puesto sin romper bloques; el invasor (mago)
+ *   ataca el muro hasta la brecha.
  * - `ARCHER`: dispara flechas a quien ve. No toca el muro.
  */
 enum class Role { MELEE, CASTER, ARCHER }
 
-/** Ataque a distancia: segundos entre disparos (de `minInterval` a `maxInterval`), alcance y daño de cada flecha. */
-data class Ranged(val minInterval: Double, val maxInterval: Double, val radius: Double, val damage: Double)
+/**
+ * Ataque a distancia: segundos entre disparos (de `minInterval` a `maxInterval`, contando la carga), alcance (3D) y
+ * daño de cada proyectil. `breachRadius`: alcance una vez abierta la brecha (el pirómano de Bedrock pasa de patrulla a
+ * combate al abrirse la puerta); por defecto, el mismo.
+ */
+data class Ranged(val minInterval: Double, val maxInterval: Double, val radius: Double, val damage: Double, val breachRadius: Double = radius) {
+	init {
+		require(minInterval > 0 && maxInterval >= minInterval) { "intervalo de disparo mal: $minInterval-$maxInterval s" }
+		require(radius > 0 && breachRadius >= radius) { "alcance mal: $radius (tras la brecha, $breachRadius)" }
+	}
+
+	/** Alcance según si la puerta ya está abierta. */
+	fun radius(breached: Boolean): Double = if (breached) breachRadius else radius
+}
 
 /**
  * Ficha de una unidad: qué es, no cómo se comporta (eso lo pone su rol en el mod).
@@ -41,7 +54,9 @@ data class UnitDef(
 		require(health > 0 && damage >= 0 && speed > 0) { "$id: vida, golpe y velocidad deben ser positivos" }
 		require(skins >= 1) { "$id: necesita al menos una skin" }
 		require(knockbackResistance in 0.0..1.0) { "$id: la resistencia al empuje va de 0 a 1" }
-		require((role == Role.ARCHER) == (ranged != null)) { "$id: solo los arqueros llevan datos de disparo" }
+		// Los arqueros siempre disparan; los lanzadores, en cuanto tienen su proyectil (el mago invasor aún no).
+		require(role != Role.ARCHER || ranged != null) { "$id: un arquero necesita datos de disparo" }
+		require(role != Role.MELEE || ranged == null) { "$id: el cuerpo a cuerpo no lleva datos de disparo" }
 	}
 }
 
@@ -65,8 +80,13 @@ object Units {
 	/** El tanque de la brecha (Limbers, 2026-11-06): más vida y golpe, más lento, y no lo empujan. */
 	val ALLY_WARRIOR = UnitDef("ally_warrior", Side.ALLY, Role.MELEE, health = 80.0 * HEALTH_SCALE, damage = 13.0, speed = 0.26, weapon = "minecraft:iron_axe", skins = 4, knockbackResistance = 1.0)
 
-	/** Pirómano: bola de fuego como la del Ghast, desde su puesto. */
-	val ALLY_PYROMANCER = UnitDef("ally_pyromancer", Side.ALLY, Role.CASTER, health = 30.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:blaze_rod", skins = 4)
+	/**
+	 * Pirómano: desde su puesto, una bola de fuego (aspecto de la del Ghast) que quita 6 al primero que toca, sin
+	 * explosión ni fuego: los aliados no rompen el castillo (Limbers, 2026-12-06). Cifras del `ally_bolt` y del
+	 * `ally_wizard` de Bedrock: una cada 3-4 s, a 32 bloques y a 40 tras la brecha. El 2 es su golpe cuerpo a cuerpo.
+	 */
+	val ALLY_PYROMANCER = UnitDef("ally_pyromancer", Side.ALLY, Role.CASTER, health = 30.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:blaze_rod", skins = 4,
+		ranged = Ranged(3.0, 4.0, 32.0, 6.0, breachRadius = 40.0))
 
 	/** Cifras de Limbers (2026-11-06): flecha de 5, una cada 1,5-2 s, a 24 bloques. */
 	val ALLY_ARCHER = UnitDef("ally_archer", Side.ALLY, Role.ARCHER, health = 30.0 * HEALTH_SCALE, damage = 3.0, speed = 0.25, weapon = "minecraft:bow", skins = 4, ranged = Ranged(1.5, 2.0, 24.0, 5.0))

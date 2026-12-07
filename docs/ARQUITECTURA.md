@@ -148,6 +148,10 @@ Con 400 unidades no se calculan 400 rutas.
   limpio: alcance 3D, vista y la curva de la flecha sin bloques (`Archery.canHit`). El arquero invasor sigue
   `ArcherAdvance` (apoya fuera, entra sin escolta, pelea dentro) y el director lleva la salida de la guardia
   (`GuardSortie`) contra el tirador al que los puestos no alcanzan. Ver [planes/empate-arqueros.md](planes/empate-arqueros.md).
+  El pirómano aliado elige igual que el arquero, pero su tiro limpio es la línea recta de su bola, sin bloques ni
+  aliados en medio (`Pyromancy.canHit`), y su alcance crece de 32 a 40 cuando la partida marca la brecha
+  (`Battle.breached`). Su bola (`AllyBolt`) no explota ni quema: los aliados no rompen el castillo. Ver
+  [planes/piromano.md](planes/piromano.md).
 
 ## Unidades
 

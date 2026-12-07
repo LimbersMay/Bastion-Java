@@ -34,10 +34,26 @@ class UnitsTest {
 	}
 
 	@Test
+	fun `el piromano de Bedrock dispara desde lejos y pega poco cuerpo a cuerpo`() {
+		val p = Units.ALLY_PYROMANCER
+		assertEquals(listOf(60.0, 2.0, 0.24), listOf(p.health, p.damage, p.speed))
+		val r = p.ranged!!
+		assertEquals(listOf(3.0, 4.0, 6.0), listOf(r.minInterval, r.maxInterval, r.damage))
+		assertEquals(32.0, r.radius(breached = false))
+		assertEquals(40.0, r.radius(breached = true))
+		// Sin alcance aparte, el mismo antes y después de la brecha.
+		assertEquals(24.0, Units.ALLY_ARCHER.ranged!!.radius(breached = true))
+		// El mago invasor aún no tiene proyectil.
+		assertNull(Units.INVADER_WIZARD.ranged)
+	}
+
+	@Test
 	fun `una ficha mal hecha no se acepta`() {
 		assertThrows<IllegalArgumentException> { UnitDef("Soldado", Side.ALLY, Role.MELEE, 10.0, 1.0, 0.2, "minecraft:stick", 1) }
 		assertThrows<IllegalArgumentException> { UnitDef("a", Side.ALLY, Role.MELEE, 10.0, 1.0, 0.2, "minecraft:stick", 0) }
 		assertThrows<IllegalArgumentException> { UnitDef("a", Side.ALLY, Role.ARCHER, 10.0, 1.0, 0.2, "minecraft:bow", 1) }
+		assertThrows<IllegalArgumentException> { UnitDef("a", Side.ALLY, Role.MELEE, 10.0, 1.0, 0.2, "minecraft:stick", 1, ranged = Ranged(1.0, 2.0, 10.0, 1.0)) }
+		assertThrows<IllegalArgumentException> { Ranged(1.0, 2.0, 32.0, 6.0, breachRadius = 20.0) }
 	}
 }
 

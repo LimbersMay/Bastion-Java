@@ -8,13 +8,42 @@ sesión, actualiza «Dónde nos quedamos».
 *Última actualización: 2026-12-06. **Fase 3** en la rama `feature/fase-3-arqueros` (las fases 1-2 y la partida
 ya están en `main`, PR #1 y #2). Hecho: **la partida** jugable en Stonehill y **los arqueros de los dos bandos**,
 con la salida de la guardia y la entrada de los arqueros invasores sin escolta (el empate al final de la oleada).
-Después, **los guerreros aliados** y **sin picos al empezar la partida**.
-**Lo siguiente:** el pirómano aliado y el equilibrio de la oleada 2 de Stonehill.*
+Después, **los guerreros aliados**, **sin picos al empezar la partida** y **el pirómano aliado**: con él, la Fase 3
+está completa. **Lo siguiente:** el equilibrio de la oleada 2 de Stonehill y la Fase 4 (muro de la puerta y magos
+invasores).*
 
 - **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
   `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
   `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
   `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+
+- **Fase 3, el pirómano aliado (2026-12-06).** Plan de Astra en [planes/piromano.md](planes/piromano.md).
+  - **Su bola de fuego** (`AllyBolt`, la `ally_bolt` de Bedrock): aspecto de la del Ghast, recta a 1,6 bloques por
+    tick, quita 6 al primero que toca y desaparece **sin explotar ni prender fuego** (decisión de Limbers: solo los
+    enemigos rompen el castillo; la bola del Ghast explota siempre, aunque `mobGriefing` esté desactivado). No hace
+    nada a los bloques en que choca ni enciende la TNT. Fuego amigo: choca con el aliado sin herirle.
+  - **Dispara desde su puesto** como el arquero: carga 20 ticks (los del Ghast) y suelta una cada 3-4 s, a 32
+    bloques, o a 40 con la puerta abierta (`Battle.breached`, cifras de Bedrock). Antes de soltar comprueba la línea
+    recta de la bola: ni bloques ni aliados en medio. No sale con la guardia. Skins: las 4 `ally_wizard` de Bedrock.
+  - **Stonehill:** los dos pirómanos, al lado de los arqueros del patio (a un lado, para no taparse el tiro). En lo
+    alto de la torre, como en Bedrock, hizo 1 bola en toda la oleada 1: desde allí no ve el pie de la puerta. En el
+    patio, entre 5 y 20 bolas hasta la oleada 2 según la partida (según por dónde entren y dónde se pongan los
+    refuerzos); el del pasaje, 23-24.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo en pacífico y sin jugadores, Stonehill
+    recién repuesto, `/bastion medir 240` desde antes de empezar hasta la oleada 2): **20,00 ticks/s, 2,22 ms de
+    media, p95 3,77 ms, peor 70 ms**; tras los arreglos de la revisión, **20,00 ticks/s, 2,14 ms, p95 3,74 ms, peor
+    55 ms**. Los ticks de más de 50 ms, solo al montar la partida y nacer los primeros aliados (antes, 58 ms en el
+    mismo momento); ninguno en combate. La oleada 1 se vence por combate; la 2 sigue pudiendo con la guarnición.
+  - **Revisión de Astra (8 puntos):** arreglados 7. La bola solo hiere a criaturas (un cristal del End herido
+    explotaría; cuadros y soportes de armadura se romperían); la espera entre bolas sigue corriendo sin blanco y la
+    carga empieza de nuevo con cada blanco; la comprobación de aliados en medio usa el margen del juego según la
+    distancia; no responde a los golpes de los jugadores; **todos los aliados, inmunes al fuego** (regla de Bedrock
+    que faltaba); la prueba deja `mobGriefing` como estaba. Descartado por ahora: al recargar el mundo los defensores
+    pierden su puesto (pasa con todos, y la partida tampoco sobrevive a una recarga).
+  - 4 GameTest nuevas (`piromanoGuardaMuralla`, `piromanoBuscaTiroLimpio`, `bolaRespetaBando`,
+    `bolaNoRompeNiQuema`), 27 en total, 5 pasadas seguidas en verde; JUnit de la ficha y la cadencia.
+  - **Visto en una partida:** un arquero invasor se quedó en el arroyo junto a su punto de salida, empujando la
+    orilla, y la oleada 1 no terminaba. No es del pirómano: es agua (Fase 6), pero bloquea la oleada.
 
 - **Fase 3, guerreros y picos (2026-12-06).**
   - **Guerreros aliados** con su ficha (más vida y golpe, no los empujan) y las skins de Bedrock. Guardan su
@@ -358,8 +387,8 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Partida: cuenta atrás, oleadas, descanso, vidas compartidas, victoria y derrota (`siegeState`,
       `wavePlan`).
 - [x] Oleadas desde los puntos de aparición del mapa, con las cifras de Limbers. Refuerzos aliados.
-- [ ] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta. *En parte:* la
-      meta es el patio y los aliados de tierra guardan la puerta; faltan los de las murallas (arqueros, pirómanos).
+- [x] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta. La meta es el
+      patio; los aliados de tierra guardan la puerta y los arqueros y pirómanos disparan desde lo alto.
 - [x] Invasores que siguen el campo de flujo hasta la puerta y pican cuando hace falta: donde el campo no llega
       planean su ruta y pican (GameTest `partidaPuerta`). Verlo con el muro de la puerta puesto y con escaleras
       pasa a la Fase 4 (muro de la puerta; escaleras dentro de la batalla grande).
@@ -372,7 +401,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 ### Fase 4: muros y asedio
 
 - [ ] Muro de la puerta, brecha y zona donde se puede picar (`wallLogic`).
-- [ ] Magos invasores contra el muro; pirómano aliado.
+- [ ] Magos invasores contra el muro (el pirómano aliado ya está, Fase 3).
 - [ ] Escaleras dentro de la batalla grande: el campo de flujo cuenta picar y escalar como costes.
 - [ ] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
 - [ ] Reparar el muro en el descanso.

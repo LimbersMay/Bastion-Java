@@ -23,6 +23,16 @@ class ArcherTimingTest {
 	}
 
 	@Test
+	fun `the pyromancer releases every 60 to 80 ticks after a 20 tick charge`() {
+		// La carga del Ghast (20 ticks) es la misma que la tensión del arco: el pirómano usa esta cadencia.
+		val ranged = Units.ALLY_PYROMANCER.ranged!!
+		assertEquals(60, ArcherTiming.intervalTicks(ranged, 0.0))
+		assertEquals(80, ArcherTiming.intervalTicks(ranged, 1.0.nextDown()))
+		assertEquals(40, ArcherTiming.drawDelay(60))
+		assertEquals(60, ArcherTiming.drawDelay(80))
+	}
+
+	@Test
 	fun `the interval allows time for a full draw`() {
 		val ranged = Ranged(0.5, 0.75, 24.0, 5.0)
 		assertEquals(20, ArcherTiming.DRAW_TICKS)

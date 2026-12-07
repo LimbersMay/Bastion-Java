@@ -56,8 +56,10 @@
 		{ "unit": "ally_soldier", "at": [-293.5, 125, 211.5] },
 		{ "unit": "ally_soldier", "at": [-295.5, 126, 206.5] },
 		{ "unit": "ally_soldier", "at": [-295.5, 126, 209.5] },
-		{ "unit": "ally_pyromancer", "at": [-284.5, 150, 212.5] },
-		{ "unit": "ally_pyromancer", "at": [-310.5, 128, 203.5] },
+		// Los pirómanos, al lado de los arqueros del patio (a un lado, no delante: no se tapan el tiro). En Bedrock uno
+		// estaba en lo alto de la torre, pero desde allí no ve el pie de la puerta (1 bola en toda la oleada 1).
+		{ "unit": "ally_pyromancer", "at": [-312.5, 129, 208.5] },
+		{ "unit": "ally_pyromancer", "at": [-310.5, 128, 202.5] },
 		{ "unit": "ally_archer", "at": [-310.5, 128, 203.5] },
 		{ "unit": "ally_archer", "at": [-312.5, 129, 207.5] },
 	],

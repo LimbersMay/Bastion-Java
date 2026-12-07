@@ -5,16 +5,108 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-06. **Fase 3 empezada** en la rama `feature/fase-3-partida` (sale de
-`feature/fase-2-estructura`, cuyo PR a `main` está por abrir: `gh` no está instalado). Hecho: **la partida**
-(cuenta atrás, oleadas, descanso, refuerzos, vidas, victoria y derrota) jugable en Stonehill con
-`/bastion partida empezar stonehill`. **Lo siguiente:** arqueros (los dos bandos) y guerreros aliados, para que
-salgan todas las tropas del mapa; luego el pico de 180 ms.*
+*Última actualización: 2026-12-06. **La Fase 3 está completa** en la rama `feature/fase-3-arqueros`, con su PR
+abierto (#3; las fases 1-2 y la partida ya están en `main`, PR #1 y #2). Hecho en esta rama: **los arqueros de los
+dos bandos** (con la salida de la guardia y la entrada de los arqueros invasores sin escolta), **los guerreros
+aliados**, **sin picos al empezar la partida** y **el pirómano aliado**.*
 
-- **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
-  `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
-  `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
-  `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+- **Para la próxima sesión (2026-12-06):**
+  1. Mira si Limbers ha fusionado el PR #3. Si no, sigue en esa rama o pregúntale; si sí, crea una rama nueva desde
+     `main` para lo siguiente (nunca commits en `main`).
+  2. **Lo siguiente, a elegir con Limbers:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la
+     guarnición; sin jugadores, los aliados caen) o la **Fase 4** (muro de la puerta, magos invasores contra el
+     muro, escaleras en la batalla grande). Para cada pieza nueva, diseño de Astra primero (AGENTS.md, «Codex»).
+  3. **Visto y sin arreglar:** un arquero invasor se quedó en el arroyo junto a su punto de salida, empujando la
+     orilla, y la oleada 1 no terminaba (agua, Fase 6; pero bloquea la partida). Al recargar el mundo, los defensores
+     pierden su puesto (`Defender.post` no se guarda; la partida tampoco sobrevive a una recarga). El pirómano del
+     patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+  4. Reglas y preferencias de Limbers que antes solo estaban en la memoria de Claude: ahora en [AGENTS.md](../AGENTS.md)
+     (commits sin preguntar, implementar el plan de Astra sin volver a preguntar, cifras del juego, solo los enemigos
+     destruyen, relanzar el juego tras cada cambio, cómo llamar a Astra y cambiar de cuenta de Codex).
+
+- **Al retomar:** el servidor de desarrollo lee órdenes de una tubería (FIFO), para poder mandárselas desde la
+  terminal:
+  ```bash
+  tools/mundo.sh reponer stonehill              # Stonehill limpio
+  mkfifo /tmp/bastion.in                        # (con rm -f antes si ya existe)
+  tail -f /tmp/bastion.in | ./gradlew runServer --console=plain > /tmp/bastion-server.log 2>&1 &   # en segundo plano
+  echo 'bastion partida empezar stonehill' > /tmp/bastion.in
+  echo 'bastion medir 240' > /tmp/bastion.in    # banco: ms por tick y ticks lentos, al final en el registro
+  echo 'stop' > /tmp/bastion.in                 # y luego matar el `tail -f`
+  ```
+  El juego de Limbers: `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`.
+  El servidor de desarrollo está en pacífico (dispersión máxima de las flechas; los invasores no apuntan al jugador).
+  Pruebas: `./gradlew build` (JUnit y GameTest) y `tools/gametest-5.sh 5` (5 pasadas seguidas). Si Limbers dejó
+  los `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+
+- **Fase 3, el pirómano aliado (2026-12-06).** Plan de Astra en [planes/piromano.md](planes/piromano.md).
+  - **Su bola de fuego** (`AllyBolt`, la `ally_bolt` de Bedrock): aspecto de la del Ghast, recta a 1,6 bloques por
+    tick, quita 6 al primero que toca y desaparece **sin explotar ni prender fuego** (decisión de Limbers: solo los
+    enemigos rompen el castillo; la bola del Ghast explota siempre, aunque `mobGriefing` esté desactivado). No hace
+    nada a los bloques en que choca ni enciende la TNT. Fuego amigo: choca con el aliado sin herirle.
+  - **Dispara desde su puesto** como el arquero: carga 20 ticks (los del Ghast) y suelta una cada 3-4 s, a 32
+    bloques, o a 40 con la puerta abierta (`Battle.breached`, cifras de Bedrock). Antes de soltar comprueba la línea
+    recta de la bola: ni bloques ni aliados en medio. No sale con la guardia. Skins: las 4 `ally_wizard` de Bedrock.
+  - **Stonehill:** los dos pirómanos, al lado de los arqueros del patio (a un lado, para no taparse el tiro). En lo
+    alto de la torre, como en Bedrock, hizo 1 bola en toda la oleada 1: desde allí no ve el pie de la puerta. En el
+    patio, entre 5 y 20 bolas hasta la oleada 2 según la partida (según por dónde entren y dónde se pongan los
+    refuerzos); el del pasaje, 23-24.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo en pacífico y sin jugadores, Stonehill
+    recién repuesto, `/bastion medir 240` desde antes de empezar hasta la oleada 2): **20,00 ticks/s, 2,22 ms de
+    media, p95 3,77 ms, peor 70 ms**; tras los arreglos de la revisión, **20,00 ticks/s, 2,14 ms, p95 3,74 ms, peor
+    55 ms**. Los ticks de más de 50 ms, solo al montar la partida y nacer los primeros aliados (antes, 58 ms en el
+    mismo momento); ninguno en combate. La oleada 1 se vence por combate; la 2 sigue pudiendo con la guarnición.
+  - **Revisión de Astra (8 puntos):** arreglados 7. La bola solo hiere a criaturas (un cristal del End herido
+    explotaría; cuadros y soportes de armadura se romperían); la espera entre bolas sigue corriendo sin blanco y la
+    carga empieza de nuevo con cada blanco; la comprobación de aliados en medio usa el margen del juego según la
+    distancia; no responde a los golpes de los jugadores; **todos los aliados, inmunes al fuego** (regla de Bedrock
+    que faltaba); la prueba deja `mobGriefing` como estaba. Descartado por ahora: al recargar el mundo los defensores
+    pierden su puesto (pasa con todos, y la partida tampoco sobrevive a una recarga).
+  - 4 GameTest nuevas (`piromanoGuardaMuralla`, `piromanoBuscaTiroLimpio`, `bolaRespetaBando`,
+    `bolaNoRompeNiQuema`), 27 en total, 5 pasadas seguidas en verde; JUnit de la ficha y la cadencia.
+  - **Visto en una partida:** un arquero invasor se quedó en el arroyo junto a su punto de salida, empujando la
+    orilla, y la oleada 1 no terminaba. No es del pirómano: es agua (Fase 6), pero bloquea la oleada.
+
+- **Fase 3, guerreros y picos (2026-12-06).**
+  - **Guerreros aliados** con su ficha (más vida y golpe, no los empujan) y las skins de Bedrock. Guardan su
+    puesto como el soldado, pero no salen con la guardia: se quedan en la puerta (GameTest `guerrerosNoSalen`).
+  - **Picos al empezar** (diagnóstico de Astra en [planes/pico-180ms.md](planes/pico-180ms.md)): lo que pesaba era
+    cargar chunks en frío (443-617 ms en un tick al hacer `partida empezar`) y el campo de flujo de una vez (206-267
+    ms). Ahora la partida pide los chunks de dos en dos y espera a que carguen; el campo de flujo se calcula por
+    tandas (4 ms por tick como mucho; `FlowFieldBuilder` en core, con JUnit) también al abrir brecha; y los aliados
+    nacen de dos en dos. `/bastion medir` apunta los ticks de más de 50 ms con la hora, los chunks y el guardado.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo en pacífico y sin jugadores, Stonehill
+    recién repuesto): `/bastion medir 150` desde antes de empezar hasta la oleada 2: **20,01 ticks/s, 2,15 ms de
+    media, p95 4,01 ms, peor 58 ms** (antes, 443-617 ms al empezar); los dos ticks de más de 50 ms, de los primeros
+    aliados en la cuenta atrás. Luego `/bastion medir 120` en plena oleada 2 (29 invasores y 11 defensores al
+    empezar): **20,00 ticks/s, 1,39 ms, p95 2,68 ms, peor 37 ms**, ningún tick de más de 50 ms.
+  - **El pico de 180 ms de noviembre** fue en la escena `batalla-terreno` (400 unidades de golpe), que calcula el
+    campo y hace nacer a todos en un tick: es una herramienta de medida y se deja como está.
+
+- **Fase 3, los arqueros (2026-12-06).** Rama `feature/fase-3-arqueros`. Plan y revisiones de Astra en
+  [planes/arqueros.md](planes/arqueros.md), [planes/arqueros-revision.md](planes/arqueros-revision.md) y
+  [planes/empate-arqueros.md](planes/empate-arqueros.md).
+  - **Flechas de verdad** lanzadas como las del esqueleto: daño de la ficha (aliado 5, invasor 4; cada acierto
+    quita de 4 a 6), tensión de 20 ticks y cadencia de la ficha. Antes de soltar siguen la curva de la flecha: no
+    tiran contra muros ni por aspilleras que solo dejan ver. Fuego amigo: la flecha se para sin herir a su bando.
+  - **Aliado** en su puesto alto; los refuerzos arqueros van al alto libre más cercano o al patio. **Invasor:**
+    avanza con el flujo (o hasta la puerta si está cerrada) y se para a disparar al tener tiro.
+  - **Cuerpo a cuerpo solo contra enemigos a su altura** (±4 bloques): antes los soldados invasores se quedaban al
+    pie de la torre mirando al arquero de arriba.
+  - **Stonehill:** el arquero de la torre bajó al pasaje: desde arriba no ve el pie de la puerta (0 flechas en toda
+    una partida, también con alcance 28). La torre ya no es puesto alto.
+  - **El empate** (arqueros invasores tirando desde fuera y soldados aliados quietos en su puesto): los arqueros
+    invasores sin escolta y con fuego ineficaz (4 flechas que quitan menos de 4) entran andando y pelean dentro con
+    su golpe de 3; si a los soldados les disparan desde donde no alcanzan (2 flechas en 5 s), salen hasta 2 a por el
+    tirador (siempre queda 1 guardando), como mucho 20 bloques y 15 s, y vuelven a su puesto.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, servidor de desarrollo en pacífico y sin jugadores, `/bastion
+    medir 60` en la oleada 1): con los arqueros, **20,00 ticks/s, 2,39 ms de media, p95 4,21 ms, peor 20,7 ms**;
+    con la salida y la entrada, **20,00 ticks/s, 1,55 ms, p95 2,10 ms, peor 19,5 ms**. La oleada 1 termina por
+    combate; en la 2 (46 invasores) los aliados caen, como ya pasaba sin arqueros (faltan guerreros y pirómanos).
+  - 22 GameTest (6 de arqueros y 4 del empate), 5 pasadas seguidas en verde; JUnit de `ArcherTiming`,
+    `PostAssignment`, `ArcherAdvance` y `GuardSortie`.
+  - **Pendiente:** el servidor de desarrollo está en pacífico (dispersión máxima de las flechas y los invasores no
+    pueden apuntar al jugador: vanilla); el pirómano de la torre, comprobar su vista cuando tenga rol.
 
 - **Fase 3, la partida (2026-12-06).** Rama `feature/fase-3-partida`.
   - **Lógica pura (portada por Codex, revisada y probada):** `core.game.Siege` (máquina de estados de la partida:
@@ -317,19 +409,21 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Partida: cuenta atrás, oleadas, descanso, vidas compartidas, victoria y derrota (`siegeState`,
       `wavePlan`).
 - [x] Oleadas desde los puntos de aparición del mapa, con las cifras de Limbers. Refuerzos aliados.
-- [ ] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta. *En parte:* la
-      meta es el patio y los aliados de tierra guardan la puerta; faltan los de las murallas (arqueros, pirómanos).
-- [ ] Invasores que siguen el campo de flujo hasta la puerta y pican o ponen escaleras cuando hace falta. *En
-      parte:* donde el campo no llega planean su ruta y pican (GameTest `partidaPuerta`); falta verlo con el muro
-      de la puerta puesto (Fase 4) y con escaleras.
-- [ ] Guerreros aliados (cuerpo a cuerpo, como el soldado): necesitan sus skins.
-- [ ] Arqueros de los dos bandos: arco, línea de visión y puestos en alto.
-- [ ] El pico de 180 ms visto en Stonehill: de dónde sale.
+- [x] Batalla propia del castillo: meta en la puerta, defensores en las murallas y en la puerta. La meta es el
+      patio; los aliados de tierra guardan la puerta y los arqueros y pirómanos disparan desde lo alto.
+- [x] Invasores que siguen el campo de flujo hasta la puerta y pican cuando hace falta: donde el campo no llega
+      planean su ruta y pican (GameTest `partidaPuerta`). Verlo con el muro de la puerta puesto y con escaleras
+      pasa a la Fase 4 (muro de la puerta; escaleras dentro de la batalla grande).
+- [x] Guerreros aliados (cuerpo a cuerpo, como el soldado), con las skins de Bedrock.
+- [x] Arqueros de los dos bandos: arco, línea de visión y puestos en alto. Con la salida de la guardia y la
+      entrada de los arqueros invasores sin escolta.
+- [x] El pico de 180 ms visto en Stonehill: de dónde sale. Era de la escena de prueba; en la partida, los picos
+      eran la carga de chunks y el campo de flujo al empezar, ya repartidos (peor tick 58 ms, en combate 37 ms).
 
 ### Fase 4: muros y asedio
 
 - [ ] Muro de la puerta, brecha y zona donde se puede picar (`wallLogic`).
-- [ ] Magos invasores contra el muro; pirómano aliado.
+- [ ] Magos invasores contra el muro (el pirómano aliado ya está, Fase 3).
 - [ ] Escaleras dentro de la batalla grande: el campo de flujo cuenta picar y escalar como costes.
 - [ ] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
 - [ ] Reparar el muro en el descanso.
@@ -393,8 +487,8 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 
 ## Decisiones abiertas
 
-- **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Cuando lleguen arqueros y magos (Fase 3 y
-  4), ver si se quedan cortos.
+- **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Las flechas (5 y 4) se dejaron como en
+  Bedrock; si en partida los arqueros apenas influyen, subir a 7/6 (decisión de Limbers). Magos (Fase 4), por ver.
 
 - **Barcos:** barco del juego dirigido por Mixin, o entidad balsa propia de varias plazas.
 - **Modelos:** cuándo pasar del modelo humanoide del juego a modelos propios con GeckoLib.

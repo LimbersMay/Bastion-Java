@@ -23,14 +23,14 @@ data class Box(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val m
  * cabe de pie en ella. Movimientos: andar en 4 direcciones, subir un escalón y bajar hasta `maxFall` bloques. De
  * momento no pica ni pone escaleras: eso queda para las rutas individuales (`RoutePlanner`).
  */
-class FlowField private constructor(
+class FlowField internal constructor(
 	val box: Box,
 	private val dist: IntArray,
 	private val next: IntArray,
 ) {
-	private fun index(x: Int, y: Int, z: Int) = ((x - box.minX) * box.sizeY + (y - box.minY)) * box.sizeZ + (z - box.minZ)
+	internal fun index(x: Int, y: Int, z: Int) = ((x - box.minX) * box.sizeY + (y - box.minY)) * box.sizeZ + (z - box.minZ)
 
-	private fun cellOf(i: Int): Cell {
+	internal fun cellOf(i: Int): Cell {
 		val z = i % box.sizeZ
 		val rest = i / box.sizeZ
 		val y = rest % box.sizeY
@@ -52,76 +52,114 @@ class FlowField private constructor(
 	val reachable: Int get() = dist.count { it >= 0 }
 
 	companion object {
-		private val DIRECTIONS = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
+		/** Un campo sin ninguna casilla alcanzable: mientras se calcula el primero. */
+		fun empty(box: Box): FlowField {
+			val size = box.sizeX * box.sizeY * box.sizeZ
+			return FlowField(box, IntArray(size) { -1 }, IntArray(size) { -1 })
+		}
 
 		/**
-		 * Calcula el campo hacia `goals` dentro de `box`. Recorre el grafo al revés desde la meta (Dijkstra): para cada
-		 * casilla busca desde qué casillas vecinas se llega a ella andando, subiendo o cayendo.
+		 * Calcula el campo hacia `goals` dentro de `box` de una vez. Para repartirlo entre ticks, `FlowFieldBuilder`.
 		 */
-		fun compute(box: Box, goals: Collection<Cell>, cellAt: CellAt, maxFall: Int = 3): FlowField {
-			val size = box.sizeX * box.sizeY * box.sizeZ
-			val dist = IntArray(size) { -1 }
-			val next = IntArray(size) { -1 }
-			val field = FlowField(box, dist, next)
+		fun compute(box: Box, goals: Collection<Cell>, cellAt: CellAt, maxFall: Int = 3): FlowField =
+			FlowFieldBuilder(box, goals, cellAt, maxFall).also { while (!it.step(Int.MAX_VALUE)) Unit }.result()
+	}
+}
 
-			// Lectura del mundo, con caché: cada casilla se pregunta muchas veces.
-			val cache = arrayOfNulls<RouteCell>(size)
-			fun cell(x: Int, y: Int, z: Int): RouteCell {
-				if (!box.contains(x, y, z)) return cellAt.at(x, y, z)
-				val i = field.index(x, y, z)
-				return cache[i] ?: cellAt.at(x, y, z).also { cache[i] = it }
-			}
-			fun free(c: RouteCell) = c.cost == 0.0 && !c.ground
-			fun standable(x: Int, y: Int, z: Int) =
-				box.contains(x, y, z) && free(cell(x, y, z)) && free(cell(x, y + 1, z)) && cell(x, y - 1, z).ground
+/**
+ * El cálculo de un campo de flujo, por tandas: cada `step` avanza unas cuantas casillas y el campo solo se publica
+ * entero (`result`). Así el servidor no se para 200 ms en un tick al abrirse una brecha (docs/planes/pico-180ms.md):
+ * se reparte en varios ticks y, mientras, las unidades siguen con el campo anterior.
+ *
+ * Recorre el grafo al revés desde la meta (Dijkstra): para cada casilla busca desde qué casillas vecinas se llega a
+ * ella andando, subiendo o cayendo. El resultado es el mismo, se haga en una tanda o en muchas.
+ */
+class FlowFieldBuilder(val box: Box, goals: Collection<Cell>, private val cellAt: CellAt, private val maxFall: Int = 3) {
+	private val size = box.sizeX * box.sizeY * box.sizeZ
+	private val dist = IntArray(size) { -1 }
+	private val next = IntArray(size) { -1 }
+	private val field = FlowField(box, dist, next)
 
-			// Cola con (distancia << 32 | índice).
-			val open = PriorityQueue<Long>()
-			for (g in goals) {
-				if (!standable(g.x, g.y, g.z)) continue
-				val i = field.index(g.x, g.y, g.z)
-				if (dist[i] == 0) continue
-				dist[i] = 0
-				open.add(i.toLong())
-			}
+	/** Lectura del mundo, con caché: cada casilla se pregunta muchas veces. */
+	private val cache = arrayOfNulls<RouteCell>(size)
 
-			fun relax(fromX: Int, fromY: Int, fromZ: Int, toIndex: Int, cost: Int) {
-				if (!standable(fromX, fromY, fromZ)) return
-				val i = field.index(fromX, fromY, fromZ)
-				val d = dist[toIndex] + cost
-				if (dist[i] >= 0 && dist[i] <= d) return
-				dist[i] = d
-				next[i] = toIndex
-				open.add((d.toLong() shl 32) or i.toLong())
-			}
+	/** Cola con (distancia << 32 | índice). */
+	private val open = PriorityQueue<Long>()
 
-			while (open.isNotEmpty()) {
-				val item = open.poll()
-				val bi = (item and 0xFFFFFFFFL).toInt()
-				val bd = (item ushr 32).toInt()
-				if (bd != dist[bi]) continue // versión antigua en la cola
-				val (bx, by, bz) = field.cellOf(bi)
-				for (d in DIRECTIONS) {
-					val ax = bx - d[0]
-					val az = bz - d[1]
-					// Andando al mismo nivel: de A a B sin más.
-					relax(ax, by, az, bi, 1)
-					// Subiendo un escalón: A está un bloque más abajo, pisa el bloque de B como escalón y necesita aire
-					// encima de la cabeza.
-					cell(bx, by - 1, bz).let { step ->
-						if (step.ground && !step.noStep && !step.climb && free(cell(ax, by + 1, az))) relax(ax, by - 1, az, bi, 2)
-					}
-					// Cayendo: A está más arriba y sale andando hacia la columna de B, que debe estar libre hasta caer en B.
-					var clear = true
-					for (h in 1..maxFall) {
-						val ay = by + h
-						if (!free(cell(bx, ay, bz)) || !free(cell(bx, ay + 1, bz))) clear = false
-						if (!clear) break
-						relax(ax, ay, az, bi, 1 + h)
-					}
+	/** Ya no queda nada por recorrer. */
+	val done: Boolean get() = open.isEmpty()
+
+	init {
+		for (g in goals) {
+			if (!standable(g.x, g.y, g.z)) continue
+			val i = field.index(g.x, g.y, g.z)
+			if (dist[i] == 0) continue
+			dist[i] = 0
+			open.add(i.toLong())
+		}
+	}
+
+	private fun cell(x: Int, y: Int, z: Int): RouteCell {
+		if (!box.contains(x, y, z)) return cellAt.at(x, y, z)
+		val i = field.index(x, y, z)
+		return cache[i] ?: cellAt.at(x, y, z).also { cache[i] = it }
+	}
+
+	private fun free(c: RouteCell) = c.cost == 0.0 && !c.ground
+
+	private fun standable(x: Int, y: Int, z: Int) =
+		box.contains(x, y, z) && free(cell(x, y, z)) && free(cell(x, y + 1, z)) && cell(x, y - 1, z).ground
+
+	private fun relax(fromX: Int, fromY: Int, fromZ: Int, toIndex: Int, cost: Int) {
+		if (!standable(fromX, fromY, fromZ)) return
+		val i = field.index(fromX, fromY, fromZ)
+		val d = dist[toIndex] + cost
+		if (dist[i] >= 0 && dist[i] <= d) return
+		dist[i] = d
+		next[i] = toIndex
+		open.add((d.toLong() shl 32) or i.toLong())
+	}
+
+	/** Avanza como mucho `nodes` casillas de la cola. Devuelve si ha terminado. */
+	fun step(nodes: Int): Boolean {
+		var left = nodes
+		while (left > 0 && open.isNotEmpty()) {
+			left--
+			val item = open.poll()
+			val bi = (item and 0xFFFFFFFFL).toInt()
+			val bd = (item ushr 32).toInt()
+			if (bd != dist[bi]) continue // versión antigua en la cola
+			val (bx, by, bz) = field.cellOf(bi)
+			for (d in DIRECTIONS) {
+				val ax = bx - d[0]
+				val az = bz - d[1]
+				// Andando al mismo nivel: de A a B sin más.
+				relax(ax, by, az, bi, 1)
+				// Subiendo un escalón: A está un bloque más abajo, pisa el bloque de B como escalón y necesita aire
+				// encima de la cabeza.
+				cell(bx, by - 1, bz).let { stepCell ->
+					if (stepCell.ground && !stepCell.noStep && !stepCell.climb && free(cell(ax, by + 1, az))) relax(ax, by - 1, az, bi, 2)
+				}
+				// Cayendo: A está más arriba y sale andando hacia la columna de B, que debe estar libre hasta caer en B.
+				var clear = true
+				for (h in 1..maxFall) {
+					val ay = by + h
+					if (!free(cell(bx, ay, bz)) || !free(cell(bx, ay + 1, bz))) clear = false
+					if (!clear) break
+					relax(ax, ay, az, bi, 1 + h)
 				}
 			}
-			return field
 		}
+		return done
+	}
+
+	/** El campo terminado. */
+	fun result(): FlowField {
+		check(done) { "el campo de flujo aún no está terminado" }
+		return field
+	}
+
+	private companion object {
+		val DIRECTIONS = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
 	}
 }

@@ -1,19 +1,41 @@
 # Reglas de trabajo en Bastion (Java)
 
-Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes (salvo Codex, abajo), sin commits ni
-push sin su OK, sin atribución a Claude (ni línea `Co-Authored-By` en los commits), nunca commit en `main` ni con
-`git add -A` o `git add .`, y respuestas en español.
+Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes (salvo Codex, abajo), sin atribución a
+Claude (ni línea `Co-Authored-By` en los commits ni en los PR), nunca commit en `main` ni con `git add -A` o
+`git add .` (archivos por nombre), y respuestas en español.
 
-## Codex (permitido por Limbers, 2026-12-06)
+**Commits sin preguntar (Limbers, 2026-12-06):** en este proyecto los commits se hacen sin pedirle OK, con el resto
+de reglas (rama propia, `./gradlew build` y GameTests en verde, revisión de Codex si hay código). **Push, PR y merge,
+solo cuando él lo pida.**
 
-En este proyecto se puede usar Codex (el plugin de Codex de Claude Code) como única excepción a «sin subagentes»:
+## Codex (permitido por Limbers, 2026-12-06; reparto ampliado el mismo día)
 
-- **Revisor:** antes de proponer un commit con código, Codex revisa los cambios. Lo que encuentre se comprueba
-  antes de tocar nada, y se le cuenta a Limbers qué se arregló y qué se descartó.
-- **Tareas sueltas y bien delimitadas:** por ejemplo, portar un módulo de lógica pura de Bedrock con sus pruebas.
-  Su trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
-- **No decide:** el diseño, las fases y las preguntas a Limbers no pasan por Codex. Las reglas de este archivo
-  valen igual para lo que haga: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
+En este proyecto se puede usar Codex (el plugin de Codex de Claude Code) como única excepción a «sin subagentes».
+El reparto busca **ahorrar Opus**: Codex hace el trabajo pesado de leer e investigar, y Claude no lo repite.
+
+- **Diseño (Astra: `--model gpt-6.2-astra --effort high`, solo lectura):** para cada pieza nueva, Astra lee
+  Bedrock, las fuentes del juego y el código, y propone el plan (clases, pruebas, riesgos y preguntas para
+  Limbers). Debe citar los archivos y líneas que leyó y el porqué de cada decisión, para poder comprobarlo sin
+  repetir su investigación. Claude no hace un plan paralelo: comprueba el de Astra contra estas reglas (realismo,
+  sin teletransportes, cifras del juego), se lo explica a Limbers en palabras llanas y **Limbers decide**.
+- **Diagnósticos difíciles** (Astra, solo lectura): por ejemplo, picos de rendimiento.
+- **Revisor** (Astra): antes de proponer un commit con código, Codex revisa los cambios. Lo que encuentre se
+  comprueba antes de tocar nada, y se le cuenta a Limbers qué se arregló y qué se descartó.
+- **Tareas sueltas y bien delimitadas** (Codex escribiendo): por ejemplo, portar un módulo de lógica pura de
+  Bedrock con sus pruebas. Su trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
+- **Claude:** comprueba los planes, habla con Limbers, escribe el pegamento con el juego, lanza pruebas y juego,
+  mide y pone al día la documentación.
+- **Los planes y revisiones de Astra se guardan** en [docs/planes/](docs/planes/), uno por pieza, con la fecha y
+  lo que se hizo con ellos, para tenerlos de referencia (Limbers, 2026-12-06).
+- **Cómo llamar a Astra.** El CLI está en `~/.local/bin/codex` (la terminal puede no tenerlo en el `PATH`). En
+  segundo plano y con la salida a un archivo:
+  `PATH="$HOME/.local/bin:$PATH" node ~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs task --fresh --model gpt-6.2-astra --effort high "$(cat encargo.md)" > salida.txt 2>&1`.
+  La respuesta va tras la línea «Turn completed». **Una tarea a la vez:** dos a la vez fallaron.
+- **Cupo de Codex:** si dice «You've hit your usage limit», Limbers tiene dos cuentas. `tools/codex-cuenta.sh`
+  (copia de `~/.local/bin/codex-cuenta`) guarda y cambia la sesión: `lista`, `usar <nombre>`, `nueva <nombre>`.
+  Cambiar de cuenta es cosa suya: díselo y que lo haga él.
+- **Codex no decide:** el diseño y las fases los decide Limbers. Las reglas de este archivo valen igual para lo
+  que haga Codex: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
 
 ## Con Limbers
 
@@ -22,6 +44,17 @@ En este proyecto se puede usar Codex (el plugin de Codex de Claude Code) como ú
 - Lo que busca es **realismo**: que la invasión se sienta real. Ante dos soluciones, prefiere la que hace que las
   unidades actúen por sí mismas (colocar, picar, remar) frente a la que el juego hace por ellas (teletransportar,
   poner bloques mágicamente, empujar). Si no hay más remedio que hacer trampa, se dice y se pregunta.
+- **Con la decisión tomada, el plan de Astra se implementa sin volver a preguntar** (Limbers, 2026-12-06). Solo se
+  pregunta si hace falta de verdad: una trampa inevitable, una decisión de diseño nueva o algo que contradiga lo que
+  él decidió. Las dudas de Astra se resuelven con la cifra del juego o de Bedrock, y se le cuenta después.
+- **Cifras del juego por defecto** (2026-11-07): picar tarda lo que a un jugador con esa herramienta, los daños y
+  alcances parten de vanilla o de Bedrock. Nada de factores inventados sin preguntar.
+- **Solo los enemigos destruyen** (2026-12-06): ninguna unidad o arma aliada rompe ni quema bloques (el pirómano
+  aliado dispara sin explosión ni fuego). La destrucción es de los invasores (picar, magos contra el muro).
+- **Tras cada cambio en el juego, cierra el cliente de desarrollo que lanzaste y vuelve a lanzarlo** con la última
+  versión, para que pruebe sin hacer nada (`./gradlew runClient --args="--quickPlayMultiplayer localhost:25565
+  --username Limbers"`, con el servidor de desarrollo en marcha; ver «Al retomar» del ROADMAP). Si él abrió un
+  juego por su cuenta, no lo cierres sin preguntar.
 - Juega en **Arch Linux**. Cualquier instrucción de instalación o de ejecución es para Linux. Desarrollar en Windows
   también vale: este repo se creó desde Windows.
 
@@ -39,7 +72,7 @@ En este proyecto se puede usar Codex (el plugin de Codex de Claude Code) como ú
   sigue.
 - Lo que se mida (ticks/s, ms por tick, unidades) se apunta con fecha, versión y cómo se midió, como en el proyecto
   de Bedrock.
-- Propón el commit (archivos y mensaje) y espera el OK. Formato: `<type>(<scope>): <subject>`, cuerpo y pie.
+- Haz el commit (archivos por nombre). Formato: `<type>(<scope>): <subject>`, cuerpo y pie.
 
 ## Código
 

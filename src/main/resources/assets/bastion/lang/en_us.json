@@ -3,6 +3,7 @@
 	"entity.bastion.ally_warrior": "Allied Warrior",
 	"entity.bastion.ally_pyromancer": "Allied Pyromancer",
 	"entity.bastion.ally_archer": "Allied Archer",
+	"entity.bastion.ally_bolt": "Allied Fire Bolt",
 	"entity.bastion.invader_soldier": "Invader Soldier",
 	"entity.bastion.invader_wizard": "Invader Wizard",
 	"entity.bastion.invader_archer": "Invader Archer"

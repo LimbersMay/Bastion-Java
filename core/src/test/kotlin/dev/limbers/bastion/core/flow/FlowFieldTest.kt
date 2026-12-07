@@ -94,4 +94,24 @@ class FlowFieldTest {
 		val field = FlowField.compute(box, listOf(Cell(15, 1, 10)), world(blocks))
 		assertEquals(-1, field.distance(5, 1, 10))
 	}
+
+	@Test
+	fun `por tandas da el mismo campo que de una vez`() {
+		// Muro con puerta, un escalón y un hueco para caer: los tres movimientos.
+		val blocks = mutableMapOf<Cell, RouteCell>().fill(10, 1, 0, 10, 4, 20).fill(3, 1, 3, 5, 1, 5).fill(14, 1, 14, 16, 3, 16)
+		blocks.remove(Cell(10, 1, 15)); blocks.remove(Cell(10, 2, 15))
+		val goals = listOf(Cell(18, 1, 2))
+		val whole = FlowField.compute(box, goals, world(blocks))
+		for (budget in listOf(1, 7, 100)) {
+			val builder = FlowFieldBuilder(box, goals, world(blocks))
+			var steps = 0
+			while (!builder.step(budget)) steps++
+			val parts = builder.result()
+			assertTrue(budget == 100 || steps > 10, "con tandas de $budget debería tardar varias")
+			for (x in box.minX..box.maxX) for (y in box.minY..box.maxY) for (z in box.minZ..box.maxZ) {
+				assertEquals(whole.distance(x, y, z), parts.distance(x, y, z), "distancia en ($x, $y, $z) con tandas de $budget")
+				assertEquals(whole.next(x, y, z), parts.next(x, y, z), "siguiente en ($x, $y, $z) con tandas de $budget")
+			}
+		}
+	}
 }

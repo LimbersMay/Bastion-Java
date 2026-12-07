@@ -6,6 +6,7 @@ import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.command.BastionCommands
 import dev.limbers.bastion.game.SiegeGames
 import dev.limbers.bastion.map.BastionMaps
+import dev.limbers.bastion.unit.Archery
 import dev.limbers.bastion.unit.BastionEntities
 import net.fabricmc.api.ModInitializer
 import net.minecraft.resources.Identifier
@@ -20,6 +21,7 @@ object Bastion : ModInitializer {
 
 	override fun onInitialize() {
 		BastionEntities.initialize()
+		Archery.register()
 		BastionMaps.register()
 		BastionCommands.register()
 		BattleDirector.register()

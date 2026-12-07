@@ -100,19 +100,18 @@ object BastionCommands {
 			context.source.sendFailure(Component.literal("Ya hay una partida en ${it.map.name}. Párala con /bastion partida parar."))
 			return 0
 		}
-		// La partida usa las coordenadas del mapa: si el mundo no es el suyo, las unidades saldrían dentro de la roca.
-		val problems = BastionMaps.check(level, map)
-		if (problems.isNotEmpty()) {
-			context.source.sendFailure(Component.literal("El mundo no es el de ${map.name}: ${problems.size} puntos mal (mira /bastion mapa ${map.id} comprobar)."))
-			return 0
-		}
-		val game = try {
-			SiegeGames.start(SiegeGame(level, map))
+		// La partida comprueba el mundo y monta a los aliados cuando el juego ha cargado los chunks de la zona (leerlos
+		// aquí los cargaría de golpe en este tick); el resultado llega después.
+		val source = context.source
+		try {
+			SiegeGames.start(SiegeGame(level, map) { ok, message ->
+				if (ok) source.sendSuccess({ Component.literal(message) }, true) else source.sendFailure(Component.literal(message))
+			})
 		} catch (e: IllegalStateException) {
-			context.source.sendFailure(Component.literal("No se puede empezar en ${map.name}: ${e.message}"))
+			source.sendFailure(Component.literal("No se puede empezar en ${map.name}: ${e.message}"))
 			return 0
 		}
-		context.source.sendSuccess({ Component.literal("Partida en ${map.name}: ${game.summary()}") }, true)
+		source.sendSuccess({ Component.literal("Preparando la partida en ${map.name}: cargando la zona...") }, true)
 		return 1
 	}
 

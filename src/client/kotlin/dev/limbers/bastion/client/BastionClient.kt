@@ -4,12 +4,16 @@ import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.SiegeUnit
 import net.fabricmc.api.ClientModInitializer
 import net.minecraft.client.renderer.entity.EntityRenderers
+import net.minecraft.client.renderer.entity.ThrownItemRenderer
 
 /** Punto de entrada del cliente: dibujo, modelos y teclas. */
 object BastionClient : ClientModInitializer {
 	override fun onInitializeClient() {
 		// Cada unidad, con el modelo de jugador y las skins de su ficha (`<id>_<n>.png`).
 		for (r in BastionEntities.ALL) register(r)
+		// La bola del pirómano, como la del Ghast (`EntityRenderers`: carga ígnea a escala 3 y siempre iluminada), a la
+		// mitad: su caja es la mitad de grande.
+		EntityRenderers.register(BastionEntities.ALLY_BOLT) { ThrownItemRenderer(it, 1.5f, true) }
 	}
 
 	private fun <T : SiegeUnit> register(r: BastionEntities.Registered<T>) {

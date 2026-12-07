@@ -5,17 +5,39 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-06. **Fase 3** en la rama `feature/fase-3-arqueros` (las fases 1-2 y la partida
-ya están en `main`, PR #1 y #2). Hecho: **la partida** jugable en Stonehill y **los arqueros de los dos bandos**,
-con la salida de la guardia y la entrada de los arqueros invasores sin escolta (el empate al final de la oleada).
-Después, **los guerreros aliados**, **sin picos al empezar la partida** y **el pirómano aliado**: con él, la Fase 3
-está completa. **Lo siguiente:** el equilibrio de la oleada 2 de Stonehill y la Fase 4 (muro de la puerta y magos
-invasores).*
+*Última actualización: 2026-12-06. **La Fase 3 está completa** en la rama `feature/fase-3-arqueros`, con su PR
+abierto (#3; las fases 1-2 y la partida ya están en `main`, PR #1 y #2). Hecho en esta rama: **los arqueros de los
+dos bandos** (con la salida de la guardia y la entrada de los arqueros invasores sin escolta), **los guerreros
+aliados**, **sin picos al empezar la partida** y **el pirómano aliado**.*
 
-- **Al retomar:** el servidor de desarrollo se arranca con `tail -f <fifo> | ./gradlew runServer` (mundo
-  `run/stonehill`, ver `tools/mundo.sh`) y el juego de Limbers con
-  `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`. Si Limbers dejó los
-  `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
+- **Para la próxima sesión (2026-12-06):**
+  1. Mira si Limbers ha fusionado el PR #3. Si no, sigue en esa rama o pregúntale; si sí, crea una rama nueva desde
+     `main` para lo siguiente (nunca commits en `main`).
+  2. **Lo siguiente, a elegir con Limbers:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la
+     guarnición; sin jugadores, los aliados caen) o la **Fase 4** (muro de la puerta, magos invasores contra el
+     muro, escaleras en la batalla grande). Para cada pieza nueva, diseño de Astra primero (AGENTS.md, «Codex»).
+  3. **Visto y sin arreglar:** un arquero invasor se quedó en el arroyo junto a su punto de salida, empujando la
+     orilla, y la oleada 1 no terminaba (agua, Fase 6; pero bloquea la partida). Al recargar el mundo, los defensores
+     pierden su puesto (`Defender.post` no se guarda; la partida tampoco sobrevive a una recarga). El pirómano del
+     patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+  4. Reglas y preferencias de Limbers que antes solo estaban en la memoria de Claude: ahora en [AGENTS.md](../AGENTS.md)
+     (commits sin preguntar, implementar el plan de Astra sin volver a preguntar, cifras del juego, solo los enemigos
+     destruyen, relanzar el juego tras cada cambio, cómo llamar a Astra y cambiar de cuenta de Codex).
+
+- **Al retomar:** el servidor de desarrollo lee órdenes de una tubería (FIFO), para poder mandárselas desde la
+  terminal:
+  ```bash
+  tools/mundo.sh reponer stonehill              # Stonehill limpio
+  mkfifo /tmp/bastion.in                        # (con rm -f antes si ya existe)
+  tail -f /tmp/bastion.in | ./gradlew runServer --console=plain > /tmp/bastion-server.log 2>&1 &   # en segundo plano
+  echo 'bastion partida empezar stonehill' > /tmp/bastion.in
+  echo 'bastion medir 240' > /tmp/bastion.in    # banco: ms por tick y ticks lentos, al final en el registro
+  echo 'stop' > /tmp/bastion.in                 # y luego matar el `tail -f`
+  ```
+  El juego de Limbers: `./gradlew runClient --args="--quickPlayMultiplayer localhost:25565 --username Limbers"`.
+  El servidor de desarrollo está en pacífico (dispersión máxima de las flechas; los invasores no apuntan al jugador).
+  Pruebas: `./gradlew build` (JUnit y GameTest) y `tools/gametest-5.sh 5` (5 pasadas seguidas). Si Limbers dejó
+  los `.mcworld` en `~/Downloads`, convertirlos con `tools/mundo.sh convertir` y comprobar sus coordenadas.
 
 - **Fase 3, el pirómano aliado (2026-12-06).** Plan de Astra en [planes/piromano.md](planes/piromano.md).
   - **Su bola de fuego** (`AllyBolt`, la `ally_bolt` de Bedrock): aspecto de la del Ghast, recta a 1,6 bloques por

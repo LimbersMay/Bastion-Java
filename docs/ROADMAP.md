@@ -6,20 +6,25 @@ sesión, actualiza «Dónde nos quedamos».
 ## Dónde nos quedamos
 
 *Última actualización: 2026-12-06. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
-fusionados). En la rama `feature/fase-4-muro-magos` (sin PR aún; sale de `docs/reparto-fable-workflows`): **el
-bloque A de la Fase 4**, muro de la puerta, brecha y magos invasores. **Parada: falta que Limbers lo juegue.** Esta
-sesión se trabajó desde **Windows** (ver «Desarrollar en Windows», abajo).*
+fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
+A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
+zonas). **Falta que Limbers los juegue.** Esta sesión se trabajó desde **Windows** (ver «Desarrollar en Windows»,
+abajo).*
 
-- **Reparto (Limbers, 2026-12-06):** Fable 5.2 en `high` como modelo principal, diseño en modo plan pieza a pieza,
-  **sin workflows** y **Astra como revisor**. Ver [AGENTS.md](../AGENTS.md), «Modelos y reparto».
+- **Reparto (Limbers, 2026-12-06 y 07):** Fable 5.2 en `high` como modelo principal, plan escrito por pieza pero
+  sin parada para aprobarlo (solo se le pregunta lo que es decisión suya), **sin workflows** y **Astra como
+  revisor**. Ver [AGENTS.md](../AGENTS.md), «Modelos y reparto».
 
 - **Para la próxima sesión:**
-  1. **Lo que diga Limbers tras jugar el bloque A.** Lo que hay que mirar, en «Fase 4, bloque A», abajo. La duda
-     grande: los soldados abren la puerta antes de que los magos lleguen a dispararle.
-  2. **Bloque B:** escaleras dentro de la batalla grande (el campo de flujo cuenta picar y escalar) y recálculo del
-     campo por zonas. Con su plan aprobado antes de escribir código, y su revisión de Astra. Quita además el tick de
-     66 ms del principio de la oleada (ver las medidas del bloque A). Parada.
-  3. **Bloque C:** las unidades aliadas reparan el muro en el descanso (decisión de Limbers, abajo). Parada.
+  1. **Lo que diga Limbers tras jugar los bloques A y B.** Lo que hay que mirar, en sus apartados, abajo. La duda
+     grande del A: los soldados abren la puerta antes de que los magos lleguen a dispararle.
+  2. **Bloque C, sin empezar** (Limbers pidió el 2026-12-07 cerrar la sesión con el B): las unidades aliadas reparan
+     el muro en el descanso. Sus decisiones ya están tomadas (abajo): hasta 4 soldados, con un montón de 64 tablones
+     cada uno. Por diseñar: que la partida vuelva a «puerta cerrada» cuando el muro se cierra (hoy la brecha es para
+     toda la partida) y que no se cierre con un aliado fuera.
+  3. **Visto por Limbers (2026-12-07):** los arqueros y pirómanos aliados del patio se quedan sin hacer nada mientras
+     la pelea está fuera del muro (no ven nada desde ahí). Es de la Fase 5 (puestos y órdenes); se puede adelantar
+     moviendo sus puestos en el mapa a un sitio desde el que vean por encima del muro, si él lo pide.
   4. **Después de la Fase 4:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la guarnición).
      Se deja para entonces porque el muro y los magos cambian la oleada entera: ajustarla antes sería trabajo
      perdido. Y **guardar la partida** (hoy no sobrevive a una recarga, y los defensores pierden su puesto:
@@ -28,6 +33,39 @@ sesión se trabajó desde **Windows** (ver «Desarrollar en Windows», abajo).*
      Java hace falta»). La **Fase 6** espera a su decisión sobre los barcos.
   6. **Pendiente, sin prisa:** la medida del arreglo del arroyo en el PC de Arch. **Visto y sin arreglar:** el
      pirómano del patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+
+- **Fase 4, bloque B: campo de asalto, escaleras y campo por zonas (2026-12-07).** Plan en
+  [planes/escaleras-y-flujo.md](planes/escaleras-y-flujo.md) y revisión de Astra en
+  [planes/escaleras-y-flujo-revision.md](planes/escaleras-y-flujo-revision.md).
+  - **Campo de asalto** (`core.flow.FlowGraph`): como el campo de flujo, pero cuenta picar (donde la partida deja) y
+    trepar como costes, con los mismos movimientos que las rutas individuales (`core.route.Moves`, sacado de
+    `RoutePlanner`). Con la puerta cerrada llega hasta el valle: los soldados lo siguen andando y solo planean una
+    ruta corta para cruzar cada obstáculo (mediana de 3 casillas exploradas; antes, 1.300-2.400 por soldado).
+  - **Por zonas:** al romperse o ponerse un bloque se vuelve a explorar solo lo de alrededor y se resuelve otra vez
+    sin leer el mundo. Avisan quien pica, quien pone un tramo de escalera y el mordisco del proyectil; si alguien se
+    atasca 3 s, se relee su zona (por si un jugador construyó).
+  - **Escaleras** (decisión de Limbers): 1 de cada 5 soldados sale con 16 tramos (en el mapa, por grupo de la
+    oleada). Los que llevan siguen su propio campo, que cuenta con escaleras de hasta 8 tramos; los demás trepan por
+    las que quedan puestas. **En Stonehill las usaron para atajar la cuesta** (dos escaleras de 3 y 5 tramos en la
+    subida), no para saltar la muralla.
+  - **Arqueros y magos** suben hasta delante de la puerta por un **campo de acercamiento**, sin pedir rutas al
+    buscador del juego.
+  - **El soldado solo pelea cuerpo a cuerpo con quien ve.** Si su enemigo queda tras un muro, sigue el campo (que le
+    lleva a picarlo) en vez de quedarse empujando la pared; y el director le da antes al que ve.
+  - **Ceder el paso:** en una puerta de un bloque de ancho ya no se quedan dos empujándose sin entrar.
+  - **Medido** (2026-12-07, mod 0.0.1, MC 26.3, PC de Windows, servidor en pacífico y sin jugadores, Stonehill recién
+    repuesto, `/bastion medir 240`, el PC en reposo): **20,00 ticks/s, 1,46 ms de media, p95 2,78 ms; en combate,
+    ningún tick de más de 50 ms** (con el bloque A había uno de 66 ms al salir la oleada). La media baila entre
+    medidas (1,30 a 1,63 ms en cuatro, según si los chunks estaban ya en la caché del sistema: el montaje va de 105 a
+    664 ms). Los campos de asalto: 5.586 y 5.763 casillas, unos 50 ms cada uno repartidos en 20-28 ticks de la cuenta
+    atrás. Antes del campo de acercamiento había un tick de 65-87 ms a los 12 s de salir la oleada, en dos medidas.
+  - **Revisión de Astra:** 12 hallazgos, 11 arreglados y 1 cubierto de otra forma. Detalle en el plan.
+  - 4 GameTest nuevas (`soldadosSiguenElCampoHastaLaPuerta`, `escaleristaAbreOtroFrente`,
+    `soldadoNoSeQuedaAnteElMuro`, `tiradoresSeAcercanALaPuertaPorElCampo`), 40 en total, 5 pasadas seguidas en
+    verde; JUnit de `FlowGraph` (13, una con 60 rondas de cambios al azar), de las escaleras del mapa y de la altura
+    exacta del buscador.
+  - **A mirar jugando:** cada soldado pica por su columna hasta que una se abre (puede dejar la puerta hecha un
+    colador); y si los que llevan escaleras deberían llevar más o menos.
 
 - **Fase 4, bloque A: muro de la puerta, brecha y magos (2026-12-06).** Plan y revisión en
   [planes/muro-y-magos.md](planes/muro-y-magos.md).
@@ -503,8 +541,9 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 
 - [x] Muro de la puerta, brecha y zona donde se puede picar (`wallLogic`). Falta que Limbers lo juegue.
 - [x] Magos invasores contra el muro (el pirómano aliado ya está, Fase 3). Falta que Limbers lo juegue.
-- [ ] Escaleras dentro de la batalla grande: el campo de flujo cuenta picar y escalar como costes.
-- [ ] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
+- [x] Escaleras dentro de la batalla grande: el campo de flujo cuenta picar y escalar como costes. Falta que Limbers
+      lo juegue.
+- [x] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
 - [ ] Reparar el muro en el descanso.
 
 ### Fase 5: combate orgánico
@@ -576,6 +615,10 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
   hacha de hierro, y no los 15 s por bloque de Bedrock. A revisar cuando lo juegue (ver «Fase 4, bloque A»).
 - **La tropa de brecha sube desde el valle (Limbers, 2026-12-06):** no aparece dentro del castillo.
 - **El proyectil del mago se ve como una carga de viento (Limbers, 2026-12-06),** para distinguirlo de la bola aliada.
+- **Escaleras: 1 de cada 5 soldados invasores sale con 16 tramos (Limbers, 2026-12-07),** la cifra de la escena de
+  prueba. En el mapa, por grupo de la oleada (`ladders`).
+- **Reparar el muro (Limbers, 2026-12-07):** hasta 4 soldados aliados, los más cercanos al muro, con un montón de
+  64 tablones cada uno en cada descanso. Al empezar la oleada vuelven a su puesto aunque quede hueco.
 - **Fable 5.2, sin workflows y Astra como revisor (Limbers, 2026-12-06):** ver [AGENTS.md](../AGENTS.md).
 
 ## Decisiones abiertas

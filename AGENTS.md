@@ -15,10 +15,12 @@ Claude, y Astra revisa.
 
 - **Modelo principal: Fable 5.2 con esfuerzo `high`**, que diseña e implementa en la misma sesión (cada traspaso
   entre modelos pierde detalle). Si el cupo aprieta, Opus 5.5 con `/model`.
-- **Diseño en modo plan, pieza a pieza.** Para cada pieza nueva, Claude lee Bedrock, las fuentes del juego y el
-  código, y propone el plan: clases, pruebas, riesgos y preguntas para Limbers, con los archivos y líneas que leyó
-  y el porqué de cada decisión. Lo comprueba contra estas reglas (realismo, sin teletransportes, cifras del juego),
-  se lo explica en palabras llanas y **Limbers decide**.
+- **Plan escrito, sin parada para aprobarlo** (Limbers, 2026-12-07). Para cada pieza nueva, Claude lee Bedrock, las
+  fuentes del juego y el código antes de escribir nada, y deja el plan en `docs/planes/`: clases, pruebas, riesgos,
+  y los archivos y líneas que leyó con el porqué de cada decisión. Lo comprueba contra estas reglas (realismo, sin
+  teletransportes, cifras del juego) y lo implementa. **Solo pregunta lo que es decisión de Limbers:** una trampa
+  inevitable, una cifra que no existe en el juego ni en Bedrock, o algo que cambie cómo se juega. La parada para
+  que juegue al final de cada bloque se mantiene.
 - **Sin workflows ni subagentes de Claude** (Limbers, 2026-12-06). El único que se usó, la revisión del bloque A de
   la Fase 4, fueron 9 agentes, 14 minutos y unos 820.000 tokens. Si algo parece necesitarlo de verdad, se pregunta
   antes y se dice el coste.

@@ -132,6 +132,17 @@ Con 400 unidades no se calculan 400 rutas.
   **una vez** la distancia de cada casilla al destino, y cada unidad solo mira la flecha de su casilla. Una unidad
   más casi no cuesta. Las acciones (picar, escalar) entran como costes en el cálculo.
 - **Recalcular por zonas:** cuando se rompe o se pone un bloque, solo se recalcula alrededor, no el mapa entero.
+- **Hecho (Fase 4, bloque B).** Una partida tiene hasta cuatro campos (`Battle.flowFor` dice cuál sigue cada unidad):
+  - **De andar** (`FlowField`, `FlowFieldBuilder`), hacia el patio: arqueros y magos con la puerta abierta. Se
+    recalcula entero en la brecha.
+  - **De acercamiento**, andando hasta delante de cada puerta: arqueros y magos con la puerta cerrada.
+  - **De asalto** (`FlowGraph`), hacia el patio contando picar y trepar: los soldados. Y **de escaleras**, igual pero
+    contando además poner escaleras: los soldados que las llevan.
+  - Los de asalto exploran hacia delante desde donde nacen los invasores, con los movimientos de `route.Moves` (los
+    mismos de `RoutePlanner`), y resuelven hacia atrás desde la meta. Marcan los pasos **especiales** (picar, poner una
+    escalera, trepar): ahí `FlowFieldGoal` se para y `AssaultGoal` planea una ruta corta hasta el otro lado del
+    obstáculo. Se ponen al día por zonas (`FlowGraph.invalidate`). Ver
+    [planes/escaleras-y-flujo.md](planes/escaleras-y-flujo.md).
 - **Dos niveles:** un plan grueso por zonas o lugares (qué lado del castillo, qué puerta; encaja con los «lugares»
   de la Fase 4 de Bedrock) y rutas finas solo dentro de la zona.
 - Las rutas individuales con acciones se reservan para lo especial: el grupo que sube por una escalera, el

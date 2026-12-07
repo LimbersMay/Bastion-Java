@@ -524,17 +524,21 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 - **El muro lo reparan las unidades (Limbers, 2026-12-06):** en el descanso, los aliados van al muro y colocan los
   bloques ellos mismos; el juego no lo repone solo (en Bedrock era un `fill`). Cuántos reparan, a qué ritmo y qué
   pasa con lo que no dé tiempo, en el plan de esa pieza.
+- **Mago invasor con las cifras de Bedrock (Limbers, 2026-12-06)** (`arcane_bolt.json`, `invader_wizard.json`,
+  `wallLogic.ts`): proyectil recto a 1,6 bloques por tick, 6 al que toca, uno cada 2-3 s, a 16 bloques, y cada
+  impacto se lleva el bloque tocado y sus 6 vecinos, solo los del muro. Su daño no cambia con la vida por 2, como
+  las flechas. **La explosión hiere a los aliados cercanos** (potencia 1, la de la bola del Ghast; los aliados no
+  son inmunes a las explosiones), pero de entrada **no rompe bloques fuera del muro ni prende fuego**: en Bedrock
+  rompía madera del castillo, y en Java el fuego se extiende por la madera.
 - **Fable 5.2 y workflows; Astra en reserva (Limbers, 2026-12-06):** ver [AGENTS.md](../AGENTS.md).
 
 ## Decisiones abiertas
 
 - **Flechas y proyectiles con la vida por 2:** sus daños no cambiaron. Las flechas (5 y 4) se dejaron como en
   Bedrock; si en partida los arqueros apenas influyen, subir a 7/6 (decisión de Limbers).
-- **Mago invasor (Fase 4), recomendación a falta del OK de Limbers:** las cifras de Bedrock tal cual
-  (`arcane_bolt.json`, `invader_wizard.json`, `wallLogic.ts`): proyectil recto a 1,6 bloques por tick, 6 al que
-  toca, uno cada 2-3 s, a 16 bloques, y cada impacto se lleva el bloque tocado y sus 6 vecinos, solo los del muro.
-  Por decidir: en Bedrock la explosión (potencia 1, la de la bola del Ghast) también hería a los aliados cercanos,
-  rompía madera del castillo fuera del muro y prendía fuego. En Java el fuego se extiende por la madera.
+- **Mago invasor: ¿romper fuera del muro y prender fuego?** De entrada no (ver «Decisiones tomadas»). Volver a
+  verlo cuando Limbers lo haya jugado: es lo menos realista de la decisión, y el mundo se repone con
+  `tools/mundo.sh reponer`.
 
 - **Barcos:** barco del juego dirigido por Mixin, o entidad balsa propia de varias plazas.
 - **Modelos:** cuándo pasar del modelo humanoide del juego a modelos propios con GeckoLib.

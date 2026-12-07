@@ -5,9 +5,13 @@ import net.minecraft.world.entity.ai.goal.Goal
 import java.util.EnumSet
 
 /**
- * Acercarse a la puerta por fuera cuando el campo de flujo no llega (puerta cerrada), para el arquero invasor: anda
- * con la navegación del juego hasta su destino (`Invader.destination`, delante de la puerta) y espera allí a tener
- * tiro. No pica: con un arco en la mano no abre muros. Si no encuentra camino, lo vuelve a intentar al rato.
+ * Acercarse a la puerta por fuera cuando el campo de flujo no llega (puerta cerrada), para el arquero y el mago
+ * invasores: anda con la navegación del juego hasta su destino (`Invader.destination`, delante de la puerta) y espera
+ * allí a tener tiro. No pica: con un arco en la mano no abre muros. Si no encuentra camino, lo vuelve a intentar al rato.
+ *
+ * En una partida es el último recurso: lo normal es que suban siguiendo el campo de acercamiento
+ * (`Battle.approachFlow`, con `FlowFieldGoal`, que va antes), sin buscar ruta. Esta tarea solo anda si ese campo no
+ * existe o no llega a donde están.
  */
 class ApproachGateGoal(private val invader: Invader, private val engaged: () -> Boolean) : Goal() {
 	private var retryIn = 0

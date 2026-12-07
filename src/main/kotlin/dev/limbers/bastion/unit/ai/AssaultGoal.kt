@@ -40,6 +40,11 @@ import kotlin.math.hypot
  *
  * Nada de teletransportes ni bloques puestos por el juego: si se queda sin escaleras o algo falla, vuelve a planear.
  * Cuando su objetivo está a su alcance, deja paso a `MeleeAttackGoal`.
+ *
+ * **En una batalla con campo de asalto** (docs/planes/escaleras-y-flujo.md) no planea la ruta entera: anda siguiendo
+ * el campo (`FlowFieldGoal`) y esta tarea solo actúa donde el siguiente paso del campo es especial (picar, poner una
+ * escalera, trepar). Entonces planea una ruta corta hasta la primera casilla del campo que queda al otro lado del
+ * obstáculo y la ejecuta igual. Donde el campo no llega, planea su ruta entera, como fuera de una batalla.
  */
 class AssaultGoal(private val unit: Invader) : Goal() {
 	init {
@@ -77,28 +82,70 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 
 	private val level get() = unit.level() as ServerLevel
 
-	/** A quién o adónde va: su objetivo si lo tiene; si no, su destino. */
+	/** Hasta este tick (de la criatura) no sigue el campo: su ruta corta falló y planea la suya entera. */
+	private var ownUntil = 0
+
+	/** Rutas cortas del campo fallidas seguidas. */
+	private var flowFailures = 0
+
+	/**
+	 * A quién o adónde va. Siguiendo el campo, al otro lado del paso especial que tiene delante (nulo si el paso es de
+	 * andar: no es cosa suya). Si no, su objetivo si lo tiene, y si no, su destino.
+	 */
 	private fun goal(): Vec3? {
+		if (followsFlow()) return flowWaypoint()
 		val target = unit.target
 		if (target != null && target.isAlive) return target.position()
 		return unit.destination
+	}
+
+	/**
+	 * La primera casilla del campo de su batalla que queda más allá del paso especial que tiene delante: sigue las
+	 * flechas mientras el paso sea especial (el grosor de un muro, lo alto de una escalera), hasta [WAYPOINT_STEPS].
+	 * Nulo si el campo no llega a donde está o si su siguiente paso es de andar.
+	 */
+	private fun flowWaypoint(): Vec3? {
+		val flow = unit.battle?.flowFor(unit) ?: return null
+		val x = floor(unit.x).toInt()
+		val z = floor(unit.z).toInt()
+		val y = floor(unit.y + 0.01).toInt()
+		val here = if (flow.distance(x, y, z) >= 0) y else if (flow.distance(x, y - 1, z) >= 0) y - 1 else if (flow.distance(x, y + 1, z) >= 0) y + 1 else return null
+		if (!flow.special(x, here, z)) return null
+		var cell = Cell(x, here, z)
+		repeat(WAYPOINT_STEPS) {
+			cell = flow.next(cell.x, cell.y, cell.z) ?: return@repeat
+			if (!flow.special(cell.x, cell.y, cell.z)) return Vec3(cell.x + 0.5, cell.y.toDouble(), cell.z + 0.5)
+		}
+		return Vec3(cell.x + 0.5, cell.y.toDouble(), cell.z + 0.5)
+	}
+
+	/** Tiene a su enemigo delante, a la vista y a distancia de pelea: no se pone a picar, pelea. */
+	private fun fighting(): Boolean {
+		val target = unit.target ?: return false
+		return target.isAlive && arrived(target.position())
 	}
 
 	/** Ya está: con un enemigo, a distancia de pelea en su mismo piso; con un destino, encima de él. */
 	private fun arrived(goal: Vec3): Boolean {
 		val horizontal = hypot(goal.x - unit.x, goal.z - unit.z)
 		val vertical = abs(goal.y - unit.y)
-		return if (unit.target?.isAlive == true) horizontal <= FIGHT_DISTANCE && vertical <= 1.5 else horizontal <= 1.0 && vertical <= 1.0
+		// Con un enemigo, además hay que verlo: a dos bloques pero tras una pared no ha llegado, le falta picarla o rodearla
+		// (y `Invader.canFight` tampoco le dejaría pelear).
+		return if (unit.target?.isAlive == true) horizontal <= FIGHT_DISTANCE && vertical <= 1.5 && sees() else horizontal <= 1.0 && vertical <= 1.0
 	}
+
+	/** Ve a su enemigo (fuera de una batalla no se mira: pelea como cualquier criatura). */
+	private fun sees(): Boolean = unit.battle == null || unit.target?.let { unit.sensing.hasLineOfSight(it) } == true
 
 	/**
 	 * En una batalla grande no planea rutas propias mientras el campo de flujo llegue a donde está: lo sigue
 	 * (`FlowFieldGoal`). Donde no llega (fuera del castillo con la puerta cerrada) planea la suya: pica o escala.
 	 */
-	private fun followsFlow(): Boolean = unit.battle?.flowReaches(unit) == true
+	private fun followsFlow(): Boolean = unit.tickCount >= ownUntil && unit.battle?.flowReaches(unit) == true
 
 	override fun canUse(): Boolean {
-		if (followsFlow()) return false
+		// Siguiendo el campo, solo en los pasos especiales (hay adónde ir) y si no está peleando.
+		if (followsFlow()) return flowWaypoint() != null && !fighting()
 		val goal = goal() ?: return false
 		return !arrived(goal)
 	}
@@ -109,7 +156,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	 */
 	override fun canContinueToUse(): Boolean {
 		if (phase is Ladder) return true
-		if (followsFlow()) return false
+		if (followsFlow()) return flowWaypoint() != null && (phase is Dig || !fighting())
 		val goal = goal() ?: return false
 		return !arrived(goal)
 	}
@@ -143,7 +190,15 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	// --- Planear ---
 
 	private fun plan() {
-		val goal = goal() ?: return
+		val goal = goal()
+		if (goal == null) {
+			// Sin adónde ir (siguiendo el campo, el paso de donde está ya es de andar): se deja lo que estuviera haciendo.
+			// Si no, una escalera fallida seguiría mandando para siempre (`canContinueToUse` no suelta una escalera a medias).
+			route = emptyList()
+			phase = Walk
+			unit.holdWeapon()
+			return
+		}
 		if (!steady()) {
 			// Cayendo: se planea al aterrizar, no desde el aire.
 			route = emptyList()
@@ -151,27 +206,81 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 			replanIn = 5
 			return
 		}
+		// Siguiendo el campo la ruta es corta (cruzar el obstáculo) y tiene que acabar en esa casilla, no cerca.
+		val flow = followsFlow()
 		val options = RouteOptions(
-			maxNodes = 4000,
-			reach = if (unit.target != null) FIGHT_DISTANCE - 1.0 else 1.0,
+			maxNodes = if (flow) FLOW_NODES else 4000,
+			// A un enemigo que no ve, hasta su casilla: quedarse a distancia de pelea al otro lado de una pared no sirve.
+			reach = if (flow) 0.5 else if (unit.target != null && sees()) FIGHT_DISTANCE - 1.0 else 1.0,
+			reachY = if (flow) 0 else 1,
 			ladders = unit.ladders.coerceAtMost(MAX_LADDER),
 		)
-		val found = RoutePlanner.plan(unit.x, unit.y, unit.z, goal.x, goal.y, goal.z, LevelCells(level, unit.weapon, unit.digArea), options)
+		var found = RoutePlanner.plan(unit.x, unit.y, unit.z, goal.x, goal.y, goal.z, LevelCells(level, unit.weapon, unit.digArea), options)
+		var switched = false
+		if (flow) {
+			if (found?.complete == true) {
+				flowFailures = 0
+				checkField(found.steps)
+			} else {
+				// El campo pide un paso que él no sabe dar (no le alcanzan las escaleras, el mundo ha cambiado...).
+				found = null
+				switched = flowFailed()
+			}
+		}
 		route = found?.steps ?: emptyList()
 		complete = found?.complete ?: false
 		index = 0
 		phase = Walk
 		walkTarget = null
-		replanIn = REPLAN_TICKS
+		// Si acaba de dejar el campo, planea ya con el otro (o su ruta entera), sin esperar.
+		replanIn = if (switched) 1 else REPLAN_TICKS
 		stillTicks = 0
 		lastProgressPos = unit.position()
 		unit.holdWeapon()
-		// Ruta vacía y completa: ya está en la casilla de la meta, solo falta el último acercamiento (no se anota).
-		if (route.isEmpty() && complete) return
+		// Ruta vacía y completa: ya está en la casilla de la meta, solo falta el último acercamiento (no se anota). Y si
+		// siguiendo el campo no salió la ruta corta, ya lo ha dicho `flowFailed`.
+		if (route.isEmpty() && (complete || flow)) return
 		val breaks = route.sumOf { it.breaks.size }
 		val ladders = route.mapNotNull { it.ladder }
 		log("Ruta: ${route.size} pasos, ${if (complete) "completa" else "parcial"}, $breaks bloques por picar, " +
 			"${ladders.size} escaleras (${ladders.sumOf { it.cells.size }} tramos; lleva ${unit.ladders}), ${found?.nodes ?: 0} nodos")
+	}
+
+	/**
+	 * La ruta corta que pedía el campo no ha salido. A la segunda seguida: si lleva escaleras, es que no le alcanzan
+	 * para lo que pide el campo de los que las llevan, y pasa al de los soldados; si no, planea su ruta entera durante
+	 * un rato, como donde el campo no llega.
+	 */
+	private fun flowFailed(): Boolean {
+		// Puede que el campo esté atrasado: que se relea esta zona.
+		unit.battle?.revisit(unit.blockPosition())
+		if (++flowFailures < 2) return false
+		flowFailures = 0
+		if (unit.ladders > 0 && !unit.ladderFieldFailed && unit.battle?.ladderFlow != null) {
+			unit.ladderFieldOffUntil = unit.tickCount + LADDER_FIELD_OFF_TICKS
+			log("No sabe dar el paso que pide el campo de escaleras (lleva ${unit.ladders}): sigue un rato el de los soldados")
+		} else {
+			ownUntil = unit.tickCount + OWN_TICKS
+			log("No sabe dar el paso que pide el campo en ${unit.blockPosition().toShortString()}: planea su ruta")
+		}
+		return true
+	}
+
+	/**
+	 * La ruta corta ha salido, pero no empieza por donde manda el campo: el mundo no es como el campo cree (un bloque
+	 * que cambió sin avisar). Se pide releer la zona, para que el campo no le devuelva al mismo sitio.
+	 */
+	private fun checkField(steps: List<RouteStep>) {
+		val first = steps.firstOrNull() ?: return
+		val battle = unit.battle ?: return
+		val flow = battle.flowFor(unit)
+		val x = floor(unit.x).toInt()
+		val z = floor(unit.z).toInt()
+		val y = floor(unit.y + 0.01).toInt()
+		val here = if (flow.distance(x, y, z) >= 0) y else if (flow.distance(x, y - 1, z) >= 0) y - 1 else if (flow.distance(x, y + 1, z) >= 0) y + 1 else return
+		val next = flow.next(x, here, z) ?: return
+		// Una escalera por poner lleva de golpe a lo alto: su primer paso es la salida, igual que en el campo.
+		if (next.x != first.x || next.z != first.z || (first.ladder == null && next.y != first.y)) battle.revisit(unit.blockPosition())
 	}
 
 	// --- Caminar ---
@@ -182,7 +291,8 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 			// por casillas, `arrived` por posición). Si era parcial o no hay ruta, se vuelve a planear con calma.
 			val goal = goal()
 			if (complete && goal != null && unit.navigation.isDone) unit.navigation.moveTo(goal.x, goal.y, goal.z, 1.0)
-			if (--replanIn <= 0) plan()
+			// Siguiendo el campo no se espera: el siguiente obstáculo se planea ya (la ruta es corta).
+			if (--replanIn <= 0 || followsFlow() && replanIn < REPLAN_TICKS - FLOW_RETRY_TICKS) plan()
 			return
 		}
 		if (--replanIn <= 0) {
@@ -242,6 +352,15 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		if (near(step)) {
 			index++
 			return
+		}
+		// Hacia abajo: se mete en la columna de la escalera y se deja bajar. Desde el borde no cae en ella, y el canto de
+		// arriba de la propia escalera también le sostiene: se pone un poco más allá del centro, lejos de la pared.
+		if (step.y < floor(unit.y).toInt()) {
+			val below = level.getBlockState(BlockPos(step.x, step.y, step.z))
+			val out = if (below.block is LadderBlock) below.getValue(LadderBlock.FACING) else null
+			val tx = step.x + 0.5 + (out?.stepX ?: 0) * LADDER_CLEAR
+			val tz = step.z + 0.5 + (out?.stepZ ?: 0) * LADDER_CLEAR
+			if (hypot(tx - unit.x, tz - unit.z) > 0.05) unit.moveControl.setWantedPosition(tx, unit.y, tz, 0.5)
 		}
 		val feet = unit.blockPosition()
 		val ladder = listOf(feet, feet.above(), BlockPos(step.x, step.y, step.z)).map { level.getBlockState(it) }.firstOrNull { it.block is LadderBlock }
@@ -342,6 +461,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		if (p.ticks >= p.total) {
 			level.destroyBlock(p.pos, false, unit)
 			unit.blocksBroken++
+			unit.battle?.blockChanged(p.pos)
 			finishDig(p)
 		}
 	}
@@ -395,6 +515,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		unit.lookControl.setLookAt(pos.x + 0.5, pos.y + 0.5, pos.z + 0.5)
 		unit.swingForAttack(InteractionHand.MAIN_HAND)
 		level.setBlock(pos, state, 3)
+		unit.battle?.blockChanged(pos)
 		level.gameEvent(unit, GameEvent.BLOCK_PLACE, pos)
 		val sound = SoundType.LADDER
 		level.playSound(null, pos, sound.placeSound, SoundSource.BLOCKS, (sound.volume + 1f) / 2f, sound.pitch * 0.8f)
@@ -563,5 +684,23 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 
 		/** Ticks entre un tramo de escalera colocado y el siguiente. */
 		const val PLACE_COOLDOWN = 3
+
+		/** Para bajar por una escalera ya puesta, cuánto más allá del centro de su columna se pone (lejos de la pared). */
+		const val LADDER_CLEAR = 0.2
+
+		/** Pasos del campo que mira por delante para saber dónde acaba un obstáculo (el grosor de un muro, una escalera). */
+		const val WAYPOINT_STEPS = 12
+
+		/** Tope de casillas de la ruta corta que cruza un obstáculo del campo. */
+		const val FLOW_NODES = 800
+
+		/** Siguiendo el campo, ticks de espera para volver a planear cuando la ruta corta se ha acabado o no salió. */
+		const val FLOW_RETRY_TICKS = 5
+
+		/** Ticks que planea su ruta entera tras fallarle dos veces la ruta corta del campo. */
+		const val OWN_TICKS = 100
+
+		/** Ticks que deja el campo de escaleras (y sigue el de los soldados) tras fallarle dos veces. */
+		const val LADDER_FIELD_OFF_TICKS = 600
 	}
 }

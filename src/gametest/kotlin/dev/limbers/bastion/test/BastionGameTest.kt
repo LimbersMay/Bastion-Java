@@ -1046,6 +1046,167 @@ class BastionGameTest {
 		}
 	}
 
+	// --- El campo de flujo de asalto y las escaleras (fase 4, docs/planes/escaleras-y-flujo.md) ---
+
+	/** Dónde está un invasor y qué le dice su campo, para los mensajes de las pruebas: casilla, distancia, siguiente y si es especial. */
+	private fun where(game: SiegeGame, origin: BlockPos, u: Invader): String {
+		val flow = game.battle.flowFor(u)
+		val x = kotlin.math.floor(u.x).toInt()
+		val y = kotlin.math.floor(u.y + 0.01).toInt()
+		val z = kotlin.math.floor(u.z).toInt()
+		val next = flow.next(x, y, z)?.let { "${it.x - origin.x},${it.y - origin.y},${it.z - origin.z}" }
+		return "(%.1f,%.1f,%.1f d=%d sig=%s esp=%s ruta=%d obj=%s)".format(u.x - origin.x, u.y - origin.y, u.z - origin.z, flow.distance(x, y, z), next, flow.special(x, y, z),
+			if (u.hasAssault) u.assault.plannedRoute.size else -1, u.target?.type?.toShortString())
+	}
+
+	/**
+	 * Con la puerta cerrada, el campo de asalto llega hasta donde salen los soldados (cuenta picar la puerta): los tres lo
+	 * siguen andando, pican cada uno lo suyo y llegan al patio en 30 s o menos. No planean rutas largas (solo la corta que
+	 * cruza la puerta) y nadie se teletransporta.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun soldadosSiguenElCampoHastaLaPuerta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val gate = gateArena(helper, origin, thickness = 1)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5), at(origin, 2, 3), at(origin, 2, 7)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3)), batchSize = 3, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val last = HashMap<Int, Vec3>()
+		var longest = 0
+		var reached = false
+		helper.onEachTick {
+			for (u in game.battle.invaders) {
+				last[u.id]?.let { if (u.position().distanceToSqr(it) > 1.5 * 1.5) helper.fail("Un soldado ha saltado de $it a ${u.position()} en un tick") }
+				last[u.id] = u.position()
+				if (u.hasAssault) longest = maxOf(longest, u.assault.plannedRoute.size)
+			}
+			// Antes de que nadie pique: el campo de asalto ya llega al punto de salida, a través de la puerta cerrada.
+			if (game.ticks == 21L) reached = (game.battle.assaultFlow?.distance(origin.x + 2, origin.y + 1, origin.z + 5) ?: -1) >= 0
+		}
+		helper.succeedWhen {
+			val soldiers = game.battle.invaders
+			helper.assertTrue(soldiers.size == 3, "han salido ${soldiers.size} de 3 soldados")
+			helper.assertTrue(reached, "el campo de asalto no llegaba al punto de salida con la puerta cerrada")
+			helper.assertTrue(soldiers.all { it.x >= origin.x + 17 }, "van por ${soldiers.map { where(game, origin, it) }}; brecha ${game.state.breached}")
+			val broken = soldiers.sumOf { it.blocksBroken }
+			helper.assertTrue(game.state.breached && broken >= 2, "brecha ${game.state.breached}, $broken bloques picados")
+			helper.assertTrue(longest in 1..4, "la ruta más larga que ha planeado un soldado tiene $longest pasos (se esperaba solo cruzar la puerta)")
+			game.stop(discard = true)
+			report(helper, "soldadosSiguenElCampoHastaLaPuerta", "3 soldados en el patio, $broken bloques picados, rutas de $longest pasos como mucho")
+		}
+	}
+
+	/**
+	 * Una muralla que no se pica (4 de alto, sin puerta). El soldado que lleva 16 tramos de escalera sigue el campo de los
+	 * que las llevan: pone su escalera, sube, pone otra por dentro y baja. Los otros dos, que no llevan, esperan a que haya
+	 * camino y suben y bajan por las de él. Los tres llegan al otro lado en 60 s o menos, sin teletransportes.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1200, maxAttempts = 5, requiredSuccesses = 5)
+	fun escaleristaAbreOtroFrente(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(12, y, z), bricks, 2)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5), at(origin, 2, 3), at(origin, 2, 7)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1, ladders = 16), UnitCount("invader_soldier", 2)), batchSize = 3, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val last = HashMap<Int, Vec3>()
+		// Quién ha estado agarrado a una escalera por fuera (subiendo) y por dentro (bajando).
+		val climbedUp = HashSet<Int>()
+		val climbedDown = HashSet<Int>()
+		helper.onEachTick {
+			for (u in game.battle.invaders) {
+				last[u.id]?.let { if (u.position().distanceToSqr(it) > 1.5 * 1.5) helper.fail("Un soldado ha saltado de $it a ${u.position()} en un tick") }
+				last[u.id] = u.position()
+				if (u.onClimbable()) (if (u.x < origin.x + 12) climbedUp else climbedDown).add(u.id)
+			}
+		}
+		helper.succeedWhen {
+			val soldiers = game.battle.invaders
+			helper.assertTrue(soldiers.size == 3, "han salido ${soldiers.size} de 3 soldados")
+			helper.assertTrue(soldiers.all { it.x >= origin.x + 14 && it.y < origin.y + 2 }, "van por ${soldiers.map { where(game, origin, it) }}")
+			val placed = soldiers.map { it.laddersPlaced }.sortedDescending()
+			// 4 para subir y de 1 a 4 para bajar (los últimos 3 bloques se pueden saltar); los que no llevan, ninguno.
+			helper.assertTrue(placed[0] in 5..8 && placed[1] == 0 && placed[2] == 0, "tramos colocados por cada uno: $placed (se esperaba de 5 a 8 el que lleva y 0 los otros)")
+			helper.assertTrue(soldiers.sumOf { it.ladders } == 16 - placed[0], "le quedan ${soldiers.sumOf { it.ladders }} tramos tras colocar ${placed[0]} de 16")
+			// Nadie ha pasado de otra forma (un salto, un empujón): todos han trepado por fuera y han bajado por dentro.
+			helper.assertTrue(soldiers.all { it.id in climbedUp && it.id in climbedDown }, "han trepado ${climbedUp.size} y han bajado por la escalera ${climbedDown.size} de 3")
+			for (z in 0..10) for (y in 1..4) helper.assertTrue(helper.level.getBlockState(origin.offset(12, y, z)).`is`(Blocks.STONE_BRICKS), "falta un ladrillo de la muralla")
+			game.stop(discard = true)
+			report(helper, "escaleristaAbreOtroFrente", "los 3 al otro lado; ${placed[0]} tramos puestos por el que lleva, 0 por los otros")
+		}
+	}
+
+	/**
+	 * Un defensor justo detrás de la puerta cerrada. El director se lo da como enemigo al soldado, que no lo ve: en vez de
+	 * quedarse empujando la pared hacia él, sigue el campo, pica la puerta y entonces pelea.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun soldadoNoSeQuedaAnteElMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val gate = gateArena(helper, origin, thickness = 1)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val defender = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(14, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; game.battle.add(it) }
+		var targeted = false
+		helper.onEachTick {
+			val soldier = game.battle.invaders.firstOrNull() ?: return@onEachTick
+			if (!game.state.breached && soldier.target === defender) targeted = true
+		}
+		helper.succeedWhen {
+			val soldier = game.battle.invaders.firstOrNull()
+			helper.assertTrue(soldier != null, "el soldado aún no ha salido")
+			helper.assertTrue(targeted, "el director no le ha dado al defensor de detrás de la puerta como enemigo")
+			helper.assertTrue(soldier!!.blocksBroken >= 2, "ha picado ${soldier.blocksBroken} bloques")
+			helper.assertTrue(defender.health < defender.maxHealth, "no ha llegado a pegar al defensor")
+			val broken = soldier.blocksBroken
+			game.stop(discard = true)
+			defender.discard()
+			report(helper, "soldadoNoSeQuedaAnteElMuro", "$broken bloques picados y el defensor herido")
+		}
+	}
+
+	/**
+	 * Con la puerta cerrada, el arquero y el mago (que no pican) suben hacia ella siguiendo el campo de acercamiento de
+	 * la partida, rodeando un murete, sin pedirle ninguna ruta al buscador del juego: el arquero llega hasta delante de la
+	 * puerta y el mago se para en cuanto tiene el muro a tiro y le dispara. En 20 s o menos y sin saltos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun tiradoresSeAcercanALaPuertaPorElCampo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		backstop(helper, origin)
+		val gate = gateArena(helper, origin, thickness = 3)
+		// Un murete alto en medio del camino: tapa la puerta desde la salida y no deja ir en línea recta.
+		for (z in 2..8) for (y in 1..4) helper.level.setBlock(origin.offset(6, y, z), bricks, 2)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5), at(origin, 2, 4)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_archer", 1), UnitCount("invader_wizard", 1)), batchSize = 2, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val last = HashMap<Int, Vec3>()
+		var searched = false
+		var reached = false
+		var archerAtGate = false
+		var mageShotFrom = Double.NaN
+		helper.onEachTick {
+			if (game.ticks == 21L) reached = (game.battle.approachFlow?.distance(origin.x + 2, origin.y + 1, origin.z + 5) ?: -1) >= 0
+			for (u in game.battle.invaders) {
+				last[u.id]?.let { if (u.position().distanceToSqr(it) > 1.5 * 1.5) helper.fail("Un tirador ha saltado de $it a ${u.position()} en un tick") }
+				last[u.id] = u.position()
+				if (u.navigation.path != null) searched = true
+				if (u is InvaderMage) {
+					if (mageShotFrom.isNaN() && u.bolt.wallShots > 0) mageShotFrom = u.x - origin.x
+				} else if (u.distanceToSqr(origin.x + 10.5, origin.y + 1.0, origin.z + 5.5) <= 2.5 * 2.5) archerAtGate = true
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(reached, "el campo de acercamiento no llegaba al punto de salida")
+			helper.assertTrue(archerAtGate, "el arquero no ha llegado delante de la puerta: ${game.battle.invaders.map { where(game, origin, it) }}")
+			// Desde donde nace (x = 2,5) el murete le tapa el muro: para disparar ha tenido que andar hasta su esquina.
+			helper.assertTrue(mageShotFrom > 5.0, "el mago no ha disparado al muro tras andar hasta el murete (primer disparo desde x = $mageShotFrom)")
+			helper.assertTrue(!searched, "alguno ha pedido una ruta al buscador del juego")
+			game.stop(discard = true)
+			report(helper, "tiradoresSeAcercanALaPuertaPorElCampo", "el arquero, delante de la puerta; el mago dispara al muro desde x = ${"%.1f".format(mageShotFrom)}; sin buscar ruta")
+		}
+	}
+
 	/**
 	 * Sin defensores cerca, el invasor elige al jugador más cercano en supervivencia; no al de creativo ni al que está a
 	 * más de 16 bloques.

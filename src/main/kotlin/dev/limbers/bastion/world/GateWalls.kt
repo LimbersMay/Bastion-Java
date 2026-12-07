@@ -45,6 +45,9 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	/** Un proyectil ha roto algún bloque desde la última vez que se preguntó ([takeChange]). */
 	private var changed = false
 
+	/** Quién se entera de cada bloque de muro que rompe un proyectil (la batalla, para sus campos de flujo). */
+	var onBreak: ((BlockPos) -> Unit)? = null
+
 	/** El punto de mira de cada puerta y el tick de la batalla en que se eligió. */
 	private val aims = HashMap<String, Pair<Vec3?, Long>>()
 
@@ -128,7 +131,10 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 		var broken = 0
 		for (p in WallLogic.bitePositions(Cell(hit.x, hit.y, hit.z), boxes)) {
 			val section = sections.firstOrNull { it.box.contains(p.x, p.y, p.z) && isWall(it, p.x, p.y, p.z) } ?: continue
-			if (level.destroyBlock(BlockPos(p.x, p.y, p.z), false, by)) broken++
+			val at = BlockPos(p.x, p.y, p.z)
+			if (!level.destroyBlock(at, false, by)) continue
+			broken++
+			onBreak?.invoke(at)
 		}
 		if (broken > 0) changed = true
 		return broken

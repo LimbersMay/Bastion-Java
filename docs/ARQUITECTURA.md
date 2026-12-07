@@ -60,22 +60,23 @@ El mod se queda en la raíz y no en una carpeta `mod/`: así `run/`, las tareas 
 | `unit` | Entidades, su registro desde la ficha, roles y sus `Goal` (`unit.ai`) | `SiegeUnit`, `Invader`, `Defender`, `BastionEntities`, `AssaultGoal` |
 | `director` | Directores que reparten trabajo cada tick: batalla, grupos, moral, rescate | `BattleDirector` |
 | `game` | La partida: cuenta atrás, oleadas, descanso, refuerzos, victoria y derrota | `SiegeGame`, `SiegeGames` |
-| `world` | Leer y tocar el mundo: casillas, picar, zonas, muros | `LevelCells`, `Digging` |
+| `world` | Leer y tocar el mundo: casillas, picar, zonas, muros | `LevelCells`, `Digging`, `GateWalls` |
 | `map` | Cargar los mapas JSON y comprobarlos sobre el mundo | `BastionMaps` |
 | `command` | Órdenes `/bastion` | `BastionCommands` |
 | `debug` | Escenas de prueba, ver rutas y campos, medir | `AssaultScene`, `BattleScene`, `Bench`, `DebugView` |
 | `client` | Solo cliente: dibujo, modelos, texturas | `SiegeUnitRenderer` |
 
-En `core`, un paquete por tema: hoy `route`, `flow`, `unit`, `map`, `game` (máquina de estados de la partida) y
-`wave` (plan de oleadas y refuerzos); más adelante `squad`, `morale`, `wall`...
+En `core`, un paquete por tema: hoy `route`, `flow`, `unit`, `map`, `game` (máquina de estados de la partida),
+`wave` (plan de oleadas y refuerzos) y `wall` (muros de puerta: mordisco, punto de mira y brecha); más adelante
+`squad`, `morale`...
 
 ### Datos
 
 - **Unidades: una ficha en Kotlin** (`core.unit.Units`, como `scripts/units/catalog.ts`): bando, rol, vida, golpe,
   velocidad, arma, skins, resistencia al empuje y disparo. El juego exige registrar cada tipo de criatura al
   arrancar, y en Kotlin un error en la ficha salta al compilar.
-  - `BastionEntities` registra una entidad por ficha **cuyo rol ya existe** (hoy, los dos soldados). Las demás
-    fichas esperan a su rol: una unidad sin comportamiento no debe poder nacer.
+  - `BastionEntities` registra una entidad por ficha **cuyo rol ya existe** (desde la Fase 4, las 7 de Bedrock).
+    Una ficha nueva espera a su rol: una unidad sin comportamiento no debe poder nacer.
   - **El golpe de la ficha incluye el arma.** El juego suma a cualquier criatura lo que da el arma de la mano
     (hacha de hierro, 8; espada de hierro, 5), así que `SiegeUnit` pone de base la ficha menos el arma.
   - **Vida por 2** (`Units.HEALTH_SCALE`, decisión de Limbers): con la de Bedrock los duelos duraban la mitad de
@@ -152,6 +153,24 @@ Con 400 unidades no se calculan 400 rutas.
   aliados en medio (`Pyromancy.canHit`), y su alcance crece de 32 a 40 cuando la partida marca la brecha
   (`Battle.breached`). Su bola (`AllyBolt`) no explota ni quema: los aliados no rompen el castillo. Ver
   [planes/piromano.md](planes/piromano.md).
+- **Hecho (Fase 4, bloque A):** el mago invasor (`InvaderMage`) no recibe enemigo mientras la puerta de la batalla
+  siga cerrada (`Battle.sieging`): ataca el muro. Con la puerta abierta elige como los tiradores, con la línea recta
+  de su proyectil libre de bloques (`ArcaneMagic.canHit`); no mira si hay compañeros en medio, porque a ellos no les
+  hace daño. Ver [planes/muro-y-magos.md](planes/muro-y-magos.md).
+
+## El muro de la puerta
+
+Hecho en la Fase 4, bloque A ([planes/muro-y-magos.md](planes/muro-y-magos.md)).
+
+- **La partida lo levanta al empezar** (`GateWalls.place`), solo sobre aire: es montar el escenario, no una acción
+  de las unidades. Un bloque es muro si está en la caja de un tramo del mapa y es de su material.
+- **Los magos lo abren:** todos apuntan al mismo punto de mira (`GateWalls.aim`), que salta cada 3 s a otro sitio
+  delante de lo que queda de muro. Cada proyectil (`ArcaneBolt`) se lleva el bloque tocado y sus 6 vecinos, solo los
+  del muro (`WallLogic.bitePositions`), y explota sin romper nada más ni prender fuego.
+- **Los soldados lo pican** con `AssaultGoal`, como cualquier bloque de su zona, al ritmo del juego.
+- **Brecha:** un hueco de 2 de alto que atraviesa todo el grosor, a ras de suelo o con un escalón
+  (`WallLogic.findOpening`). La partida lo mira cada segundo y en cuanto un proyectil rompe muro; entonces recalcula
+  el campo de flujo y llama a la tropa de brecha, que sale del valle como el resto.
 
 ## Unidades
 

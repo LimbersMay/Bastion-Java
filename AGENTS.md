@@ -1,17 +1,17 @@
 # Reglas de trabajo en Bastion (Java)
 
-Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes (salvo los workflows de abajo), sin
-atribución a Claude (ni línea `Co-Authored-By` en los commits ni en los PR), nunca commit en `main` ni con
-`git add -A` o `git add .` (archivos por nombre), y respuestas en español.
+Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes ni workflows (salvo Codex como revisor,
+abajo), sin atribución a Claude (ni línea `Co-Authored-By` en los commits ni en los PR), nunca commit en `main` ni
+con `git add -A` o `git add .` (archivos por nombre), y respuestas en español.
 
 **Commits sin preguntar (Limbers, 2026-12-06):** en este proyecto los commits se hacen sin pedirle OK, con el resto
-de reglas (rama propia, `./gradlew build` y GameTests en verde, revisión por workflow si hay código). **Push, PR y
+de reglas (rama propia, `./gradlew build` y GameTests en verde, revisión de Astra si hay código). **Push, PR y
 merge, solo cuando él lo pida.**
 
-## Modelos y workflows (Limbers, 2026-12-06; sustituye al reparto con Codex)
+## Modelos y reparto (Limbers, 2026-12-06)
 
-La cuenta de Claude de este proyecto tiene cupo de sobra y la de Codex, mucho menos: el trabajo lo hace Claude y
-Astra queda fuera.
+La cuenta de Claude de este proyecto tiene cupo de sobra y la de Codex, mucho menos: el diseño y el código los hace
+Claude, y Astra revisa.
 
 - **Modelo principal: Fable 5.2 con esfuerzo `high`**, que diseña e implementa en la misma sesión (cada traspaso
   entre modelos pierde detalle). Si el cupo aprieta, Opus 5.5 con `/model`.
@@ -19,30 +19,25 @@ Astra queda fuera.
   código, y propone el plan: clases, pruebas, riesgos y preguntas para Limbers, con los archivos y líneas que leyó
   y el porqué de cada decisión. Lo comprueba contra estas reglas (realismo, sin teletransportes, cifras del juego),
   se lo explica en palabras llanas y **Limbers decide**.
-- **Workflows (subagentes de Claude): la única excepción a «sin subagentes», y solo para estos tres usos**, sin
-  preguntar antes:
-  1. **Revisión antes de cada commit con código:** revisores con enfoques distintos (errores, estas reglas,
-     rendimiento) y una comprobación de lo que encuentren. Lo que quede se comprueba antes de tocar nada, y se le
-     cuenta a Limbers qué se arregló y qué se descartó.
-  2. **Portar módulos de lógica pura de Bedrock** con sus pruebas JUnit, cuando son varios e independientes. Su
-     trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
-  3. **Diseños con varias formas de hacerlo:** varias propuestas, puntuadas, y Limbers elige.
-
-  Para cualquier otro uso, se pregunta antes y se dice el coste. Menos de 10 agentes por workflow. Los agentes
-  heredan el modelo de la sesión (con Fable, cada uno cuesta lo de Fable): los pasos mecánicos, con Opus 5.5.
-- **Lo que no se reparte:** el pegamento con el juego, lanzar el servidor y el cliente, las GameTests y las
-  medidas. Solo hay un servidor de desarrollo, y varios `./gradlew` a la vez en el mismo PC se estorban.
-- **Los subagentes no deciden:** el diseño y las fases los decide Limbers. Las reglas de este archivo valen igual
-  para lo que hagan: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
+- **Sin workflows ni subagentes de Claude** (Limbers, 2026-12-06). El único que se usó, la revisión del bloque A de
+  la Fase 4, fueron 9 agentes, 14 minutos y unos 820.000 tokens. Si algo parece necesitarlo de verdad, se pregunta
+  antes y se dice el coste.
+- **Revisor: Astra** (Codex, solo lectura), antes de cada commit con código. Se le pide que mire errores, estas
+  reglas y rendimiento, con archivo y línea. Lo que encuentre se comprueba antes de tocar nada, y se le cuenta a
+  Limbers qué se arregló y qué se descartó.
+- **Mientras se mide, nada más en marcha:** ni Astra, ni otro `./gradlew`, ni búsquedas pesadas. Solo hay un
+  servidor de desarrollo, y lo que corre a la vez en el mismo PC ensucia los ticks lentos de la medida.
+- **Astra no decide:** el diseño y las fases los decide Limbers. Las reglas de este archivo valen igual para lo que
+  haga: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
 - **Los planes y revisiones se guardan** en [docs/planes/](docs/planes/), uno por pieza, con la fecha y lo que se
   hizo con ellos, para tenerlos de referencia (Limbers, 2026-12-06).
 
-### Codex, en reserva
+### Cómo llamar a Astra
 
-Astra (`--model gpt-6.2-astra --effort high`) hizo los planes y revisiones hasta el 2026-12-06 (los que hay en
-`docs/planes/`). Ya no se usa por defecto; solo si Limbers lo pide.
+Astra (`--model gpt-6.2-astra --effort high`) hizo también los planes hasta el 2026-12-06 (los que hay en
+`docs/planes/`); desde entonces solo revisa, salvo que Limbers pida otra cosa.
 
-- **Cómo llamarlo.** El CLI está en `~/.local/bin/codex` (la terminal puede no tenerlo en el `PATH`). En segundo
+- **La orden.** El CLI está en `~/.local/bin/codex` (la terminal puede no tenerlo en el `PATH`). En segundo
   plano y con la salida a un archivo:
   `PATH="$HOME/.local/bin:$PATH" node ~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs task --fresh --model gpt-6.2-astra --effort high "$(cat encargo.md)" > salida.txt 2>&1`.
   La respuesta va tras la línea «Turn completed». **Una tarea a la vez:** dos a la vez fallaron.

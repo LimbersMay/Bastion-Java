@@ -6,31 +6,69 @@ sesión, actualiza «Dónde nos quedamos».
 ## Dónde nos quedamos
 
 *Última actualización: 2026-12-06. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
-fusionados). En la rama `docs/reparto-fable-workflows` (sin PR aún): el reparto nuevo de trabajo. Esta sesión se
-trabajó desde **Windows** (ver «Desarrollar en Windows», abajo).*
+fusionados). En la rama `feature/fase-4-muro-magos` (sin PR aún; sale de `docs/reparto-fable-workflows`): **el
+bloque A de la Fase 4**, muro de la puerta, brecha y magos invasores. **Parada: falta que Limbers lo juegue.** Esta
+sesión se trabajó desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
-- **Reparto nuevo (Limbers, 2026-12-06):** Fable 5.2 en `high` como modelo principal, diseño en modo plan pieza a
-  pieza, workflows para tres usos (revisión antes del commit, portar lógica pura, diseños con varias opciones) y
-  Astra en reserva. Ver [AGENTS.md](../AGENTS.md), «Modelos y workflows».
+- **Reparto (Limbers, 2026-12-06):** Fable 5.2 en `high` como modelo principal, diseño en modo plan pieza a pieza,
+  **sin workflows** y **Astra como revisor**. Ver [AGENTS.md](../AGENTS.md), «Modelos y reparto».
 
-- **Para la próxima sesión: la Fase 4, en este orden** (cada pieza, con su plan aprobado por Limbers antes de
-  escribir código, y una parada para que la juegue al acabar cada bloque):
-  1. **Antes de empezar:** una medida de partida con el banco en el PC en que se vaya a trabajar (`/bastion medir
-     240` en Stonehill, como en el pirómano), para comparar cada pieza de la fase en la misma máquina. La medida
-     del arreglo del arroyo en el PC de Arch sigue pendiente, sin prisa: la búsqueda de orilla solo corre con un
-     invasor atascado en el agua, y la red de seguridad mira una vez por segundo.
-  2. **Bloque A:** muro de la puerta, brecha y magos invasores contra el muro. Parada: Limbers lo juega.
-  3. **Bloque B:** escaleras dentro de la batalla grande (el campo de flujo cuenta picar y escalar) y recálculo del
-     campo por zonas. Parada.
-  4. **Bloque C:** las unidades aliadas reparan el muro en el descanso (decisión de Limbers, abajo). Parada.
-  5. **Después de la Fase 4:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la guarnición).
+- **Para la próxima sesión:**
+  1. **Lo que diga Limbers tras jugar el bloque A.** Lo que hay que mirar, en «Fase 4, bloque A», abajo. La duda
+     grande: los soldados abren la puerta antes de que los magos lleguen a dispararle.
+  2. **Bloque B:** escaleras dentro de la batalla grande (el campo de flujo cuenta picar y escalar) y recálculo del
+     campo por zonas. Con su plan aprobado antes de escribir código, y su revisión de Astra. Quita además el tick de
+     66 ms del principio de la oleada (ver las medidas del bloque A). Parada.
+  3. **Bloque C:** las unidades aliadas reparan el muro en el descanso (decisión de Limbers, abajo). Parada.
+  4. **Después de la Fase 4:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la guarnición).
      Se deja para entonces porque el muro y los magos cambian la oleada entera: ajustarla antes sería trabajo
      perdido. Y **guardar la partida** (hoy no sobrevive a una recarga, y los defensores pierden su puesto:
      `Defender.post` no se guarda), como pieza propia, cuando el estado del muro ya exista y se guarde con ella.
-  6. **Fase 5:** la lógica pura se puede portar en paralelo (workflow); conectar cada módulo con el juego lo decide
-     Limbers tras jugar la Fase 4 («cada punto, solo si en Java hace falta»). La **Fase 6** espera a su decisión
-     sobre los barcos.
-  7. **Visto y sin arreglar:** el pirómano del patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+  5. **Fase 5:** conectar cada módulo con el juego lo decide Limbers tras jugar la Fase 4 («cada punto, solo si en
+     Java hace falta»). La **Fase 6** espera a su decisión sobre los barcos.
+  6. **Pendiente, sin prisa:** la medida del arreglo del arroyo en el PC de Arch. **Visto y sin arreglar:** el
+     pirómano del patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+
+- **Fase 4, bloque A: muro de la puerta, brecha y magos (2026-12-06).** Plan y revisión en
+  [planes/muro-y-magos.md](planes/muro-y-magos.md).
+  - **El muro:** la partida lo levanta al empezar, solo sobre aire (`GateWalls`; en Stonehill, 195 bloques de roble
+    oscuro en el arco de la puerta). Con él puesto el campo de flujo no llega de fuera al patio. La barra de jefe
+    dice cuánto queda en pie. `wallLogic` de Bedrock, portado a `core.wall.WallLogic` con sus 20 pruebas.
+  - **El mago invasor** (`InvaderMage`, cifras de Bedrock): con la puerta cerrada se acerca y dispara al muro
+    cuando lo tiene a 16 bloques y sin terreno en medio, cada 2-3 s; todos apuntan al mismo punto, que salta cada
+    3 s. Con la puerta abierta avanza con la oleada y dispara a los defensores cada 3-5 s. Carga 20 ticks, como el
+    pirómano. No pica, no pone escaleras y no pelea cuerpo a cuerpo.
+  - **Su proyectil** (`ArcaneBolt`, se ve como una carga de viento): recto a 1,6 bloques por tick, quita 6 al que
+    toca, se lleva el bloque tocado y sus 6 vecinos (solo los del muro) y explota con potencia 1: hiere a los aliados
+    y jugadores cercanos, pero **no rompe nada más ni prende fuego**. A los invasores no les hace daño; el empuje de
+    la explosión sí les llega, como a cualquiera (lo que hace el juego).
+  - **La brecha:** un hueco de 2 de alto por todo el grosor, a ras de suelo o con un escalón (antes solo a ras). Se
+    mira cada segundo y en cuanto un proyectil rompe muro.
+  - **La tropa de brecha** (12 soldados en Stonehill) sale del valle al abrirse la puerta, por los puntos de
+    aparición, en tandas como las de la oleada; ya no aparece dentro (decisión de Limbers). `breachSpawns` se
+    quita del formato de los mapas.
+  - **De paso:** las bolas del pirómano no apuntaban quién las lanzó (el daño no tenía atacante); ahora sí, como las
+    del mago. Las dos bolas comparten base (`Bolt`, `BoltShot`, `BoltCharge`).
+  - **Visto en Stonehill (el riesgo que el plan avisaba):** los soldados llegan antes y pican la puerta con las
+    cifras del juego: **brecha a los 30 s de empezar la oleada, con el 97 % del muro en pie y sin que ningún mago
+    le haya disparado.** Los magos salen los últimos de la oleada y suben más despacio. Tras la brecha sí disparan
+    (el que más duró, 41 sueltas en 2 min 40 s). En la prueba, 3 magos solos abren un muro de 3 de grosor en 4,5-13,5 s.
+    Salidas, a elegir por Limbers cuando lo vea: puerta reforzada (15 s por bloque, la cifra de Bedrock), muro de
+    piedra (7,5 s por bloque con hacha, cifra del juego) o que los magos salgan los primeros.
+  - **Medido** (2026-12-06, mod 0.0.1, MC 26.3, **PC de Windows**, servidor de desarrollo en pacífico y sin
+    jugadores, Stonehill recién repuesto, `/bastion medir 240` desde antes de empezar hasta la oleada 2). Antes
+    (sin muro ni magos): **20,00 ticks/s, 1,45 ms de media, p95 2,69 ms**; en combate, ningún tick de más de 50 ms.
+    Después: **20,00 ticks/s, 1,30 ms de media, p95 2,31 ms**; en combate, **un tick de 66 ms** al salir la primera
+    tanda: con la puerta cerrada el campo de flujo no llega al valle y los 5 soldados planean su ruta entera en el
+    mismo tick (1.300-2.400 nodos cada una). Es el coste de este bloque y lo quita el B. Los ticks lentos del montaje
+    no se comparan: el de antes (674 ms) cargó 33 chunks en frío y el de después (105 ms) los tenía ya cargados. Una
+    primera medida de después dio además tres ticks de 60-104 ms en combate que no se repitieron: en ese momento
+    arrancaba la revisión por workflow en el mismo PC.
+  - **Revisión** (workflow de 3 revisores con Opus y comprobación; la última con workflow): 4 hallazgos confirmados
+    y arreglados, 2 descartados y 2 menores atendidos. Detalle en el plan.
+  - 6 GameTest nuevas (`muroSeLevanta`, `proyectilMuerdeElMuro`, `explosionHiereSoloAlEnemigo`,
+    `magosAbrenElMuro`, `magoTrasLaBrecha`, `tropaDeBrechaSubeDesdeElValle`), 36 en total, 5 pasadas seguidas en
+    verde; JUnit de `WallLogic`, la ficha del mago y su cadencia.
 
 - **El arquero en el arroyo (2026-12-06).** Plan, diagnóstico y revisión de Astra en
   [planes/arquero-arroyo.md](planes/arquero-arroyo.md). La oleada espera a que no quede ningún invasor vivo, y el
@@ -59,6 +97,10 @@ trabajó desde **Windows** (ver «Desarrollar en Windows», abajo).*
   mano: `tools/mundo.sh convertir "../Bastion/assets/worlds/Stonehill Castle - v1.4.mcworld" stonehill`, `reponer`, y
   `run/server.properties` (`level-name=stonehill`, `online-mode=false`, `difficulty=peaceful`) con `run/eula.txt`.
   El cliente y el servidor comparten `run/logs`: el aviso «Unable to delete file ... latest.log» es inofensivo.
+  **Para medir sin jugadores**, `pause-when-empty-seconds=-1` en `run/server.properties`: con el 60 de fábrica el
+  servidor se pausa al minuto y la medida no termina. Y las órdenes sí se pueden mandar sin `mkfifo`, con un archivo
+  normal: `: > ordenes.txt; tail -f ordenes.txt | ./gradlew runServer --console=plain > servidor.log 2>&1 &` y
+  luego `echo 'bastion medir 240' >> ordenes.txt`.
 
 - **Al retomar:** el servidor de desarrollo lee órdenes de una tubería (FIFO), para poder mandárselas desde la
   terminal:
@@ -459,8 +501,8 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 
 ### Fase 4: muros y asedio
 
-- [ ] Muro de la puerta, brecha y zona donde se puede picar (`wallLogic`).
-- [ ] Magos invasores contra el muro (el pirómano aliado ya está, Fase 3).
+- [x] Muro de la puerta, brecha y zona donde se puede picar (`wallLogic`). Falta que Limbers lo juegue.
+- [x] Magos invasores contra el muro (el pirómano aliado ya está, Fase 3). Falta que Limbers lo juegue.
 - [ ] Escaleras dentro de la batalla grande: el campo de flujo cuenta picar y escalar como costes.
 - [ ] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
 - [ ] Reparar el muro en el descanso.
@@ -530,7 +572,11 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
   las flechas. **La explosión hiere a los aliados cercanos** (potencia 1, la de la bola del Ghast; los aliados no
   son inmunes a las explosiones), pero de entrada **no rompe bloques fuera del muro ni prende fuego**: en Bedrock
   rompía madera del castillo, y en Java el fuego se extiende por la madera.
-- **Fable 5.2 y workflows; Astra en reserva (Limbers, 2026-12-06):** ver [AGENTS.md](../AGENTS.md).
+- **Los soldados pican el muro de la puerta con las cifras del juego (Limbers, 2026-12-06):** 0,5 s por tablón con
+  hacha de hierro, y no los 15 s por bloque de Bedrock. A revisar cuando lo juegue (ver «Fase 4, bloque A»).
+- **La tropa de brecha sube desde el valle (Limbers, 2026-12-06):** no aparece dentro del castillo.
+- **El proyectil del mago se ve como una carga de viento (Limbers, 2026-12-06),** para distinguirlo de la bola aliada.
+- **Fable 5.2, sin workflows y Astra como revisor (Limbers, 2026-12-06):** ver [AGENTS.md](../AGENTS.md).
 
 ## Decisiones abiertas
 

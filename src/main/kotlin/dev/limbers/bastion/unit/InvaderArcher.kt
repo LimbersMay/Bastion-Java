@@ -5,6 +5,7 @@ import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.unit.ai.ApproachGateGoal
 import dev.limbers.bastion.unit.ai.ArcherBowGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
+import dev.limbers.bastion.unit.ai.ShoreEscapeGoal
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.goal.FloatGoal
@@ -25,6 +26,13 @@ class InvaderArcher(type: EntityType<out InvaderArcher>, level: Level, unit: Uni
 	/** Su arco. `lateinit` sin valor inicial: `registerGoals` se llama desde el constructor del juego. */
 	lateinit var bow: ArcherBowGoal
 		private set
+
+	/** Su salida del agua (`lateinit` por lo mismo que `bow`). */
+	lateinit var shore: ShoreEscapeGoal
+		private set
+
+	/** Atrapado: atascado en el agua y ya ha probado todas las orillas a su alcance. */
+	override val trapped: Boolean get() = water.stuck && shore.outOfExits
 
 	/** Si apoya desde fuera, entra andando o pelea dentro. */
 	val advance = ArcherAdvance()
@@ -50,13 +58,16 @@ class InvaderArcher(type: EntityType<out InvaderArcher>, level: Level, unit: Uni
 	override fun registerGoals() {
 		bow = ArcherBowGoal(this) { advance.state == ArcherAdvance.State.SUPPORT }
 		goalSelector.addGoal(0, FloatGoal(this))
-		goalSelector.addGoal(1, bow)
-		goalSelector.addGoal(2, object : MeleeAttackGoal(this, 1.0, true) {
+		// Atascado en el agua, lo primero es salir: antes que disparar o avanzar.
+		shore = ShoreEscapeGoal(this)
+		goalSelector.addGoal(1, shore)
+		goalSelector.addGoal(2, bow)
+		goalSelector.addGoal(3, object : MeleeAttackGoal(this, 1.0, true) {
 			override fun canUse() = inside && super.canUse()
 			override fun canContinueToUse() = inside && super.canContinueToUse()
 		})
-		goalSelector.addGoal(3, FlowFieldGoal(this) { engaged() })
-		goalSelector.addGoal(4, ApproachGateGoal(this) { engaged() })
+		goalSelector.addGoal(4, FlowFieldGoal(this) { engaged() })
+		goalSelector.addGoal(5, ApproachGateGoal(this) { engaged() })
 		goalSelector.addGoal(8, RandomLookAroundGoal(this))
 		targetSelector.addGoal(1, HurtByTargetGoal(this))
 		// En una batalla el enemigo lo asigna el director; fuera de ella, busca al defensor que ve.

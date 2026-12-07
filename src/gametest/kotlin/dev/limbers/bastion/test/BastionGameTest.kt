@@ -20,6 +20,7 @@ import dev.limbers.bastion.core.route.RoutePlanner
 import dev.limbers.bastion.world.LevelCells
 import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.core.game.Phase
+import dev.limbers.bastion.core.game.WaveStall
 import dev.limbers.bastion.core.unit.ArcherAdvance
 import dev.limbers.bastion.core.map.BlockBox
 import dev.limbers.bastion.core.map.DefensePost
@@ -805,6 +806,95 @@ class BastionGameTest {
 			helper.assertTrue(BattleDirector.nearestPlayer(listOf(creative, far), origin.x + 2.5, origin.z + 5.5) == null, "eligió al creativo o al lejano")
 			report(helper, "invasorBuscaJugador", "elige al de supervivencia a 8 bloques")
 		}
+	}
+
+	// --- El agua (arquero atascado en el arroyo de Stonehill, docs/planes/arquero-arroyo.md) ---
+
+	/**
+	 * Un arquero invasor cae a un arroyo en zanja (2 de ancho, agua de 2 de hondo, las dos orillas a 2 bloques sobre el
+	 * agua: de frente no sube). A un lado, 6 bloques más allá, hay un escalón de un bloque. Debe salir por él nadando, sin
+	 * teletransportes, y seguir hacia su destino al otro lado.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun arqueroSaleDelArroyo(helper: GameTestHelper) = streamEscape(helper, "arqueroSaleDelArroyo", guided = true)
+
+	/**
+	 * Lo mismo sin destino: la navegación del juego no le guía (`ApproachGateGoal` no hace nada) y el campo de flujo no
+	 * llega al agua. Se queda flotando, se nota atascado y sale él solo por el escalón (`ShoreEscapeGoal`).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun arqueroSaleDelArroyoSinGuia(helper: GameTestHelper) = streamEscape(helper, "arqueroSaleDelArroyoSinGuia", guided = false)
+
+	private fun streamEscape(helper: GameTestHelper, name: String, guided: Boolean) {
+		val origin = trench(helper, step = true)
+		val a = origin.offset(0, 1, 0)
+		val b = origin.offset(22, 6, 10)
+		val battle = Battle(helper.level, FlowField.compute(Box(a.x, a.y, a.z, b.x, b.y, b.z), listOf(origin.offset(21, 4, 5).let { Cell(it.x, it.y, it.z) }),
+			LevelCells(helper.level, ItemStack(Items.IRON_AXE))))
+		val archer = BastionEntities.INVADER_ARCHER.type.spawn(helper.level, origin.offset(6, 2, 2), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		if (guided) archer.destination = Vec3(origin.x + 21.5, origin.y + 4.0, origin.z + 5.5)
+		BattleDirector.start(battle)
+		watchNoTeleport(helper, archer)
+		var outAt = -1L
+		helper.onEachTick { if (outAt < 0 && !archer.isInWater && archer.onGround() && archer.x > origin.x + 7) outAt = helper.tick }
+		helper.succeedWhen {
+			helper.assertTrue(outAt >= 0, "sigue en el agua en ${archer.blockPosition().toShortString()}")
+			// Medido: unos 12 s guiado y 15 s sin guía (3 s hasta notarse atascado y nadar 7 casillas). Margen hasta 20 s.
+			helper.assertTrue(outAt <= 400, "ha tardado ${outAt / 20.0} s en salir")
+			helper.assertTrue(archer.x > origin.x + 12, "ha salido pero no sigue hacia su destino (x = ${"%.1f".format(archer.x - origin.x)})")
+			if (!guided) helper.assertTrue(archer.shore.escapes >= 1, "ha salido sin ShoreEscapeGoal")
+			BattleDirector.stop(battle)
+			archer.discard()
+			report(helper, name, "fuera del agua a los ${outAt / 20.0} s (salidas por sí mismo: ${archer.shore.escapes})")
+		}
+	}
+
+	/**
+	 * Red de seguridad: el único invasor de la oleada queda en una poza sin salida (la zanja sin escalón). A los 45 s
+	 * atrapado y sin combate, la partida lo retira, lo registra y la oleada termina.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1300)
+	fun oleadaSinSalidaTermina(helper: GameTestHelper) {
+		val origin = trench(helper, step = false)
+		fun on(x: Int, z: Int) = Pos(origin.x + x + 0.5, origin.y + 4.0, origin.z + z + 0.5)
+		val map = testMap(origin, invaderSpawns = listOf(on(2, 5)), rally = on(20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_archer", 1)), batchSize = 1, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var dropped = false
+		helper.onEachTick {
+			// Lo echa a la poza la prueba, no la partida: así se prueba la red de seguridad sola.
+			val archer = game.battle.invaders.firstOrNull()
+			if (!dropped && archer != null) {
+				archer.snapTo(origin.x + 5.5, origin.y + 2.0, origin.z + 5.5, 0f, 0f)
+				dropped = true
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(dropped, "no ha salido el arquero")
+			helper.assertTrue(game.finished && game.state.phase == Phase.VICTORY, "la partida sigue (${game.state.phase}, ${game.battle.invaders.size} invasores)")
+			helper.assertTrue(game.stranded == 1, "retirados: ${game.stranded}")
+			helper.assertTrue(game.ticks >= 20 + WaveStall.LIMIT, "lo ha retirado antes de 45 s (tick ${game.ticks})")
+			report(helper, "oleadaSinSalidaTermina", "retirado y oleada vencida en el tick ${game.ticks} de la partida")
+		}
+	}
+
+	/**
+	 * Llano de piedra con los pies a y 4 y una zanja con agua en x 5..6, z 1..9 (agua en y 1..2, aire en y 3). Con
+	 * `step`, un escalón en x 7, z 8..9 con los pies a y 3: un bloque sobre el agua, de ahí se sale nadando.
+	 */
+	private fun trench(helper: GameTestHelper, step: Boolean): BlockPos {
+		val origin = helper.absolutePos(BlockPos(0, 0, 0))
+		fun set(x: Int, y: Int, z: Int, block: net.minecraft.world.level.block.Block) = helper.level.setBlock(origin.offset(x, y, z), block.defaultBlockState(), 2)
+		for (x in 0..22) for (z in 0..10) {
+			for (y in 0..3) set(x, y, z, Blocks.STONE)
+			for (y in 4..6) set(x, y, z, Blocks.AIR)
+		}
+		for (x in 5..6) for (z in 1..9) {
+			for (y in 1..2) set(x, y, z, Blocks.WATER)
+			set(x, 3, z, Blocks.AIR)
+		}
+		if (step) for (z in 8..9) set(7, 3, z, Blocks.AIR)
+		return origin
 	}
 
 	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */

@@ -4,6 +4,7 @@ import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import dev.limbers.bastion.Bastion
+import dev.limbers.bastion.unit.SiegeUnit
 import net.minecraft.core.Registry
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
@@ -41,6 +42,14 @@ object SiegeGames {
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
 			for (game in games.toList()) if (game.level === level) game.tick()
 			games.removeIf { it.finished }
+		}
+		// Daño de verdad entre los de una partida (o de uno de ellos a un jugador, o de un jugador a uno de ellos): es
+		// combate, y la red de seguridad de la oleada vuelve a esperar (`SiegeGame.watchStall`).
+		ServerLivingEntityEvents.AFTER_DAMAGE.register { victim, source, _, taken, _ ->
+			if (taken <= 0f) return@register
+			val battles = listOfNotNull((victim as? SiegeUnit)?.battle, (source.entity as? SiegeUnit)?.battle)
+			if (battles.isEmpty()) return@register
+			games.filter { it.battle in battles }.forEach { it.combat() }
 		}
 		ServerLivingEntityEvents.AFTER_DEATH.register { entity, _ ->
 			if (entity is ServerPlayer) games.filter { it.level === entity.level() }.forEach { it.playerDied(entity.blockPosition()) }

@@ -1,6 +1,7 @@
 package dev.limbers.bastion.unit
 
 import dev.limbers.bastion.core.unit.UnitDef
+import dev.limbers.bastion.core.unit.WaterStuck
 import dev.limbers.bastion.unit.ai.AssaultGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
 import net.minecraft.world.entity.EntityType
@@ -39,6 +40,21 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	/** Contadores para las pruebas y el registro: lo que ha hecho él, no el juego. */
 	var laddersPlaced: Int = 0
 	var blocksBroken: Int = 0
+
+	/** Si está atascado en el agua y cuánto lleva en ella (`ShoreEscapeGoal` y la red de seguridad de la oleada). */
+	val water = WaterStuck()
+
+	/**
+	 * Atrapado en el agua: atascado y sin salidas que probar (para `WaveStall`). El soldado no tiene `ShoreEscapeGoal`:
+	 * le basta con estar atascado.
+	 */
+	open val trapped: Boolean get() = water.stuck
+
+	override fun aiStep() {
+		super.aiStep()
+		// Un salto desde el agua (al flotar o al intentar subir a la orilla) sigue contando como agua hasta que pisa suelo.
+		if (!level().isClientSide) water.update(x, z, isInWater || water.waterTicks > 0 && !onGround())
+	}
 
 	fun holdLadders() = setItemSlot(EquipmentSlot.MAINHAND, ItemStack(Items.LADDER, ladders.coerceIn(1, 64)))
 

@@ -80,6 +80,8 @@ data class RouteOptions(
 	val maxNodes: Int = 1500,
 	/** A esta distancia horizontal de la meta ya se ha llegado. */
 	val reach: Double = 1.5,
+	/** Y a esta diferencia de altura. 0: hay que acabar a la altura exacta de la meta (para subir o bajar un solo bloque). */
+	val reachY: Int = 1,
 	/** Máxima altura de caída voluntaria: más que esto hace daño. */
 	val maxFall: Int = 3,
 	/**
@@ -92,19 +94,9 @@ data class RouteOptions(
 object RoutePlanner {
 	/** Por encima de 1 busca más deprisa a cambio de rutas algo menos cortas. */
 	private const val GREED = 1.2
-	private const val STEP_UP_COST = 1.5
-
-	/** Poner una escalera cuesta como unos pasos de rodeo, más un poco por bloque: se prefiere andar si se puede. */
-	private const val LADDER_COST = 6.0
-	private const val LADDER_COST_PER_BLOCK = 1.5
-
-	/** De más por cada escalón apoyado en algo que arde: antes una cara de piedra, pero la madera vale. */
-	private const val LADDER_FLAMMABLE_COST = 3.0
-
-	private val DIRECTIONS = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
 
 	/** ¿Sostiene una escalera de mano? Un bloque entero que se pisa, que no es otra escalera ni una valla. */
-	fun holdsLadder(c: RouteCell): Boolean = c.ground && c.cost != 0.0 && !c.climb && !c.noStep && !c.partial
+	fun holdsLadder(c: RouteCell): Boolean = Moves.holdsLadder(c)
 
 	private class Node(
 		val x: Int,
@@ -122,9 +114,8 @@ object RoutePlanner {
 	private fun keyOf(x: Int, y: Int, z: Int): Long =
 		((x + 33_554_432L) shl 38) or ((z + 33_554_432L) shl 12) or (y + 2048L)
 
-	/** Calcula la ruta de una vez. `null` si no hay ni un paso útil que dar. */
+	/** Calcula la ruta de una vez. `null` si no hay ni un paso útil que dar. Los movimientos y sus costes, en `Moves`. */
 	fun plan(startX: Double, startY: Double, startZ: Double, goalX: Double, goalY: Double, goalZ: Double, cellAt: CellAt, options: RouteOptions = RouteOptions()): Route? {
-		val maxFall = options.maxFall
 		val reach = options.reach
 		val gx = floor(goalX).toInt()
 		val gy = floor(goalY).toInt()
@@ -134,7 +125,7 @@ object RoutePlanner {
 		fun arrived(n: Node): Boolean {
 			val dx = (n.x - gx).toDouble()
 			val dz = (n.z - gz).toDouble()
-			return dx * dx + dz * dz <= reach * reach && abs(n.y - gy) <= 1
+			return dx * dx + dz * dz <= reach * reach && abs(n.y - gy) <= options.reachY
 		}
 
 		val sx = floor(startX).toInt()
@@ -149,8 +140,9 @@ object RoutePlanner {
 		var best = first
 		var bestH = estimate(sx, sy, sz)
 		var nodes = 0
+		val moves = Moves(cellAt, options.maxFall, options.ladders)
 
-		fun offer(from: Node, x: Int, y: Int, z: Int, cost: Double, breaks: List<Cell>, ladder: LadderMove? = null) {
+		fun offer(from: Node, x: Int, y: Int, z: Int, cost: Double, breaks: List<Cell>, ladder: LadderMove?) {
 			val g = from.g + cost
 			val key = keyOf(x, y, z)
 			val known = seen[key]
@@ -159,71 +151,6 @@ object RoutePlanner {
 			known?.closed = true // la versión antigua queda descartada en la cola
 			seen[key] = node
 			open.add(node)
-		}
-
-		/** Altura a la que aterriza quien queda en (x, y, z) sin suelo. `null` si caería demasiado o en agua. */
-		fun landing(x: Int, y: Int, z: Int): Int? {
-			for (drop in 0..maxFall) {
-				val below = cellAt.at(x, y - drop - 1, z)
-				if (below.ground) return y - drop
-				if (below.cost != 0.0) return null
-			}
-			return null
-		}
-
-		val ladderMax = options.ladders
-
-		/** Casilla donde cabe una escalera: libre del todo, sin romper nada. */
-		fun fits(c: RouteCell) = c.cost == 0.0 && !c.ground
-
-		/** La pared para la casilla: primero la de detrás (bx, bz), si no cualquier otra; antes una que no arda. */
-		fun wallFor(x: Int, y: Int, z: Int, bx: Int, bz: Int): IntArray? {
-			val order = listOf(intArrayOf(bx, bz)) + DIRECTIONS.filter { it[0] != bx || it[1] != bz }
-			var fallback: IntArray? = null
-			for (w in order) {
-				val c = cellAt.at(x + w[0], y, z + w[1])
-				if (!holdsLadder(c)) continue
-				if (!c.flammable) return w
-				if (fallback == null) fallback = w
-			}
-			return fallback
-		}
-
-		fun burnCost(cells: List<LadderCell>): Double =
-			LADDER_FLAMMABLE_COST * cells.count { cellAt.at(it.x - it.dx, it.y, it.z - it.dz).flammable }
-
-		/**
-		 * Bajar por una escalera puesta en la columna (cx, cz), desde quien está en el borde a la altura `y`. Cada
-		 * casilla se apoya en la pared que tenga. `null` si no llega al suelo, termina en agua o le falta pared.
-		 */
-		fun ladderDown(cx: Int, y: Int, cz: Int, dx: Int, dz: Int): Pair<Int, LadderMove>? {
-			val cells = ArrayList<LadderCell>()
-			for (yy in y - 1 downTo y - ladderMax) {
-				if (!fits(cellAt.at(cx, yy, cz))) return null
-				val wall = wallFor(cx, yy, cz, -dx, -dz) ?: return null
-				cells.add(LadderCell(cx, yy, cz, -wall[0], -wall[1]))
-				val below = cellAt.at(cx, yy - 1, cz)
-				if (below.ground) return yy to LadderMove(up = false, cells = cells.reversed())
-				if (below.cost != 0.0) return null
-			}
-			return null
-		}
-
-		/**
-		 * Subir por una escalera puesta en la propia casilla (x, z), apoyada en la pared de delante (dx, dz), hasta
-		 * salir por encima. Solo para paredes de 2 o más: un bloque se sube de un salto.
-		 */
-		fun ladderUp(x: Int, y: Int, z: Int, dx: Int, dz: Int): Pair<Cell, LadderMove>? {
-			val cells = ArrayList<LadderCell>()
-			for (top in y until y + ladderMax) {
-				if (!holdsLadder(cellAt.at(x + dx, top, z + dz)) || !fits(cellAt.at(x, top, z)) || !fits(cellAt.at(x, top + 1, z))) return null
-				cells.add(LadderCell(x, top, z, -dx, -dz))
-				if (fits(cellAt.at(x + dx, top + 1, z + dz)) && fits(cellAt.at(x + dx, top + 2, z + dz))) {
-					if (top == y || !fits(cellAt.at(x, top + 2, z))) return null
-					return Cell(x + dx, top + 1, z + dz) to LadderMove(up = true, cells = cells)
-				}
-			}
-			return null
 		}
 
 		while (open.isNotEmpty() && nodes < options.maxNodes) {
@@ -238,72 +165,7 @@ object RoutePlanner {
 				best = n
 				bestH = h
 			}
-
-			val x = n.x
-			val y = n.y
-			val z = n.z
-			val headroom = cellAt.at(x, y + 2, z)
-
-			for (d in DIRECTIONS) {
-				val dx = d[0]
-				val dz = d[1]
-				val nx = x + dx
-				val nz = z + dz
-				val feet = cellAt.at(nx, y, nz)
-				val head = cellAt.at(nx, y + 1, nz)
-
-				// Al mismo nivel, o cayendo si no hay suelo.
-				if (feet.cost.isFinite() && head.cost.isFinite()) {
-					val land = landing(nx, y, nz)
-					if (land != null) {
-						val breaks = ArrayList<Cell>()
-						if (head.cost > 0) breaks.add(Cell(nx, y + 1, nz))
-						if (feet.cost > 0) breaks.add(Cell(nx, y, nz))
-						offer(n, nx, land, nz, 1 + feet.cost + head.cost + (y - land), breaks)
-					}
-				}
-
-				// Un escalón: lo de delante se queda para pisarlo.
-				if (feet.ground && !feet.climb && !feet.noStep && headroom.cost.isFinite()) {
-					val upperFeet = head
-					val upperHead = cellAt.at(nx, y + 2, nz)
-					if (upperFeet.cost.isFinite() && upperHead.cost.isFinite()) {
-						val breaks = ArrayList<Cell>()
-						if (headroom.cost > 0) breaks.add(Cell(x, y + 2, z))
-						if (upperHead.cost > 0) breaks.add(Cell(nx, y + 2, nz))
-						if (upperFeet.cost > 0) breaks.add(Cell(nx, y + 1, nz))
-						offer(n, nx, y + 1, nz, STEP_UP_COST + headroom.cost + upperHead.cost + upperFeet.cost, breaks)
-					}
-				}
-
-				if (ladderMax > 0) {
-					// Por una escalera puesta: hacia abajo, donde la caída es demasiado alta; hacia arriba, por una pared.
-					if (fits(feet) && fits(head) && landing(nx, y, nz) == null) {
-						ladderDown(nx, y, nz, dx, dz)?.let { (land, move) ->
-							offer(n, nx, land, nz, LADDER_COST + LADDER_COST_PER_BLOCK * (y - land) + burnCost(move.cells), emptyList(), move)
-						}
-					}
-					if (holdsLadder(feet) && !fits(head)) {
-						ladderUp(x, y, z, dx, dz)?.let { (exit, move) ->
-							offer(n, exit.x, exit.y, exit.z, LADDER_COST + LADDER_COST_PER_BLOCK * (exit.y - y) + burnCost(move.cells), emptyList(), move)
-						}
-					}
-				}
-			}
-
-			// Por la escalera de mano, hacia arriba.
-			if ((cellAt.at(x, y, z).climb || cellAt.at(x, y + 1, z).climb) && headroom.cost.isFinite()) {
-				offer(n, x, y + 1, z, 1 + headroom.cost, if (headroom.cost > 0) listOf(Cell(x, y + 2, z)) else emptyList())
-			}
-
-			// Hacia abajo: por la escalera de mano, o abriendo el suelo que pisa.
-			val floorCell = cellAt.at(x, y - 1, z)
-			if (floorCell.climb) {
-				offer(n, x, y - 1, z, 1.0, emptyList())
-			} else if (floorCell.ground && floorCell.cost.isFinite()) {
-				val land = landing(x, y - 1, z)
-				if (land != null) offer(n, x, land, z, 1 + floorCell.cost + (y - 1 - land), listOf(Cell(x, y - 1, z)))
-			}
+			moves.expand(n.x, n.y, n.z) { x, y, z, cost, breaks, ladder -> offer(n, x, y, z, cost, breaks, ladder) }
 		}
 
 		if (best === first) return null

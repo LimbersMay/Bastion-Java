@@ -33,6 +33,10 @@ class RealMapsTest {
 		assertEquals(0, map.defensePosts.count { it.at.y >= 149.0 })
 		// La tropa de brecha sube desde el valle: ya no hay puntos de aparición dentro (Limbers, 2026-12-06).
 		assertEquals(12, gate.breachTroops.sumOf { it.count })
+		// Uno de cada cinco soldados lleva 16 tramos de escalera (Limbers, 2026-12-07): 3 de 15, 7 de 34, 10 de 52 y 2 de 12.
+		assertEquals(listOf(3, 7, 10), map.waves.map { w -> w.groups.filter { it.ladders == 16 }.sumOf { it.count } })
+		assertEquals(listOf(15, 34, 52), map.waves.map { w -> w.groups.filter { it.unit == "invader_soldier" }.sumOf { it.count } })
+		assertEquals(2, gate.breachTroops.filter { it.ladders == 16 }.sumOf { it.count })
 		// Los pirómanos, al lado de los arqueros del patio (el de lo alto de la torre no veía la puerta, 2026-12-06).
 		assertEquals("allies[8] (ally_pyromancer)", map.standingPoints().first { it.second == Pos(-312.5, 129.0, 208.5) }.first)
 		assertEquals(0, map.allies.count { it.at.y >= 149.0 })
@@ -87,6 +91,17 @@ class MapFormatTest {
 		assertEquals(2, p.size)
 		assertTrue(p[0].contains("desconocida"))
 		assertTrue(p[1].contains("bando ally"))
+	}
+
+	@Test
+	fun `las escaleras son de quien las pone y caben en un monton`() {
+		val group = """{ "unit": "invader_soldier", "count": 3 }"""
+		fun with(other: String) = map().replace(group, other)
+		assertEquals(0, MapFormat.parse(map(), "prueba.json").waves.single().groups.single().ladders)
+		assertEquals(16, MapFormat.parse(with("""{ "unit": "invader_soldier", "count": 3, "ladders": 16 }"""), "prueba.json").waves.single().groups.single().ladders)
+		for (bad in listOf("""{ "unit": "invader_archer", "count": 1, "ladders": 4 }""", """{ "unit": "invader_soldier", "count": 1, "ladders": 65 }""", """{ "unit": "invader_soldier", "count": 1, "ladders": -1 }""")) {
+			assertTrue(problems(with(bad)).any { "ladders" in it }, bad)
+		}
 	}
 
 	@Test

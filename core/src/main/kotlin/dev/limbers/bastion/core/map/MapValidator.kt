@@ -1,5 +1,6 @@
 package dev.limbers.bastion.core.map
 
+import dev.limbers.bastion.core.unit.Role
 import dev.limbers.bastion.core.unit.Side
 import dev.limbers.bastion.core.unit.Units
 
@@ -11,6 +12,9 @@ import dev.limbers.bastion.core.unit.Units
 object MapValidator {
 	/** Lo más grande que se acepta para un muro, en bloques. */
 	const val MAX_WALL_VOLUME = 32_768L
+
+	/** Lo más que lleva una unidad en escaleras de mano: un montón del juego. */
+	const val MAX_LADDERS = 64
 
 	private val ID = Regex("[a-z0-9_-]+")
 	private val BLOCK_ID = Regex("[a-z0-9_.-]+(:[a-z0-9_./-]+)?")
@@ -43,6 +47,12 @@ object MapValidator {
 			if (value < min) err("$label: debe ser $min o más (es $value)")
 		}
 
+		/** Las escaleras de un grupo: de 0 a un montón del juego, y solo para quien las pone (los invasores cuerpo a cuerpo). */
+		fun ladders(label: String, g: UnitCount) {
+			if (g.ladders !in 0..MAX_LADDERS) err("$label.ladders: de 0 a $MAX_LADDERS (es ${g.ladders})")
+			else if (g.ladders > 0 && Units.byId(g.unit)?.role != Role.MELEE) err("$label.ladders: «${g.unit}» no pone escaleras (solo los que pelean cuerpo a cuerpo)")
+		}
+
 		if (map.gates.isEmpty()) err("gates: hace falta al menos una puerta")
 		val gateIds = HashSet<String>()
 		map.gates.forEachIndexed { gi, g ->
@@ -65,6 +75,7 @@ object MapValidator {
 			g.breachTroops.forEachIndexed { i, t ->
 				unit("$label.breachTroops[$i]", t.unit, Side.INVADER)
 				count("$label.breachTroops[$i].count", t.count, 1)
+				ladders("$label.breachTroops[$i]", t)
 			}
 		}
 
@@ -106,6 +117,7 @@ object MapValidator {
 			w.groups.forEachIndexed { j, g ->
 				unit("waves[$i].groups[$j].unit", g.unit, Side.INVADER)
 				count("waves[$i].groups[$j].count", g.count, 1)
+				ladders("waves[$i].groups[$j]", g)
 			}
 		}
 

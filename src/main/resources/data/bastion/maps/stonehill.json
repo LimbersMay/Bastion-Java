@@ -35,7 +35,7 @@
 			"walls": [{ "from": [-284, 125, 201], "to": [-282, 130, 212], "block": "minecraft:dark_oak_planks" }],
 			// La tropa de brecha: al abrirse la puerta sale del valle, como el resto (en Bedrock aparecía dentro, en el
 			// pasaje; Limbers, 2026-12-06).
-			"breachTroops": [{ "unit": "invader_soldier", "count": 12 }],
+			"breachTroops": [{ "unit": "invader_soldier", "count": 10 }, { "unit": "invader_soldier", "count": 2, "ladders": 16 }],
 		},
 	],
 
@@ -108,23 +108,24 @@
 	},
 
 	// Los mismos totales que Old Fallen Castle (elegidos por Limbers, 2026-11-06); parte de los soldados pasan a ser
-	// arqueros, tantos como magos.
+	// arqueros, tantos como magos. Uno de cada cinco soldados lleva 16 tramos de escalera de mano (Limbers, 2026-12-07;
+	// 16 son los de la escena de prueba): pueden subir la muralla y saltarse la puerta, y los demás usan su escalera.
 	"waves": [
 		{
 			"name": "Exploradores",
-			"groups": [{ "unit": "invader_soldier", "count": 15 }, { "unit": "invader_archer", "count": 5 }, { "unit": "invader_wizard", "count": 5 }],
+			"groups": [{ "unit": "invader_soldier", "count": 12 }, { "unit": "invader_soldier", "count": 3, "ladders": 16 }, { "unit": "invader_archer", "count": 5 }, { "unit": "invader_wizard", "count": 5 }],
 			"batchSize": 5,
 			"batchIntervalTicks": 50,
 		},
 		{
 			"name": "Asalto",
-			"groups": [{ "unit": "invader_soldier", "count": 34 }, { "unit": "invader_archer", "count": 6 }, { "unit": "invader_wizard", "count": 6 }],
+			"groups": [{ "unit": "invader_soldier", "count": 27 }, { "unit": "invader_soldier", "count": 7, "ladders": 16 }, { "unit": "invader_archer", "count": 6 }, { "unit": "invader_wizard", "count": 6 }],
 			"batchSize": 6,
 			"batchIntervalTicks": 50,
 		},
 		{
 			"name": "Gran ofensiva",
-			"groups": [{ "unit": "invader_soldier", "count": 52 }, { "unit": "invader_archer", "count": 8 }, { "unit": "invader_wizard", "count": 8 }],
+			"groups": [{ "unit": "invader_soldier", "count": 42 }, { "unit": "invader_soldier", "count": 10, "ladders": 16 }, { "unit": "invader_archer", "count": 8 }, { "unit": "invader_wizard", "count": 8 }],
 			"batchSize": 8,
 			"batchIntervalTicks": 50,
 		},

@@ -3,6 +3,7 @@ package dev.limbers.bastion.core.flow
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.route.CellAt
 import dev.limbers.bastion.core.route.RouteCell
+import java.util.BitSet
 import java.util.PriorityQueue
 
 /** Caja de casillas, con los dos extremos incluidos. */
@@ -20,13 +21,15 @@ data class Box(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val m
  * hay 200 rutas. Ver docs/ARQUITECTURA.md, «Muchas unidades: campos de flujo».
  *
  * Lógica pura: lee el mundo con `CellAt`, como `RoutePlanner`. Una casilla es transitable si una unidad de 2 de alto
- * cabe de pie en ella. Movimientos: andar en 4 direcciones, subir un escalón y bajar hasta `maxFall` bloques. De
- * momento no pica ni pone escaleras: eso queda para las rutas individuales (`RoutePlanner`).
+ * cabe de pie en ella. Movimientos: andar en 4 direcciones, subir un escalón y bajar hasta `maxFall` bloques. No
+ * pica ni pone escaleras: el campo que las cuenta es el de asalto (`FlowGraph`), que también produce un `FlowField`.
  */
 class FlowField internal constructor(
 	val box: Box,
 	private val dist: IntArray,
 	private val next: IntArray,
+	/** Casillas cuyo siguiente paso no es andar: hay que picar, poner una escalera o trepar (`FlowGraph`). Nulo: ninguna. */
+	private val special: BitSet? = null,
 ) {
 	internal fun index(x: Int, y: Int, z: Int) = ((x - box.minX) * box.sizeY + (y - box.minY)) * box.sizeZ + (z - box.minZ)
 
@@ -47,6 +50,12 @@ class FlowField internal constructor(
 		val n = next[index(x, y, z)]
 		return if (n < 0) null else cellOf(n)
 	}
+
+	/**
+	 * Si el paso de esa casilla a la siguiente es especial: no basta con andar (o subir un escalón, o dejarse caer), hay
+	 * que picar, poner una escalera de mano o trepar por una. Solo los campos de asalto (`FlowGraph`) tienen pasos así.
+	 */
+	fun special(x: Int, y: Int, z: Int): Boolean = special != null && box.contains(x, y, z) && special.get(index(x, y, z))
 
 	/** Casillas con distancia conocida: para medir y para las pruebas. */
 	val reachable: Int get() = dist.count { it >= 0 }

@@ -1,8 +1,10 @@
 package dev.limbers.bastion.core.wave
 
+import dev.limbers.bastion.core.map.UnitCount
 import dev.limbers.bastion.core.map.Wave
 
-data class SpawnOrder(val unit: String, val pointIndex: Int, val delayTicks: Int)
+/** Una aparición: qué unidad, por qué punto, cuándo y con cuántos tramos de escalera de mano. */
+data class SpawnOrder(val unit: String, val pointIndex: Int, val delayTicks: Int, val ladders: Int = 0)
 
 /** Lógica pura de oleadas. Decide qué sale, por dónde y cuándo. */
 object WavePlan {
@@ -14,14 +16,14 @@ object WavePlan {
 		require(wave.batchSize > 0) { "planWave: batchSize debe ser un entero mayor que 0." }
 		require(wave.batchIntervalTicks >= 0) { "planWave: batchIntervalTicks no puede ser negativo." }
 
-		val units = mutableListOf<String>()
+		val units = mutableListOf<UnitCount>()
 		for (group in wave.groups) {
 			require(group.count >= 0) { "planWave: cantidad inválida para ${group.unit}." }
-			repeat(group.count) { units.add(group.unit) }
+			repeat(group.count) { units.add(group) }
 		}
 
-		return units.mapIndexed { index, unit ->
-			SpawnOrder(unit, index % pointCount, (index / wave.batchSize) * wave.batchIntervalTicks)
+		return units.mapIndexed { index, group ->
+			SpawnOrder(group.unit, index % pointCount, (index / wave.batchSize) * wave.batchIntervalTicks, group.ladders)
 		}
 	}
 

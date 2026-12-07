@@ -3,12 +3,15 @@ package dev.limbers.bastion.director
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.unit.AllyArcher
 import dev.limbers.bastion.unit.AllyPyromancer
+import dev.limbers.bastion.unit.ArcaneMagic
 import dev.limbers.bastion.unit.Archery
 import dev.limbers.bastion.unit.Pyromancy
 import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.InvaderArcher
+import dev.limbers.bastion.unit.InvaderMage
 import dev.limbers.bastion.unit.SiegeUnit
+import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.flow.SpatialGrid
 import dev.limbers.bastion.core.game.GuardSortie
@@ -55,6 +58,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 * pirómano dispara más lejos (`Ranged.breachRadius`), como en Bedrock al pasar de patrulla a combate.
 	 */
 	var breached = false
+
+	/** Los muros de las puertas de la partida, si los tiene: los magos invasores los atacan hasta la brecha. */
+	var walls: GateWalls? = null
+
+	/** Los invasores aún tienen la puerta cerrada: los magos atacan el muro y no a las unidades. */
+	val sieging: Boolean get() = !breached && walls != null
 
 	/**
 	 * Un arquero ha soltado la flecha `arrowId` hacia `target`. Cuenta para saber si el fuego del arquero invasor sirve
@@ -201,11 +210,15 @@ object BattleDirector {
 
 	/**
 	 * Tiro limpio: vivo, a su alcance (distancia 3D) y con el camino del proyectil libre. Cada arma mira el suyo: la
-	 * flecha, su curva (`Archery.canHit`); la bola del pirómano, su línea recta, sin aliados en medio (`Pyromancy.canHit`).
+	 * flecha, su curva (`Archery.canHit`); la bola del pirómano, su línea recta, sin aliados en medio (`Pyromancy.canHit`);
+	 * el proyectil del mago, su línea recta (`ArcaneMagic.canHit`).
 	 */
 	private fun clearShot(u: SiegeUnit, target: LivingEntity, radius: Double): Boolean =
-		target.isAlive && u.distanceToSqr(target) <= radius * radius &&
-			if (u is AllyPyromancer) Pyromancy.canHit(u, target) else Archery.canHit(u, target)
+		target.isAlive && u.distanceToSqr(target) <= radius * radius && when (u) {
+			is AllyPyromancer -> Pyromancy.canHit(u, target)
+			is InvaderMage -> ArcaneMagic.canHit(u, target)
+			else -> Archery.canHit(u, target)
+		}
 
 	/**
 	 * Enemigo para un tirador (arquero o pirómano): se queda con el que tiene mientras siga teniendo tiro limpio (no
@@ -320,6 +333,8 @@ object BattleDirector {
 			if (i < b.invaders.size) {
 				val u = b.invaders[i]
 				u.target = if (u is InvaderArcher) invaderArcherTarget(b, u)
+				// El mago, con la puerta cerrada, ataca el muro (`MageBoltGoal`) y no mira a nadie.
+				else if (u is InvaderMage && b.sieging) null
 				else if (u.unit.ranged != null) archerTarget(b, u, b.defenderGrid, players = true)
 				else meleeTarget(b, u)
 			} else {
@@ -342,6 +357,12 @@ object BattleDirector {
 			if (allies.isNotEmpty() || invaders.isNotEmpty() || pyromancers.isNotEmpty()) {
 				Bastion.LOGGER.info("[bastion] Batalla: sueltas de arqueros aliados ${allies.map { "y${it.blockY}=${it.bow.shots}" }}, " +
 					"de pirómanos ${pyromancers.map { "y${it.blockY}=${it.fireball.shots}" }}, de ${invaders.size} invasores ${invaders.sumOf { it.bow.shots }}")
+			}
+			// Sueltas de cada mago (las que fueron al muro, entre paréntesis): para ver si se quedan sin línea por la cuesta.
+			val mages = b.invaders.filterIsInstance<InvaderMage>()
+			if (mages.isNotEmpty()) {
+				Bastion.LOGGER.info("[bastion] Batalla: sueltas de ${mages.size} magos ${mages.map { "${it.bolt.shots}(${it.bolt.wallShots})" }}" +
+					(b.walls?.takeIf { b.sieging }?.let { "; muro al ${it.integrity} %" } ?: ""))
 			}
 		}
 	}

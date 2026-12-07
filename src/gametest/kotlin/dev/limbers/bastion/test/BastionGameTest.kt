@@ -4,11 +4,16 @@ import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.director.Battle
 import dev.limbers.bastion.director.BattleDirector
 import dev.limbers.bastion.unit.AllyBolt
+import dev.limbers.bastion.unit.ArcaneBolt
+import dev.limbers.bastion.unit.ArcaneMagic
 import dev.limbers.bastion.unit.Archery
+import dev.limbers.bastion.unit.BoltShot
 import dev.limbers.bastion.unit.Pyromancy
 import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.Invader
+import dev.limbers.bastion.unit.InvaderMage
 import dev.limbers.bastion.unit.SiegeUnit
+import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.core.unit.Side
 import dev.limbers.bastion.core.unit.ArcherTiming
 import dev.limbers.bastion.core.unit.Variation
@@ -665,9 +670,8 @@ class BastionGameTest {
 	// --- La partida (fase 3) ---
 
 	/**
-	 * Oleada de 4 soldados, 2 arqueros y 1 mago en tandas de 2 cada 20 ticks, tras 1 s de cuenta atrás: soldados y
-	 * arqueros salen a su hora por los dos puntos, el mago (sin rol aún) se salta, y al caer los 6 la partida (de una
-	 * oleada) se gana.
+	 * Oleada de 4 soldados, 2 arqueros y 1 mago en tandas de 2 cada 20 ticks, tras 1 s de cuenta atrás: todos salen a su
+	 * hora por los dos puntos (ya no hay unidades sin rol que saltarse) y, al caer los 7, la partida (de una oleada) se gana.
 	 */
 	@GameTest(structure = ARENA, maxTicks = 200)
 	fun partidaOleadas(helper: GameTestHelper) {
@@ -676,18 +680,21 @@ class BastionGameTest {
 			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 4), UnitCount("invader_archer", 2), UnitCount("invader_wizard", 1)), batchSize = 2, batchIntervalTicks = 20))
 		val game = SiegeGames.start(SiegeGame(helper.level, map))
 		var cleared = false
+		var mages = 0
 		helper.onEachTick {
-			if (!cleared && game.invaderSpawnTicks.size == 6 && game.ticks > 61) {
+			if (!cleared && game.invaderSpawnTicks.size == 7 && game.ticks > 81) {
+				mages = game.battle.invaders.count { it is InvaderMage }
 				game.battle.invaders.forEach { it.discard() }
 				cleared = true
 			}
 		}
 		helper.succeedWhen {
 			helper.assertTrue(game.state.phase == Phase.VICTORY, "la partida está en ${game.state.phase}")
-			helper.assertTrue(game.invaderSpawnTicks == listOf(20L, 20L, 40L, 40L, 60L, 60L), "salidas en los ticks ${game.invaderSpawnTicks}; se esperaban 20, 20, 40, 40, 60, 60")
-			helper.assertTrue(game.skipped == mapOf("invader_wizard" to 1), "saltadas: ${game.skipped}")
+			helper.assertTrue(game.invaderSpawnTicks == listOf(20L, 20L, 40L, 40L, 60L, 60L, 80L), "salidas en los ticks ${game.invaderSpawnTicks}; se esperaban 20, 20, 40, 40, 60, 60, 80")
+			helper.assertTrue(game.skipped.isEmpty(), "saltadas: ${game.skipped}")
+			helper.assertTrue(mages == 1, "magos en la oleada: $mages")
 			helper.assertTrue(game.finished, "la partida no se ha cerrado")
-			report(helper, "partidaOleadas", "salidas en ${game.invaderSpawnTicks}, saltados ${game.skipped}, victoria")
+			report(helper, "partidaOleadas", "salidas en ${game.invaderSpawnTicks}, $mages mago, victoria")
 		}
 	}
 
@@ -786,6 +793,256 @@ class BastionGameTest {
 			helper.assertTrue(free.any { it.z - origin.z < 8 }, "sin límite debería picar fuera de la puerta: $free")
 			helper.assertTrue(limited.isNotEmpty() && limited.all { gate.contains(Pos(it.x.toDouble(), it.y.toDouble(), it.z.toDouble())) }, "con la zona pica fuera de la puerta: $limited")
 			report(helper, "picarSoloEnLaPuerta", "sin límite pica en z ${free.map { it.z - origin.z }.distinct()}, con la zona en z ${limited.map { it.z - origin.z }.distinct()}")
+		}
+	}
+
+	// --- El muro de la puerta y los magos (fase 4, docs/planes/muro-y-magos.md) ---
+
+	private val bricks get() = Blocks.STONE_BRICKS.defaultBlockState()
+
+	/**
+	 * Una muralla de ladrillo de lado a lado, de x 12 a x 12 + `thickness` - 1 y 4 de alto, con el hueco de la puerta
+	 * vacío (z 3..7, y 1..3). Devuelve la puerta con su muro de tablones, que levanta la partida (o `GateWalls.place`).
+	 */
+	private fun gateArena(helper: GameTestHelper, origin: BlockPos, thickness: Int, troops: List<UnitCount> = emptyList()): Gate {
+		val last = 12 + thickness - 1
+		for (x in 12..last) for (z in 0..10) for (y in 1..4) if (y == 4 || z !in 3..7) helper.level.setBlock(origin.offset(x, y, z), bricks, 2)
+		return Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, last + 2, 5),
+			walls = listOf(Wall(Pos(origin.x + 12.0, origin.y + 1.0, origin.z + 3.0), Pos(origin.x + last.toDouble(), origin.y + 3.0, origin.z + 7.0), "minecraft:dark_oak_planks")),
+			breachTroops = troops)
+	}
+
+	/** Una pared al fondo del llano (x 22): los proyectiles que pasan de largo se paran aquí y no llegan a otra prueba. */
+	private fun backstop(helper: GameTestHelper, origin: BlockPos) {
+		for (z in 0..10) for (y in 1..5) helper.level.setBlock(origin.offset(22, y, z), bricks, 2)
+	}
+
+	private fun assertNoFire(helper: GameTestHelper, origin: BlockPos) {
+		for (x in 0..22) for (z in 0..10) for (y in 1..6) helper.assertTrue(!helper.level.getBlockState(origin.offset(x, y, z)).`is`(BlockTags.FIRE), "hay fuego en $x, $y, $z")
+	}
+
+	private fun isPlank(helper: GameTestHelper, pos: BlockPos) = helper.level.getBlockState(pos).`is`(Blocks.DARK_OAK_PLANKS)
+
+	private fun mage(helper: GameTestHelper, at: BlockPos, ai: Boolean = false) =
+		BastionEntities.INVADER_WIZARD.type.spawn(helper.level, at, EntitySpawnReason.COMMAND)!!.also { it.isNoAi = !ai }
+
+	/**
+	 * La partida levanta el muro de la puerta al empezar, solo sobre aire: un bloque que ya estaba en la caja se respeta.
+	 * Con el muro puesto no hay brecha, la batalla está en asedio y el campo de flujo llega dentro pero no fuera.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 100)
+	fun muroSeLevanta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val gate = gateArena(helper, origin, thickness = 1)
+		val kept = origin.offset(12, 1, 3)
+		helper.level.setBlock(kept, Blocks.STONE.defaultBlockState(), 2)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		helper.succeedWhen {
+			helper.assertTrue(game.ticks >= 12, "esperando al muro y al campo de flujo")
+			val walls = game.walls ?: error("la partida no tiene muros")
+			for (z in 3..7) for (y in 1..3) {
+				val pos = origin.offset(12, y, z)
+				if (pos == kept) helper.assertTrue(helper.level.getBlockState(pos).`is`(Blocks.STONE), "el muro ha pisado el bloque que ya estaba")
+				else helper.assertTrue(isPlank(helper, pos), "falta el tablón de z $z, y $y")
+			}
+			helper.assertTrue(walls.total == 14 && walls.integrity == 100, "muro de ${walls.total} bloques al ${walls.integrity} %")
+			helper.assertTrue(!game.state.breached && game.battle.sieging, "brecha ${game.state.breached}, asedio ${game.battle.sieging}")
+			val flow = game.battle.flow
+			helper.assertTrue(flow.distance(origin.x + 14, origin.y + 1, origin.z + 5) >= 0, "el campo de flujo no llega dentro")
+			helper.assertTrue(flow.distance(origin.x + 10, origin.y + 1, origin.z + 5) < 0, "el campo de flujo llega fuera con el muro puesto")
+			val total = walls.total
+			game.stop(discard = true)
+			report(helper, "muroSeLevanta", "$total tablones sobre el aire, el bloque previo intacto, sin brecha")
+		}
+	}
+
+	/**
+	 * Un proyectil del mago contra el borde del muro (3 de grosor): se lleva el bloque tocado y los vecinos que son muro
+	 * (5 de la cruz de 7: los otros 2 caen fuera de la caja). Un tablón igual pegado por fuera sigue en su sitio, el resto
+	 * del muro también, y no hay fuego, con `mobGriefing` activado.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 100)
+	fun proyectilMuerdeElMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val griefing = helper.level.gameRules.get(GameRules.MOB_GRIEFING)
+		helper.level.gameRules.set(GameRules.MOB_GRIEFING, true, helper.level.server)
+		backstop(helper, origin)
+		// Sin muralla alrededor: solo el muro de la puerta, y un tablón igual pegado a su borde, fuera de la caja.
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, 16, 5),
+			walls = listOf(Wall(Pos(origin.x + 12.0, origin.y + 1.0, origin.z + 3.0), Pos(origin.x + 14.0, origin.y + 3.0, origin.z + 7.0), "minecraft:dark_oak_planks")))
+		val battle = flatBattle(helper, origin)
+		val walls = GateWalls(helper.level, listOf(gate)).also { battle.walls = it }
+		val total = walls.place()
+		val outside = origin.offset(12, 2, 2)
+		helper.level.setBlock(outside, Blocks.DARK_OAK_PLANKS.defaultBlockState(), 2)
+		val caster = mage(helper, origin.offset(4, 1, 3)).also { battle.add(it) }
+		val hit = origin.offset(12, 2, 3)
+		val bitten = setOf(hit, hit.east(), hit.above(), hit.below(), hit.south())
+		var bolt: ArcaneBolt? = null
+		helper.onEachTick {
+			if (helper.tick == 5L) bolt = ArcaneMagic.launch(caster, Vec3.atCenterOf(hit).subtract(BoltShot.origin(caster))) ?: error("no se pudo lanzar el proyectil")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(bolt?.isRemoved == true, "el proyectil sigue en vuelo")
+			for (x in 12..14) for (z in 3..7) for (y in 1..3) {
+				val pos = origin.offset(x, y, z)
+				if (pos in bitten) helper.assertTrue(helper.level.getBlockState(pos).isAir, "sigue en pie el bloque de la cruz en $x, $y, $z")
+				else helper.assertTrue(isPlank(helper, pos), "se ha roto un bloque de fuera de la cruz en $x, $y, $z")
+			}
+			helper.assertTrue(isPlank(helper, outside), "se ha roto el tablón de fuera del muro")
+			helper.assertTrue(total == 45 && walls.remaining() == 40, "quedan ${walls.remaining()} de $total")
+			assertNoFire(helper, origin)
+			caster.discard()
+			helper.level.gameRules.set(GameRules.MOB_GRIEFING, griefing, helper.level.server)
+			report(helper, "proyectilMuerdeElMuro", "5 bloques del muro en cruz; el tablón de fuera y el resto, intactos; sin fuego")
+		}
+	}
+
+	/**
+	 * La explosión del proyectil hiere al aliado que está a un bloque del impacto y no al invasor que está igual de
+	 * cerca; no rompe ni los tablones ni la piedra de alrededor, ni prende fuego, con `mobGriefing` activado.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 100)
+	fun explosionHiereSoloAlEnemigo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val griefing = helper.level.gameRules.get(GameRules.MOB_GRIEFING)
+		helper.level.gameRules.set(GameRules.MOB_GRIEFING, true, helper.level.server)
+		backstop(helper, origin)
+		// Un pilar de tablones (no es muro de ninguna puerta) entre dos de piedra.
+		val pillar = (1..3).map { origin.offset(12, it, 5) }
+		pillar.forEach { helper.level.setBlock(it, Blocks.OAK_PLANKS.defaultBlockState(), 2) }
+		val stone = listOf(4, 6).flatMap { z -> (1..3).map { origin.offset(13, it, z) } }
+		stone.forEach { helper.level.setBlock(it, Blocks.STONE.defaultBlockState(), 2) }
+		val ally = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(11, 1, 6), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val invader = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(11, 1, 4), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val caster = mage(helper, origin.offset(4, 1, 5))
+		var bolt: ArcaneBolt? = null
+		helper.onEachTick {
+			if (helper.tick == 5L) bolt = ArcaneMagic.launch(caster, Vec3.atCenterOf(pillar[0]).subtract(BoltShot.origin(caster))) ?: error("no se pudo lanzar el proyectil")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(bolt?.isRemoved == true, "el proyectil sigue en vuelo")
+			helper.assertTrue(ally.health < ally.maxHealth, "la explosión no ha herido al aliado")
+			helper.assertTrue(invader.health == invader.maxHealth, "la explosión ha herido al invasor: ${invader.health} de ${invader.maxHealth}")
+			helper.assertTrue(pillar.all { helper.level.getBlockState(it).`is`(Blocks.OAK_PLANKS) }, "la explosión ha roto tablones")
+			helper.assertTrue(stone.all { helper.level.getBlockState(it).`is`(Blocks.STONE) }, "la explosión ha roto piedra")
+			assertNoFire(helper, origin)
+			val lost = ally.maxHealth - ally.health
+			listOf(ally, invader, caster).forEach { it.discard() }
+			helper.level.gameRules.set(GameRules.MOB_GRIEFING, griefing, helper.level.server)
+			report(helper, "explosionHiereSoloAlEnemigo", "el aliado pierde ${"%.1f".format(lost)}; el invasor, nada; ningún bloque roto ni fuego")
+		}
+	}
+
+	/**
+	 * Partida con tres magos y ningún soldado ante una puerta cerrada por un muro de 3 de grosor, y un soldado aliado
+	 * dentro, a un lado de la puerta (fuera de la línea de los proyectiles). Mientras la puerta está cerrada, los magos
+	 * solo disparan al muro (al punto de mira común) y abren brecha ellos solos en 60 s o menos. Con la brecha de la
+	 * partida dejan el muro: entran y disparan al aliado, que pierde vida. No se rompe ni un ladrillo de la muralla, no hay
+	 * fuego y nadie se teletransporta.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1800)
+	fun magosAbrenElMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		backstop(helper, origin)
+		val gate = gateArena(helper, origin, thickness = 3)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5), at(origin, 2, 3), at(origin, 2, 7)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_wizard", 3)), batchSize = 3, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val ally = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(19, 1, 9), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; game.battle.add(it) }
+		val last = HashMap<Int, Vec3>()
+		fun mages() = game.battle.invaders.filterIsInstance<InvaderMage>()
+		var wallShots = 0
+		var breachTick = -1L
+		var healthAtBreach = 0f
+		helper.onEachTick {
+			for (m in game.battle.invaders) {
+				last[m.id]?.let { if (m.position().distanceToSqr(it) > 1.5 * 1.5) helper.fail("El mago ha saltado de $it a ${m.position()} en un tick") }
+				last[m.id] = m.position()
+			}
+			if (!game.state.breached) {
+				wallShots = mages().sumOf { it.bolt.wallShots }
+				if (mages().any { it.bolt.shots > it.bolt.wallShots }) helper.fail("un mago ha disparado a una unidad con la puerta cerrada")
+			} else if (breachTick < 0) {
+				breachTick = game.ticks
+				healthAtBreach = ally.health
+				helper.assertTrue(breachTick <= 20 + 1200, "la brecha ha tardado más de 60 s")
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.breached, "la puerta sigue cerrada (muro al ${game.walls?.integrity} %, $wallShots proyectiles)")
+			helper.assertTrue(wallShots > 0, "brecha sin proyectiles contra el muro")
+			helper.assertTrue(game.battle.breached && !game.battle.sieging, "la batalla sigue en asedio tras la brecha")
+			val unitShots = mages().sumOf { it.bolt.shots - it.bolt.wallShots }
+			helper.assertTrue(unitShots > 0 && ally.health < healthAtBreach, "tras la brecha, $unitShots proyectiles a unidades y el aliado con ${ally.health} de $healthAtBreach")
+			helper.assertTrue(mages().sumOf { it.bolt.wallShots } == wallShots, "siguen disparando al muro tras la brecha")
+			for (x in 12..14) for (z in 0..10) for (y in 1..4) if (y == 4 || z !in 3..7) {
+				helper.assertTrue(helper.level.getBlockState(origin.offset(x, y, z)).`is`(Blocks.STONE_BRICKS), "falta un ladrillo de la muralla en $x, $y, $z")
+			}
+			assertNoFire(helper, origin)
+			val left = game.walls?.integrity
+			game.stop(discard = true)
+			ally.discard()
+			// La oleada sale en el tick 20 de la partida: el tiempo de la brecha se cuenta desde ahí.
+			report(helper, "magosAbrenElMuro", "brecha a los ${"%.1f".format((breachTick - 20) / 20.0)} s de salir, con $wallShots proyectiles; quedaba el $left % del muro; " +
+				"después, $unitShots proyectiles al aliado; muralla intacta, sin fuego")
+		}
+	}
+
+	/**
+	 * Sin muro, el mago dispara a los defensores con la cadencia de las unidades: con el director, hiere al soldado aliado
+	 * que tiene a tiro, carga 20 ticks antes de la primera suelta y luego suelta cada 3-5 s (60-100 ticks, con 2 de margen).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 500)
+	fun magoTrasLaBrecha(helper: GameTestHelper) {
+		val origin = flat(helper)
+		backstop(helper, origin)
+		val battle = flatBattle(helper, origin)
+		val caster = mage(helper, origin.offset(4, 1, 5), ai = true).also { battle.add(it) }
+		val target = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(14, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true; battle.add(it) }
+		BattleDirector.start(battle)
+		val shots = ArrayList<Long>()
+		var hits = 0
+		var health = target.health
+		helper.onEachTick {
+			if (caster.bolt.shots > shots.size) shots.add(helper.tick)
+			if (target.health < health) hits++
+			health = target.health
+		}
+		helper.succeedWhen {
+			helper.assertTrue(hits >= 3, "solo $hits aciertos (${caster.bolt.shots} sueltas)")
+			helper.assertTrue(shots.first() >= ArcherTiming.DRAW_TICKS, "primera suelta en el tick ${shots.first()}, sin cargar")
+			val gaps = shots.zipWithNext { a, b -> (b - a).toInt() }
+			helper.assertTrue(gaps.all { it in 59..101 }, "intervalos $gaps fuera de 60-100")
+			helper.assertTrue(caster.bolt.wallShots == 0, "ha disparado al muro sin muro")
+			val lost = target.maxHealth - target.health
+			BattleDirector.stop(battle)
+			listOf(caster, target).forEach { it.discard() }
+			report(helper, "magoTrasLaBrecha", "$hits aciertos de ${shots.size} sueltas, ${"%.1f".format(lost)} de daño, intervalos $gaps ticks")
+		}
+	}
+
+	/**
+	 * La tropa de brecha sube desde el valle (Limbers, 2026-12-06): un soldado pica la puerta y, al abrirse, los 3 de la
+	 * tropa nacen en los puntos de salida de la oleada, fuera de la muralla, no dentro. Cuentan para la oleada.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600)
+	fun tropaDeBrechaSubeDesdeElValle(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val gate = gateArena(helper, origin, thickness = 1, troops = listOf(UnitCount("invader_soldier", 3)))
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5), at(origin, 2, 3)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		helper.succeedWhen {
+			helper.assertTrue(game.state.breached, "la puerta sigue cerrada")
+			helper.assertTrue(game.breachTroopSpawns.size == 3, "han salido ${game.breachTroopSpawns.size} de 3 de la tropa de brecha")
+			helper.assertTrue(game.breachTroopSpawns.all { it.x < origin.x + 6 }, "alguno ha nacido lejos de los puntos de salida: ${game.breachTroopSpawns}")
+			helper.assertTrue(game.invaderSpawnTicks.size == 4 && game.state.phase == Phase.WAVE, "${game.invaderSpawnTicks.size} invasores, fase ${game.state.phase}")
+			val spawns = game.breachTroopSpawns.map { "${it.blockX - origin.x},${it.blockZ - origin.z}" }
+			game.stop(discard = true)
+			report(helper, "tropaDeBrechaSubeDesdeElValle", "los 3 de la tropa nacen fuera, en $spawns")
 		}
 	}
 

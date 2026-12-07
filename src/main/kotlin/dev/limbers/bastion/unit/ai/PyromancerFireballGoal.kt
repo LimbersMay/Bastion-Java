@@ -11,8 +11,8 @@ import java.util.EnumSet
 /**
  * Lanzar la bola de fuego del pirómano aliado (`AllyBolt`). Con un enemigo vivo a su alcance (3D; mayor tras la
  * brecha), a la vista y con la línea de la bola libre de bloques y de aliados (`Pyromancy.canHit`), se para, lo mira,
- * carga [CHARGE_TICKS] como el Ghast y suelta. Entre sueltas espera lo que diga la ficha: de 3 a 4 s, contando la
- * carga (la misma cuenta que el arco, `ArcherTiming`: la carga del Ghast dura lo mismo que tensar un arco).
+ * carga como el Ghast y suelta. Entre sueltas espera lo que diga la ficha: de 3 a 4 s, contando la carga
+ * (`BoltCharge`).
  *
  * Perder el tiro o cambiar de blanco a mitad de carga la cancela, pero no adelanta la siguiente suelta: la espera
  * desde la última sigue corriendo.
@@ -22,17 +22,7 @@ class PyromancerFireballGoal(private val caster: SiegeUnit) : Goal() {
 	/** La ficha de disparo, leída al usarla (el juego crea las tareas antes de que la criatura tenga su ficha). */
 	private val ranged: Ranged get() = caster.unit.ranged ?: error("${caster.unit.id} no tiene ficha de disparo")
 
-	/**
-	 * Tick (de la criatura) desde el que puede empezar a cargar: la última suelta más el intervalo menos la carga. Se
-	 * cuenta con el reloj y no con un contador de la tarea, para que la espera siga corriendo aunque se quede sin tiro.
-	 */
-	private var readyAt = 0
-
-	/** Tick en que empezó a cargar; -1, sin cargar. */
-	private var chargeStart = -1
-
-	/** A quién va la carga: si el director le da otro blanco, empieza otra vez. */
-	private var chargeTarget: LivingEntity? = null
+	private val charge = BoltCharge(caster)
 
 	/** Sueltas, para las pruebas y el registro. */
 	var shots = 0
@@ -74,29 +64,14 @@ class PyromancerFireballGoal(private val caster: SiegeUnit) : Goal() {
 		caster.navigation.stop()
 	}
 
-	/** Sin tiro se cancela la carga; la espera desde la última suelta sigue corriendo (`readyAt`). */
-	override fun stop() {
-		chargeStart = -1
-		chargeTarget = null
-		caster.isAggressive = false
-	}
+	/** Sin tiro se cancela la carga; la espera desde la última suelta sigue corriendo. */
+	override fun stop() = charge.cancel()
 
 	override fun tick() {
 		val target = caster.target ?: return
 		caster.navigation.stop()
 		caster.lookControl.setLookAt(target, 30f, 30f)
-		val now = caster.tickCount
-		if (chargeStart >= 0 && target !== chargeTarget) chargeStart = -1
-		if (chargeStart < 0) {
-			if (now < readyAt) return
-			chargeStart = now
-			chargeTarget = target
-			caster.isAggressive = true
-		}
-		if (now - chargeStart < CHARGE_TICKS) return
-		chargeStart = -1
-		chargeTarget = null
-		caster.isAggressive = false
+		if (!charge.tick(target)) return
 		// Al soltar se mira otra vez, sin la caché: alguien puede haberse cruzado en los últimos ticks.
 		if (!target.isAlive || !inRange(target) || !Pyromancy.canHit(caster, target)) {
 			clear = false
@@ -105,11 +80,11 @@ class PyromancerFireballGoal(private val caster: SiegeUnit) : Goal() {
 		}
 		Pyromancy.shoot(caster, target) ?: return
 		shots++
-		readyAt = now + ArcherTiming.drawDelay(ArcherTiming.intervalTicks(ranged, caster.random.nextDouble()))
+		charge.released(ArcherTiming.intervalTicks(ranged, caster.random.nextDouble()))
 	}
 
 	companion object {
-		/** Carga antes de soltar, la del Ghast (`Ghast.GhastShootFireballGoal`: suelta a los 20 ticks). */
-		const val CHARGE_TICKS = ArcherTiming.DRAW_TICKS
+		/** Carga antes de soltar, la del Ghast. */
+		const val CHARGE_TICKS = BoltCharge.CHARGE_TICKS
 	}
 }

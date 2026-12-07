@@ -43,8 +43,19 @@ class UnitsTest {
 		assertEquals(40.0, r.radius(breached = true))
 		// Sin alcance aparte, el mismo antes y después de la brecha.
 		assertEquals(24.0, Units.ALLY_ARCHER.ranged!!.radius(breached = true))
-		// El mago invasor aún no tiene proyectil.
-		assertNull(Units.INVADER_WIZARD.ranged)
+	}
+
+	@Test
+	fun `el mago de Bedrock dispara mas despacio a las unidades que al muro`() {
+		val m = Units.INVADER_WIZARD
+		assertEquals(listOf(48.0, 2.0, 0.24), listOf(m.health, m.damage, m.speed))
+		val r = m.ranged!!
+		assertEquals(listOf(16.0, 6.0), listOf(r.radius(breached = false), r.damage))
+		assertEquals(16.0, r.radius(breached = true))
+		assertEquals(listOf(2.0, 3.0), listOf(r.minInterval(breached = false), r.maxInterval(breached = false)))
+		assertEquals(listOf(3.0, 5.0), listOf(r.minInterval(breached = true), r.maxInterval(breached = true)))
+		// Sin intervalo aparte, el mismo antes y después de la brecha.
+		assertEquals(3.0, Units.ALLY_PYROMANCER.ranged!!.minInterval(breached = true))
 	}
 
 	@Test
@@ -53,7 +64,9 @@ class UnitsTest {
 		assertThrows<IllegalArgumentException> { UnitDef("a", Side.ALLY, Role.MELEE, 10.0, 1.0, 0.2, "minecraft:stick", 0) }
 		assertThrows<IllegalArgumentException> { UnitDef("a", Side.ALLY, Role.ARCHER, 10.0, 1.0, 0.2, "minecraft:bow", 1) }
 		assertThrows<IllegalArgumentException> { UnitDef("a", Side.ALLY, Role.MELEE, 10.0, 1.0, 0.2, "minecraft:stick", 1, ranged = Ranged(1.0, 2.0, 10.0, 1.0)) }
+		assertThrows<IllegalArgumentException> { UnitDef("a", Side.INVADER, Role.CASTER, 10.0, 1.0, 0.2, "minecraft:stick", 1) }
 		assertThrows<IllegalArgumentException> { Ranged(1.0, 2.0, 32.0, 6.0, breachRadius = 20.0) }
+		assertThrows<IllegalArgumentException> { Ranged(1.0, 2.0, 32.0, 6.0, breachMinInterval = 3.0, breachMaxInterval = 2.0) }
 	}
 }
 

@@ -8,6 +8,7 @@ import dev.limbers.bastion.game.SiegeGames
 import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.unit.Archery
 import dev.limbers.bastion.unit.BastionEntities
+import dev.limbers.bastion.unit.BlastRing
 import net.fabricmc.api.ModInitializer
 import net.minecraft.resources.Identifier
 import org.slf4j.LoggerFactory
@@ -21,6 +22,7 @@ object Bastion : ModInitializer {
 
 	override fun onInitialize() {
 		BastionEntities.initialize()
+		BlastRing.register()
 		Archery.register()
 		BastionMaps.register()
 		BastionCommands.register()

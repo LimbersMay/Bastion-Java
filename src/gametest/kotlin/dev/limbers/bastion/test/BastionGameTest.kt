@@ -4,6 +4,7 @@ import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.director.Battle
 import dev.limbers.bastion.director.BattleDirector
 import dev.limbers.bastion.unit.AllyBolt
+import dev.limbers.bastion.unit.BoltBlast
 import dev.limbers.bastion.unit.ArcaneBolt
 import dev.limbers.bastion.unit.ArcaneMagic
 import dev.limbers.bastion.unit.Archery
@@ -47,6 +48,15 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.entity.EntitySpawnReason
+import net.minecraft.world.entity.EntityType
+import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.entity.Mob
+import net.minecraft.world.entity.decoration.ItemFrame
+import net.minecraft.network.protocol.game.ServerboundPlayerLoadedPacket
+import dev.limbers.bastion.unit.Bolt
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.decoration.ArmorStand
+import dev.limbers.bastion.core.unit.AreaDamage
 import net.minecraft.world.level.GameType
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
@@ -412,6 +422,9 @@ class BastionGameTest {
 		}
 		helper.succeedWhen {
 			helper.assertTrue(hits.size >= 3, "solo ${hits.size} aciertos (${pyro.fireball.shots} sueltas)")
+			// El golpe directo (6) y la explosión llegan en el mismo tick: el juego no los suma, se queda con el mayor
+			// (docs/planes/dano-en-area.md). Aquí la explosión queda por debajo de 6 (estalla en el cuerpo, a más de un
+			// bloque de sus pies), así que cada bola quita justo 6; sumados serían 7 o más (la explosión quita al menos 1).
 			helper.assertTrue(hits.all { abs(it - AllyBolt.DAMAGE) < 0.01f }, "daño por bola distinto de ${AllyBolt.DAMAGE}: $hits")
 			helper.assertTrue(shots.first() >= ArcherTiming.DRAW_TICKS, "primera suelta en el tick ${shots.first()}, sin cargar")
 			val gaps = shots.zipWithNext { a, b -> (b - a).toInt() }
@@ -929,6 +942,9 @@ class BastionGameTest {
 		helper.onEachTick {
 			if (helper.tick == 5L) bolt = ArcaneMagic.launch(caster, Vec3.atCenterOf(hit).subtract(BoltShot.origin(caster))) ?: error("no se pudo lanzar el proyectil")
 			for (e in helper.level.getEntitiesOfClass(FallingBlockEntity::class.java, area)) {
+				// Solo los que nacen en la cruz mordida: la caja es tan grande que alcanza los escombros de las pruebas
+				// que corren a la vez al lado (los magos que abren el muro).
+				if (e !in debris && e.position().distanceTo(Vec3.atCenterOf(hit)) > 2.0) continue
 				val f = debris.getOrPut(e) { Flight(e.position(), e.y, e.x) }
 				f.top = maxOf(f.top, e.y)
 				f.farthest = minOf(f.farthest, e.x)
@@ -987,6 +1003,116 @@ class BastionGameTest {
 			listOf(ally, invader, caster).forEach { it.discard() }
 			helper.level.gameRules.set(GameRules.MOB_GRIEFING, griefing, helper.level.server)
 			report(helper, "explosionHiereSoloAlEnemigo", "el aliado pierde ${"%.1f".format(lost)}; el invasor, nada; ningún bloque roto ni fuego")
+		}
+	}
+
+	/**
+	 * El daño de la explosión se reparte (Limbers, 2026-12-08), en los dos bandos. Caen cuatro proyectiles de verdad al
+	 * suelo, cada uno en el centro de una escena:
+	 *
+	 * - del mago, con un aliado solo a un bloque y un jugador en creativo al otro lado (no recibe daño, así que no cuenta);
+	 * - del mago, con tres aliados a un bloque, y un invasor y un aldeano también a un bloque;
+	 * - del pirómano, con un invasor solo a un bloque, un aliado al otro lado y un soporte de armadura a un bloque, que no
+	 *   se mueve (la explosión aliada no empuja objetos);
+	 * - del pirómano, con tres invasores a un bloque y un aliado también a un bloque.
+	 *
+	 * Cada solo pierde lo del juego a un bloque con potencia 1 (6,25, `AreaDamage.explosion`), y cada uno de los tres, un
+	 * tercio. Los del bando que lanza, el aldeano y el jugador en creativo, nada.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 60)
+	fun explosionSeReparte(helper: GameTestHelper) {
+		val origin = flat(helper)
+		fun <T : Mob> place(type: EntityType<T>, x: Double, z: Double) = type.spawn(helper.level, origin.offset(0, 1, 0), EntitySpawnReason.COMMAND)!!
+			.also { it.isNoAi = true; it.setPos(origin.x + x, origin.y + 1.0, origin.z + z) }
+		fun <T : Mob> ring(type: EntityType<T>, x: Double, z: Double) = listOf(x + 1 to z, x - 1 to z, x to z + 1).map { (a, b) -> place(type, a, b) }
+		val ally = BastionEntities.ALLY_SOLDIER.type
+		// Los invasores, magos: sin armadura, para comparar con la cifra del juego.
+		val invader = BastionEntities.INVADER_WIZARD.type
+		val mageAlone = place(ally, 5.5, 2.5)
+		// Un jugador de verdad en el mundo (el de `makeMockPlayer` no está en él ni tiene la invulnerabilidad del creativo),
+		// con el cliente cargado: hasta entonces el juego lo hace invulnerable a todo y no probaría nada.
+		val creative = helper.makeMockServerPlayerInLevel().also {
+			it.connection.handleAcceptPlayerLoad(ServerboundPlayerLoadedPacket())
+			it.setGameMode(GameType.CREATIVE)
+			it.setPos(origin.x + 3.5, origin.y + 1.0, origin.z + 2.5)
+		}
+		// Con `mobGriefing`, como en una partida normal: sin él, el juego ya no empuja los soportes de armadura.
+		val griefing = helper.level.gameRules.get(GameRules.MOB_GRIEFING)
+		helper.level.gameRules.set(GameRules.MOB_GRIEFING, true, helper.level.server)
+		val stand = ArmorStand(helper.level, origin.x + 4.5, origin.y + 1.0, origin.z + 9.5).also { helper.level.addFreshEntity(it) }
+		val standAt = stand.position()
+		val mageGroup = ring(ally, 15.5, 5.5)
+		val spared = listOf(place(BastionEntities.INVADER_SOLDIER.type, 15.5, 4.5), place(EntityTypes.VILLAGER, 15.5 + 0.7071, 5.5 - 0.7071),
+			place(ally, 3.5, 8.5), place(ally, 20.5, 1.5))
+		val pyroAlone = place(invader, 5.5, 8.5)
+		val pyroGroup = ring(invader, 20.5, 2.5)
+		val bolts = ArrayList<Bolt>()
+		helper.onEachTick {
+			if (helper.tick == 5L) {
+				// Cada proyectil, un bloque por encima del suelo y cayendo: choca con el suelo en el centro de su escena.
+				for ((type, x, z) in listOf(Triple(BastionEntities.ARCANE_BOLT, 4.5, 2.5), Triple(BastionEntities.ARCANE_BOLT, 15.5, 5.5),
+					Triple(BastionEntities.ALLY_BOLT, 4.5, 8.5), Triple(BastionEntities.ALLY_BOLT, 20.5, 2.5))) {
+					val bolt = type.create(helper.level, EntitySpawnReason.COMMAND)!!
+					bolt.setPos(origin.x + x, origin.y + 2.0, origin.z + z)
+					bolt.deltaMovement = Vec3(0.0, -ArcaneBolt.SPEED, 0.0)
+					helper.level.addFreshEntity(bolt)
+					bolts.add(bolt)
+				}
+			}
+		}
+		helper.succeedWhen {
+			// Unos ticks tras las explosiones (en el tick 6): el empuje mueve en los ticks siguientes.
+			helper.assertTrue(bolts.size == 4 && bolts.all { it.isRemoved } && helper.tick >= 12, "esperando a las explosiones")
+			val expected = AreaDamage.explosion(ArcaneBolt.POWER.toDouble(), 1.0, 1.0).toFloat()
+			fun lost(e: LivingEntity) = e.maxHealth - e.health
+			for ((name, alone) in listOf("aliado" to mageAlone, "invasor" to pyroAlone)) {
+				helper.assertTrue(abs(lost(alone) - expected) < 0.01f, "el $name solo pierde ${lost(alone)}, no $expected")
+			}
+			for ((name, group) in listOf("aliados" to mageGroup, "invasores" to pyroGroup)) {
+				helper.assertTrue(group.all { abs(lost(it) - expected / 3) < 0.01f }, "los tres $name no pierden ${expected / 3} cada uno: ${group.map(::lost)}")
+			}
+			helper.assertTrue(spared.all { lost(it) == 0f }, "la explosión ha herido a uno del bando que lanza o al aldeano: ${spared.map(::lost)}")
+			helper.assertTrue(creative.health == creative.maxHealth, "la explosión ha herido al jugador en creativo")
+			helper.assertTrue(stand.position().distanceTo(standAt) < 0.01, "la explosión aliada ha movido el soporte de armadura")
+			(mageGroup + pyroGroup + spared + mageAlone + pyroAlone + stand + creative).forEach { it.discard() }
+			helper.level.gameRules.set(GameRules.MOB_GRIEFING, griefing, helper.level.server)
+			report(helper, "explosionSeReparte", "solos, pierden ${"%.2f".format(lost(mageAlone))} y ${"%.2f".format(lost(pyroAlone))}; " +
+				"de tres, ${(mageGroup + pyroGroup).joinToString { "%.2f".format(lost(it)) }}; los demás, nada")
+		}
+	}
+
+	/**
+	 * La bola del pirómano también hace daño en área (Limbers, 2026-12-08): contra un invasor con otro invasor y un
+	 * aliado a su lado, una tabla y un marco en el suelo junto al blanco. Los dos invasores pierden vida; el aliado, no;
+	 * la tabla sigue en pie y el marco no se cae (la explosión aliada no empuja objetos), y no hay fuego. El reparto
+	 * exacto lo mira `explosionSeReparte`.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 100)
+	fun bolaAliadaHiereEnArea(helper: GameTestHelper) {
+		val origin = flat(helper)
+		backstop(helper, origin)
+		val plank = origin.offset(11, 1, 4)
+		helper.level.setBlock(plank, Blocks.OAK_PLANKS.defaultBlockState(), 2)
+		val frame = ItemFrame(helper.level, origin.offset(11, 1, 5), Direction.UP).also { helper.level.addFreshEntity(it) }
+		val pyro = BastionEntities.ALLY_PYROMANCER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val target = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(12, 1, 5), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val beside = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(12, 1, 6), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		val friend = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(12, 1, 4), EntitySpawnReason.COMMAND)!!.also { it.isNoAi = true }
+		var bolt: AllyBolt? = null
+		helper.onEachTick {
+			if (helper.tick == 5L) bolt = Pyromancy.shoot(pyro, target) ?: error("no se pudo lanzar la bola")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(bolt?.isRemoved == true, "la bola sigue en vuelo")
+			helper.assertTrue(target.health < target.maxHealth, "el blanco no ha perdido vida")
+			helper.assertTrue(beside.health < beside.maxHealth, "la explosión no ha herido al invasor de al lado")
+			helper.assertTrue(friend.health == friend.maxHealth, "la explosión ha herido al aliado: ${friend.health} de ${friend.maxHealth}")
+			helper.assertTrue(helper.level.getBlockState(plank).`is`(Blocks.OAK_PLANKS), "la explosión ha roto la tabla")
+			helper.assertTrue(!frame.isRemoved, "la explosión ha tirado el marco")
+			assertNoFire(helper, origin)
+			val lost = listOf(target, beside).map { it.maxHealth - it.health }
+			listOf(pyro, target, beside, friend, frame).forEach { it.discard() }
+			report(helper, "bolaAliadaHiereEnArea", "los invasores pierden ${lost.joinToString { "%.1f".format(it) }}; el aliado, nada; tabla y marco intactos; sin fuego")
 		}
 	}
 

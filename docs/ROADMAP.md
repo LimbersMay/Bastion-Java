@@ -51,6 +51,20 @@ Estas sesiones se trabajaron desde **Windows** (ver «Desarrollar en Windows», 
     proyecto y VS Code la pide con `c:` en minúscula.
   - **A mirar jugando:** si el mago convence (para hacer igual las otras 6 unidades, que además quitaría las skins de
     terceros) y los FPS con muchos magos en pantalla.
+  - **Visto por Limbers (2026-12-08):** «muchísimo mejor» que la skin con el proyectil del Ghast. Pidió el daño en área
+    repartido, abajo.
+
+- **Daño en área repartido, en los dos bandos (2026-12-08).** Plan, revisiones de Astra y medida en
+  [planes/dano-en-area.md](planes/dano-en-area.md). Limbers: el daño de la explosión se reparte entre los que
+  alcanza (la cifra del juego dividida entre las víctimas), y la bola del pirómano aliado también explota (sin romper
+  bloques ni prender fuego). Regla nueva en [AGENTS.md](../AGENTS.md).
+  - `core/unit/AreaDamage.kt` (la fórmula del juego y el reparto) y `unit/BoltBlast.kt` (la explosión de los
+    lanzadores: hiere solo al otro bando, cuenta las víctimas como el juego, no rompe nada y la aliada no empuja
+    objetos). Un anillo de polvo marca el área (morado el mago, naranja el pirómano), en un solo mensaje al cliente
+    (`unit/BlastRing.kt`).
+  - **A mirar jugando:** si el anillo gusta (se quita fácil; Limbers no lo pidió), y si el pirómano se ha vuelto
+    demasiado fuerte (el blanco solo se lleva hasta 15 si la explosión le pilla cerca de los pies; el golpe directo y
+    la explosión no se suman, el juego se queda con el mayor).
 
 - **Fase 4, bloque B: campo de asalto, escaleras y campo por zonas (2026-12-07).** Plan en
   [planes/escaleras-y-flujo.md](planes/escaleras-y-flujo.md) y revisión de Astra en

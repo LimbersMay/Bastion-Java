@@ -17,6 +17,8 @@ object BastionClient : ClientModInitializer {
 		EntityRenderers.register(BastionEntities.ALLY_BOLT) { ThrownItemRenderer(it, 1.5f, true) }
 		// El proyectil del mago, con su modelo propio.
 		EntityRenderers.register(BastionEntities.ARCANE_BOLT, ::ArcaneBoltRenderer)
+		// El anillo que marca el área de sus explosiones.
+		BlastRingClient.register()
 	}
 
 	private fun <T : SiegeUnit> register(r: BastionEntities.Registered<T>) {

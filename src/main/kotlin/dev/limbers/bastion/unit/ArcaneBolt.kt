@@ -7,7 +7,6 @@ import com.geckolib.animation.AnimationController
 import com.geckolib.animation.RawAnimation
 import com.geckolib.util.GeckoLibUtil
 import dev.limbers.bastion.core.unit.Side
-import dev.limbers.bastion.world.Debris
 import dev.limbers.bastion.world.GateWalls
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
@@ -17,16 +16,10 @@ import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
 import net.minecraft.core.particles.DustParticleOptions
 import net.minecraft.core.particles.ParticleOptions
-import net.minecraft.world.level.BlockGetter
-import net.minecraft.world.level.Explosion
-import net.minecraft.world.level.ExplosionDamageCalculator
 import net.minecraft.world.level.Level
-import net.minecraft.world.level.block.state.BlockState
-import net.minecraft.world.level.material.FluidState
 import net.minecraft.world.phys.BlockHitResult
 import net.minecraft.world.phys.EntityHitResult
 import net.minecraft.world.phys.HitResult
-import java.util.Optional
 
 /**
  * El proyectil arcano del mago invasor (`arcane_bolt` de Bedrock, docs/planes/muro-y-magos.md). Vuela recto a [SPEED]
@@ -35,10 +28,11 @@ import java.util.Optional
  * 1. Quita [DAMAGE] (daño de proyectil, antes de armadura) a la criatura que toca, si no es un invasor.
  * 2. **Muerde el muro de la puerta** (`GateWalls.bite`): el bloque tocado y sus 6 vecinos, solo los del muro. También
  *    si chocó con alguien pegado al muro, como en Bedrock.
- * 3. **Explota** con potencia [POWER], la de la bola del Ghast: hiere y empuja a los aliados y jugadores cercanos, pero
- *    **no rompe bloques ni prende fuego** (Limbers, 2026-12-06: en Bedrock rompía madera del castillo, y en Java el
- *    fuego se extiende por la madera). A los invasores no les hace daño, como en Bedrock, pero los empuja como a
- *    cualquiera: es lo que hace una explosión del juego.
+ * 3. **Explota** con potencia [POWER], la de la bola del Ghast (`BoltBlast`): hiere a los aliados y jugadores
+ *    cercanos con el daño **repartido** entre los que alcanza (Limbers, 2026-12-08) y empuja a todos, pero **no rompe
+ *    bloques ni prende fuego** (Limbers, 2026-12-06: en Bedrock rompía madera del castillo, y en Java el fuego se
+ *    extiende por la madera). A los invasores no les hace daño, como en Bedrock, pero los empuja como a cualquiera: es
+ *    lo que hace una explosión del juego. El anillo morado marca el área.
  *
  * Se ve como un orbe arcano con esquirlas que giran (modelo propio de GeckoLib, docs/planes/identidad-mago.md) y deja
  * una estela morada: así se distingue de la bola aliada.
@@ -74,37 +68,18 @@ class ArcaneBolt(type: EntityType<out ArcaneBolt>, level: Level) : Bolt(type, le
 		val at = hitResult.location
 		val block = if (hitResult is BlockHitResult) hitResult.blockPos else BlockPos.containing(at)
 		walls?.bite(block, this)
-		level.explode(this, damageSources().explosion(this, getOwner()), Blast, at.x, at.y, at.z, POWER, false, Level.ExplosionInteraction.NONE)
-	}
-
-	/**
-	 * La explosión: sin bloques rotos, y sin herir a los invasores ni a lo que no es una criatura. El empuje es el del
-	 * juego para todos, también para los invasores (una explosión empuja aunque no hiera), salvo para los escombros.
-	 */
-	private object Blast : ExplosionDamageCalculator() {
-		/** Resistencia que corta cada rayo de la explosión en su primer paso. */
-		private val SOLID: Optional<Float> = Optional.of(Float.MAX_VALUE)
-
-		override fun shouldBlockExplode(explosion: Explosion, level: BlockGetter, pos: BlockPos, state: BlockState, power: Float): Boolean = false
-
-		/**
-		 * El juego lanza siempre sus 1.352 rayos para buscar qué bloques romper, aunque la explosión no rompa ninguno
-		 * (`ServerExplosion.calculateExplodedPositions`): con resistencia infinita, cada rayo acaba en su primer paso. El
-		 * daño y el empuje no usan estos rayos (`getSeenPercent`).
-		 */
-		override fun getBlockExplosionResistance(explosion: Explosion, level: BlockGetter, pos: BlockPos, state: BlockState, fluid: FluidState): Optional<Float> = SOLID
-
-		override fun shouldDamageEntity(explosion: Explosion, entity: Entity): Boolean = entity is LivingEntity && entity !is ArmorStand && !isInvader(entity)
-
-		/** A los escombros que acaba de arrancar no los empuja otra vez: ya salen con su velocidad (`Debris`). */
-		override fun getKnockbackMultiplier(entity: Entity): Float = if (Debris.isDebris(entity)) 0f else super.getKnockbackMultiplier(entity)
+		// Solo a los defensores: tropas aliadas y jugadores (ni aldeanos, ni animales, ni soportes).
+		BoltBlast.explode(this, level, at, POWER, COLOR, pushesObjects = true) { AllyBolt.isFriend(it) }
 	}
 
 	companion object {
 		private val SPIN = RawAnimation.begin().thenLoop("misc.idle")
 
-		/** El color del cristal del bastón, algo más grande que el polvo de redstone. */
-		private val TRAIL = DustParticleOptions(0xB04CFF, 1.4f)
+		/** El color del cristal del bastón: la estela y el anillo de la explosión. */
+		private const val COLOR = 0xB04CFF
+
+		/** La estela, algo más grande que el polvo de redstone. */
+		private val TRAIL = DustParticleOptions(COLOR, 1.4f)
 
 		/** Daño al que toca, el del `arcane_bolt` de Bedrock. */
 		const val DAMAGE = 6.0f

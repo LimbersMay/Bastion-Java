@@ -13,6 +13,7 @@ import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.InvaderMage
 import dev.limbers.bastion.unit.SiegeUnit
+import dev.limbers.bastion.world.Debris
 import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.core.unit.Side
 import dev.limbers.bastion.core.unit.ArcherTiming
@@ -52,6 +53,8 @@ import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.tags.BlockTags
+import net.minecraft.world.entity.item.FallingBlockEntity
+import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.level.block.LadderBlock
@@ -897,6 +900,57 @@ class BastionGameTest {
 			caster.discard()
 			helper.level.gameRules.set(GameRules.MOB_GRIEFING, griefing, helper.level.server)
 			report(helper, "proyectilMuerdeElMuro", "5 bloques del muro en cruz; el tablón de fuera y el resto, intactos; sin fuego")
+		}
+	}
+
+	/**
+	 * Los bloques que muerde el proyectil salen volando como escombros (`Debris`) y se deshacen al caer: salen los 6 de
+	 * la cruz que son muro, con su etiqueta; todos se separan hacia el lado del disparo (-X), al menos la mitad más de un
+ * bloque (los que tienen muro encima y debajo se apoyan enseguida), y alguno salta; todos desaparecen, no se ha
+	 * colocado ningún tablón fuera del muro y no hay objetos sueltos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 160)
+	fun escombrosSaltanDelMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		backstop(helper, origin)
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, 16, 5),
+			walls = listOf(Wall(Pos(origin.x + 12.0, origin.y + 1.0, origin.z + 3.0), Pos(origin.x + 14.0, origin.y + 3.0, origin.z + 7.0), "minecraft:dark_oak_planks")))
+		val battle = flatBattle(helper, origin)
+		val walls = GateWalls(helper.level, listOf(gate)).also { battle.walls = it }
+		walls.place()
+		val caster = mage(helper, origin.offset(4, 1, 5)).also { battle.add(it) }
+		val hit = origin.offset(12, 2, 5)
+		// Toda la arena y más: un escombro que saliera de una caja pequeña se daría por desaparecido.
+		val area = AABB.encapsulatingFullBlocks(origin.offset(-16, -4, -16), origin.offset(40, 24, 28))
+		var bolt: ArcaneBolt? = null
+		// Cada escombro: dónde nació, lo más alto y lo más lejos hacia el mago (-X) que ha llegado.
+		class Flight(val start: Vec3, var top: Double, var farthest: Double)
+		val debris = HashMap<FallingBlockEntity, Flight>()
+		helper.onEachTick {
+			if (helper.tick == 5L) bolt = ArcaneMagic.launch(caster, Vec3.atCenterOf(hit).subtract(BoltShot.origin(caster))) ?: error("no se pudo lanzar el proyectil")
+			for (e in helper.level.getEntitiesOfClass(FallingBlockEntity::class.java, area)) {
+				val f = debris.getOrPut(e) { Flight(e.position(), e.y, e.x) }
+				f.top = maxOf(f.top, e.y)
+				f.farthest = minOf(f.farthest, e.x)
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(bolt?.isRemoved == true, "el proyectil sigue en vuelo")
+			helper.assertTrue(walls.remaining() == 39, "quedan ${walls.remaining()} bloques del muro (deberían faltar los 6 de la cruz que son muro)")
+			helper.assertTrue(debris.size == 6, "han salido ${debris.size} escombros, no 6")
+			helper.assertTrue(debris.keys.all { Debris.isDebris(it) }, "un escombro sin su etiqueta")
+			helper.assertTrue(debris.keys.all { it.isRemoved }, "quedan escombros en el aire")
+			helper.assertTrue(debris.values.any { it.top - it.start.y >= 0.5 }, "ningún escombro ha saltado: ${debris.values.map { "%.2f".format(it.top - it.start.y) }}")
+			helper.assertTrue(debris.values.all { it.start.x - it.farthest >= 0.2 } && debris.values.count { it.start.x - it.farthest >= 1.0 } >= 3,
+				"los escombros no salen hacia el lado del disparo: ${debris.values.map { "%.2f".format(it.start.x - it.farthest) }}")
+			helper.assertTrue(helper.level.getEntitiesOfClass(ItemEntity::class.java, area).isEmpty(), "los escombros han soltado objetos")
+			var planks = 0
+			for (x in 0..24) for (y in 1..8) for (z in 0..12) if (isPlank(helper, origin.offset(x, y, z))) planks++
+			helper.assertTrue(planks == 39, "hay $planks tablones: algún escombro se ha colocado")
+			caster.discard()
+			val rise = debris.values.maxOf { it.top - it.start.y }
+			val reach = debris.values.maxOf { it.start.x - it.farthest }
+			report(helper, "escombrosSaltanDelMuro", "6 escombros; suben hasta ${"%.1f".format(rise)} y llegan a ${"%.1f".format(reach)} bloques; al caer no se colocan ni sueltan nada")
 		}
 	}
 

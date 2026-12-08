@@ -1,6 +1,8 @@
 package dev.limbers.bastion.unit
 
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.entity.Entity
+import dev.limbers.bastion.world.Debris
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.projectile.hurtingprojectile.Fireball
 import net.minecraft.world.level.Level
@@ -15,6 +17,8 @@ import net.minecraft.world.phys.HitResult
  * - No está encendido: no prende la TNT ni las fogatas.
  * - Al chocar con un bloque, el juego no le hace nada (ni campanas, ni dianas, ni macetas rotas).
  * - Desaparece al primer choque, después de [impact].
+ * - Atraviesa los escombros del muro en el aire (`Debris`): el juego deja golpear a los bloques que caen, y si no, la
+ *   siguiente suelta contra el muro chocaría con los escombros de la anterior.
  */
 abstract class Bolt(type: EntityType<out Bolt>, level: Level) : Fireball(type, level) {
 	init {
@@ -30,6 +34,8 @@ abstract class Bolt(type: EntityType<out Bolt>, level: Level) : Fireball(type, l
 	override fun shouldBurn(): Boolean = false
 
 	override fun onHitBlock(hitResult: BlockHitResult) {}
+
+	override fun canHitEntity(entity: Entity): Boolean = !Debris.isDebris(entity) && super.canHitEntity(entity)
 
 	/** Lo que hace al chocar además del daño al que toca (`onHitEntity`), justo antes de desaparecer. */
 	protected open fun impact(level: ServerLevel, hitResult: HitResult) {}

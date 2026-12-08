@@ -124,15 +124,16 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	}
 
 	/**
-	 * Un proyectil ha chocado en `hit`: rompe los bloques de muro de su alrededor (cruz de 7, `WallLogic.bitePositions`),
-	 * con el sonido y las partículas de rotura del juego y sin soltar objetos. Devuelve cuántos ha roto.
+	 * Un proyectil ha chocado en `hit`: arranca los bloques de muro de su alrededor (cruz de 7, `WallLogic.bitePositions`)
+	 * y salen volando como escombros (`Debris`), con el sonido y las partículas de rotura del juego y sin soltar objetos.
+	 * Devuelve cuántos ha roto.
 	 */
 	fun bite(hit: BlockPos, by: Entity?): Int {
 		var broken = 0
 		for (p in WallLogic.bitePositions(Cell(hit.x, hit.y, hit.z), boxes)) {
 			val section = sections.firstOrNull { it.box.contains(p.x, p.y, p.z) && isWall(it, p.x, p.y, p.z) } ?: continue
 			val at = BlockPos(p.x, p.y, p.z)
-			if (!level.destroyBlock(at, false, by)) continue
+			if (!Debris.blast(level, at, by)) continue
 			broken++
 			onBreak?.invoke(at)
 		}

@@ -1,6 +1,13 @@
 package dev.limbers.bastion.unit
 
+import com.geckolib.animatable.GeoEntity
+import com.geckolib.animatable.instance.AnimatableInstanceCache
+import com.geckolib.animatable.manager.AnimatableManager
+import com.geckolib.animation.AnimationController
+import com.geckolib.animation.RawAnimation
+import com.geckolib.util.GeckoLibUtil
 import dev.limbers.bastion.core.unit.Side
+import dev.limbers.bastion.world.Debris
 import dev.limbers.bastion.world.GateWalls
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
@@ -8,8 +15,8 @@ import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.decoration.ArmorStand
-import net.minecraft.world.item.ItemStack
-import net.minecraft.world.item.Items
+import net.minecraft.core.particles.DustParticleOptions
+import net.minecraft.core.particles.ParticleOptions
 import net.minecraft.world.level.BlockGetter
 import net.minecraft.world.level.Explosion
 import net.minecraft.world.level.ExplosionDamageCalculator
@@ -33,18 +40,26 @@ import java.util.Optional
  *    fuego se extiende por la madera). A los invasores no les hace daño, como en Bedrock, pero los empuja como a
  *    cualquiera: es lo que hace una explosión del juego.
  *
- * Se ve como una carga de viento, a juego con la vara de breeze del mago: así se distingue de la bola aliada.
+ * Se ve como un orbe arcano con esquirlas que giran (modelo propio de GeckoLib, docs/planes/identidad-mago.md) y deja
+ * una estela morada: así se distingue de la bola aliada.
  */
-class ArcaneBolt(type: EntityType<out ArcaneBolt>, level: Level) : Bolt(type, level) {
+class ArcaneBolt(type: EntityType<out ArcaneBolt>, level: Level) : Bolt(type, level), GeoEntity {
+	private val animations: AnimatableInstanceCache = GeckoLibUtil.createInstanceCache(this)
+
 	/**
 	 * Los muros que muerde: los de la batalla de quien lo lanzó. No se guarda con el mundo: un proyectil que sobreviva
 	 * a una recarga explota sin morder.
 	 */
 	var walls: GateWalls? = null
 
-	init {
-		if (!level.isClientSide) item = ItemStack(Items.WIND_CHARGE)
+	override fun getAnimatableInstanceCache(): AnimatableInstanceCache = animations
+
+	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
+		controllers.add(AnimationController<ArcaneBolt>("spin") { it.setAndContinue(SPIN) })
 	}
+
+	/** La estela: polvo morado en vez del humo de las bolas del juego. */
+	override fun getTrailParticle(): ParticleOptions = TRAIL
 
 	override fun onHitEntity(hitResult: EntityHitResult) {
 		super.onHitEntity(hitResult)
@@ -64,7 +79,7 @@ class ArcaneBolt(type: EntityType<out ArcaneBolt>, level: Level) : Bolt(type, le
 
 	/**
 	 * La explosión: sin bloques rotos, y sin herir a los invasores ni a lo que no es una criatura. El empuje es el del
-	 * juego para todos, también para los invasores: una explosión empuja aunque no hiera.
+	 * juego para todos, también para los invasores (una explosión empuja aunque no hiera), salvo para los escombros.
 	 */
 	private object Blast : ExplosionDamageCalculator() {
 		/** Resistencia que corta cada rayo de la explosión en su primer paso. */
@@ -80,9 +95,17 @@ class ArcaneBolt(type: EntityType<out ArcaneBolt>, level: Level) : Bolt(type, le
 		override fun getBlockExplosionResistance(explosion: Explosion, level: BlockGetter, pos: BlockPos, state: BlockState, fluid: FluidState): Optional<Float> = SOLID
 
 		override fun shouldDamageEntity(explosion: Explosion, entity: Entity): Boolean = entity is LivingEntity && entity !is ArmorStand && !isInvader(entity)
+
+		/** A los escombros que acaba de arrancar no los empuja otra vez: ya salen con su velocidad (`Debris`). */
+		override fun getKnockbackMultiplier(entity: Entity): Float = if (Debris.isDebris(entity)) 0f else super.getKnockbackMultiplier(entity)
 	}
 
 	companion object {
+		private val SPIN = RawAnimation.begin().thenLoop("misc.idle")
+
+		/** El color del cristal del bastón, algo más grande que el polvo de redstone. */
+		private val TRAIL = DustParticleOptions(0xB04CFF, 1.4f)
+
 		/** Daño al que toca, el del `arcane_bolt` de Bedrock. */
 		const val DAMAGE = 6.0f
 

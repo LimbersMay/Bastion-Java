@@ -5,6 +5,13 @@ import dev.limbers.bastion.unit.ai.ApproachGateGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
 import dev.limbers.bastion.unit.ai.MageBoltGoal
 import dev.limbers.bastion.unit.ai.ShoreEscapeGoal
+import com.geckolib.animatable.GeoEntity
+import com.geckolib.animatable.instance.AnimatableInstanceCache
+import com.geckolib.animatable.manager.AnimatableManager
+import com.geckolib.animation.AnimationController
+import com.geckolib.animation.RawAnimation
+import com.geckolib.animation.`object`.PlayState
+import com.geckolib.util.GeckoLibUtil
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.goal.FloatGoal
@@ -18,8 +25,13 @@ import net.minecraft.world.level.Level
  * (`ArcaneBolt`) hasta abrir brecha; con la puerta abierta avanza con la oleada y dispara a los defensores que tiene a
  * tiro. No pica ni pone escaleras, y no pelea cuerpo a cuerpo: sigue disparando aunque lo tenga encima (su explosión
  * no le hiere), como en Bedrock.
+ *
+ * Tiene modelo y animaciones propios (GeckoLib, docs/planes/identidad-mago.md): anda o reposa, alza el bastón mientras
+ * carga (`isAggressive`, que el juego ya manda al cliente) y lo bate al soltar (`release`, que dispara `ArcaneMagic`).
  */
-class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef) : Invader(type, level, unit) {
+class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef) : Invader(type, level, unit), GeoEntity {
+	private val animations: AnimatableInstanceCache = GeckoLibUtil.createInstanceCache(this)
+
 	/** Su proyectil. `lateinit` sin valor inicial: `registerGoals` se llama desde el constructor del juego. */
 	lateinit var bolt: MageBoltGoal
 		private set
@@ -48,7 +60,27 @@ class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef
 		})
 	}
 
+	override fun getAnimatableInstanceCache(): AnimatableInstanceCache = animations
+
+	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
+		controllers.add(AnimationController<InvaderMage>("base") { it.setAndContinue(if (it.isMoving) WALK else IDLE) })
+		controllers.add(AnimationController<InvaderMage>("crystal") { it.setAndContinue(CRYSTAL) })
+		// El último: lo que anima (brazos, bastón) pisa a lo de `base` mientras carga o suelta.
+		controllers.add(AnimationController<InvaderMage>(CAST_CONTROLLER) { if (it.animatable().isAggressive) it.setAndContinue(CHARGE) else PlayState.STOP }
+			.triggerableAnim(RELEASE, CAST))
+	}
+
 	companion object {
+		/** El controlador de la carga y el nombre de la animación de soltar, para `triggerAnim`. */
+		const val CAST_CONTROLLER = "cast"
+		const val RELEASE = "release"
+
+		private val IDLE = RawAnimation.begin().thenLoop("misc.idle")
+		private val WALK = RawAnimation.begin().thenLoop("move.walk")
+		private val CRYSTAL = RawAnimation.begin().thenLoop("misc.crystal")
+		private val CHARGE = RawAnimation.begin().thenPlayAndHold("attack.charge")
+		private val CAST = RawAnimation.begin().thenPlay("attack.cast")
+
 		fun createAttributes(unit: UnitDef): AttributeSupplier.Builder = attributes(unit, followRange = 48.0)
 	}
 }

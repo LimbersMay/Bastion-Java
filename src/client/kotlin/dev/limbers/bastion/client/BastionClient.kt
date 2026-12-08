@@ -9,13 +9,14 @@ import net.minecraft.client.renderer.entity.ThrownItemRenderer
 /** Punto de entrada del cliente: dibujo, modelos y teclas. */
 object BastionClient : ClientModInitializer {
 	override fun onInitializeClient() {
-		// Cada unidad, con el modelo de jugador y las skins de su ficha (`<id>_<n>.png`).
-		for (r in BastionEntities.ALL) register(r)
+		// Cada unidad, con el modelo de jugador y las skins de su ficha (`<id>_<n>.png`), salvo las de modelo propio.
+		for (r in BastionEntities.ALL) if (r !== BastionEntities.INVADER_WIZARD) register(r)
+		EntityRenderers.register(BastionEntities.INVADER_WIZARD.type, ::InvaderMageRenderer)
 		// La bola del pirómano, como la del Ghast (`EntityRenderers`: carga ígnea a escala 3 y siempre iluminada), a la
 		// mitad: su caja es la mitad de grande.
 		EntityRenderers.register(BastionEntities.ALLY_BOLT) { ThrownItemRenderer(it, 1.5f, true) }
-		// El proyectil del mago, al mismo tamaño, con el objeto que lleva (`ArcaneBolt`: una carga de viento).
-		EntityRenderers.register(BastionEntities.ARCANE_BOLT) { ThrownItemRenderer(it, 1.5f, true) }
+		// El proyectil del mago, con su modelo propio.
+		EntityRenderers.register(BastionEntities.ARCANE_BOLT, ::ArcaneBoltRenderer)
 	}
 
 	private fun <T : SiegeUnit> register(r: BastionEntities.Registered<T>) {

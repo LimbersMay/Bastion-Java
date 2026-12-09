@@ -1,43 +1,56 @@
 # Reglas de trabajo en Bastion (Java)
 
-Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes (salvo Codex, abajo), sin atribución a
-Claude (ni línea `Co-Authored-By` en los commits ni en los PR), nunca commit en `main` ni con `git add -A` o
-`git add .` (archivos por nombre), y respuestas en español.
+Se suman a las globales de Limbers (`~/.claude/CLAUDE.md`): sin subagentes (salvo los workflows de abajo), sin
+atribución a Claude (ni línea `Co-Authored-By` en los commits ni en los PR), nunca commit en `main` ni con
+`git add -A` o `git add .` (archivos por nombre), y respuestas en español.
 
 **Commits sin preguntar (Limbers, 2026-12-06):** en este proyecto los commits se hacen sin pedirle OK, con el resto
-de reglas (rama propia, `./gradlew build` y GameTests en verde, revisión de Codex si hay código). **Push, PR y merge,
-solo cuando él lo pida.**
+de reglas (rama propia, `./gradlew build` y GameTests en verde, revisión por workflow si hay código). **Push, PR y
+merge, solo cuando él lo pida.**
 
-## Codex (permitido por Limbers, 2026-12-06; reparto ampliado el mismo día)
+## Modelos y workflows (Limbers, 2026-12-06; sustituye al reparto con Codex)
 
-En este proyecto se puede usar Codex (el plugin de Codex de Claude Code) como única excepción a «sin subagentes».
-El reparto busca **ahorrar Opus**: Codex hace el trabajo pesado de leer e investigar, y Claude no lo repite.
+La cuenta de Claude de este proyecto tiene cupo de sobra y la de Codex, mucho menos: el trabajo lo hace Claude y
+Astra queda fuera.
 
-- **Diseño (Astra: `--model gpt-6.2-astra --effort high`, solo lectura):** para cada pieza nueva, Astra lee
-  Bedrock, las fuentes del juego y el código, y propone el plan (clases, pruebas, riesgos y preguntas para
-  Limbers). Debe citar los archivos y líneas que leyó y el porqué de cada decisión, para poder comprobarlo sin
-  repetir su investigación. Claude no hace un plan paralelo: comprueba el de Astra contra estas reglas (realismo,
-  sin teletransportes, cifras del juego), se lo explica a Limbers en palabras llanas y **Limbers decide**.
-- **Diagnósticos difíciles** (Astra, solo lectura): por ejemplo, picos de rendimiento.
-- **Revisor** (Astra): antes de proponer un commit con código, Codex revisa los cambios. Lo que encuentre se
-  comprueba antes de tocar nada, y se le cuenta a Limbers qué se arregló y qué se descartó.
-- **Tareas sueltas y bien delimitadas** (Codex escribiendo): por ejemplo, portar un módulo de lógica pura de
-  Bedrock con sus pruebas. Su trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
-- **Claude:** comprueba los planes, habla con Limbers, escribe el pegamento con el juego, lanza pruebas y juego,
-  mide y pone al día la documentación.
-- **Los planes y revisiones de Astra se guardan** en [docs/planes/](docs/planes/), uno por pieza, con la fecha y
-  lo que se hizo con ellos, para tenerlos de referencia (Limbers, 2026-12-06).
-- **Cómo llamar a Astra.** El CLI está en `~/.local/bin/codex` (la terminal puede no tenerlo en el `PATH`). En
-  segundo plano y con la salida a un archivo:
+- **Modelo principal: Fable 5.2 con esfuerzo `high`**, que diseña e implementa en la misma sesión (cada traspaso
+  entre modelos pierde detalle). Si el cupo aprieta, Opus 5.5 con `/model`.
+- **Diseño en modo plan, pieza a pieza.** Para cada pieza nueva, Claude lee Bedrock, las fuentes del juego y el
+  código, y propone el plan: clases, pruebas, riesgos y preguntas para Limbers, con los archivos y líneas que leyó
+  y el porqué de cada decisión. Lo comprueba contra estas reglas (realismo, sin teletransportes, cifras del juego),
+  se lo explica en palabras llanas y **Limbers decide**.
+- **Workflows (subagentes de Claude): la única excepción a «sin subagentes», y solo para estos tres usos**, sin
+  preguntar antes:
+  1. **Revisión antes de cada commit con código:** revisores con enfoques distintos (errores, estas reglas,
+     rendimiento) y una comprobación de lo que encuentren. Lo que quede se comprueba antes de tocar nada, y se le
+     cuenta a Limbers qué se arregló y qué se descartó.
+  2. **Portar módulos de lógica pura de Bedrock** con sus pruebas JUnit, cuando son varios e independientes. Su
+     trabajo se revisa y se prueba (`./gradlew build`) antes de juntarlo.
+  3. **Diseños con varias formas de hacerlo:** varias propuestas, puntuadas, y Limbers elige.
+
+  Para cualquier otro uso, se pregunta antes y se dice el coste. Menos de 10 agentes por workflow. Los agentes
+  heredan el modelo de la sesión (con Fable, cada uno cuesta lo de Fable): los pasos mecánicos, con Opus 5.5.
+- **Lo que no se reparte:** el pegamento con el juego, lanzar el servidor y el cliente, las GameTests y las
+  medidas. Solo hay un servidor de desarrollo, y varios `./gradlew` a la vez en el mismo PC se estorban.
+- **Los subagentes no deciden:** el diseño y las fases los decide Limbers. Las reglas de este archivo valen igual
+  para lo que hagan: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
+- **Los planes y revisiones se guardan** en [docs/planes/](docs/planes/), uno por pieza, con la fecha y lo que se
+  hizo con ellos, para tenerlos de referencia (Limbers, 2026-12-06).
+
+### Codex, en reserva
+
+Astra (`--model gpt-6.2-astra --effort high`) hizo los planes y revisiones hasta el 2026-12-06 (los que hay en
+`docs/planes/`). Ya no se usa por defecto; solo si Limbers lo pide.
+
+- **Cómo llamarlo.** El CLI está en `~/.local/bin/codex` (la terminal puede no tenerlo en el `PATH`). En segundo
+  plano y con la salida a un archivo:
   `PATH="$HOME/.local/bin:$PATH" node ~/.claude/plugins/cache/openai-codex/codex/1.0.6/scripts/codex-companion.mjs task --fresh --model gpt-6.2-astra --effort high "$(cat encargo.md)" > salida.txt 2>&1`.
   La respuesta va tras la línea «Turn completed». **Una tarea a la vez:** dos a la vez fallaron.
   En el PC de Windows el plugin está en `C:/Users/limbe/.claude/plugins/...` (aunque la sesión corra con otro usuario)
   y el CLI en `C:/Users/limbe/AppData/Roaming/npm` (eso, en el `PATH`).
-- **Cupo de Codex:** si dice «You've hit your usage limit», Limbers tiene dos cuentas. `tools/codex-cuenta.sh`
-  (copia de `~/.local/bin/codex-cuenta`) guarda y cambia la sesión: `lista`, `usar <nombre>`, `nueva <nombre>`.
-  Cambiar de cuenta es cosa suya: díselo y que lo haga él.
-- **Codex no decide:** el diseño y las fases los decide Limbers. Las reglas de este archivo valen igual para lo
-  que haga Codex: sin commits, push ni subidas de versión, y sin tocar el proyecto de Bedrock.
+- **Cupo:** si dice «You've hit your usage limit», Limbers tiene dos cuentas. `tools/codex-cuenta.sh` (copia de
+  `~/.local/bin/codex-cuenta`) guarda y cambia la sesión: `lista`, `usar <nombre>`, `nueva <nombre>`. Cambiar de
+  cuenta es cosa suya: díselo y que lo haga él.
 
 ## Con Limbers
 
@@ -46,9 +59,9 @@ El reparto busca **ahorrar Opus**: Codex hace el trabajo pesado de leer e invest
 - Lo que busca es **realismo**: que la invasión se sienta real. Ante dos soluciones, prefiere la que hace que las
   unidades actúen por sí mismas (colocar, picar, remar) frente a la que el juego hace por ellas (teletransportar,
   poner bloques mágicamente, empujar). Si no hay más remedio que hacer trampa, se dice y se pregunta.
-- **Con la decisión tomada, el plan de Astra se implementa sin volver a preguntar** (Limbers, 2026-12-06). Solo se
+- **Con la decisión tomada, el plan aprobado se implementa sin volver a preguntar** (Limbers, 2026-12-06). Solo se
   pregunta si hace falta de verdad: una trampa inevitable, una decisión de diseño nueva o algo que contradiga lo que
-  él decidió. Las dudas de Astra se resuelven con la cifra del juego o de Bedrock, y se le cuenta después.
+  él decidió. Las dudas del plan se resuelven con la cifra del juego o de Bedrock, y se le cuenta después.
 - **Cifras del juego por defecto** (2026-11-07): picar tarda lo que a un jugador con esa herramienta, los daños y
   alcances parten de vanilla o de Bedrock. Nada de factores inventados sin preguntar.
 - **Solo los enemigos destruyen** (2026-12-06): ninguna unidad o arma aliada rompe ni quema bloques (el pirómano

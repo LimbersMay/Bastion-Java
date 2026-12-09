@@ -1,0 +1,44 @@
+{
+	"format_version": "1.8.0",
+	"animations": {
+		"misc.idle": {
+			"animation_length": 1.0,
+			"bones": {
+				"core": {
+					"rotation": {
+						"0.0": [
+							0,
+							0,
+							0
+						],
+						"1.0": [
+							360,
+							0,
+							360
+						]
+					}
+				},
+				"shards": {
+					"rotation": {
+						"0.0": [
+							0,
+							0,
+							0
+						],
+						"0.5": [
+							0,
+							180,
+							0
+						],
+						"1.0": [
+							0,
+							360,
+							0
+						]
+					}
+				}
+			},
+			"loop": true
+		}
+	}
+}

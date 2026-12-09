@@ -29,3 +29,6 @@ Thumbs.db
 
 # Mundos y mapas de terceros (Stonehill, Old Fallen Castle...): sin licencia para redistribuirlos
 *.mcworld
+
+# Caché de Python de los generadores (tools/modelos)
+__pycache__/

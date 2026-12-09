@@ -61,8 +61,11 @@ Astra (`--model gpt-6.2-astra --effort high`) hizo también los planes hasta el 
   él decidió. Las dudas del plan se resuelven con la cifra del juego o de Bedrock, y se le cuenta después.
 - **Cifras del juego por defecto** (2026-11-07): picar tarda lo que a un jugador con esa herramienta, los daños y
   alcances parten de vanilla o de Bedrock. Nada de factores inventados sin preguntar.
-- **Solo los enemigos destruyen** (2026-12-06): ninguna unidad o arma aliada rompe ni quema bloques (el pirómano
-  aliado dispara sin explosión ni fuego). La destrucción es de los invasores (picar, magos contra el muro).
+- **Solo los enemigos destruyen** (2026-12-06): ninguna unidad o arma aliada rompe ni quema bloques (la bola del
+  pirómano aliado explota para hacer daño en área, pero sin romper bloques ni prender fuego, 2026-12-08). La
+  destrucción es de los invasores (picar, magos contra el muro).
+- **El daño en área se reparte** entre los que alcanza (Limbers, 2026-12-08), en los dos bandos: la cifra del juego
+  dividida entre las víctimas, no la cifra entera a cada una.
 - **Tras cada cambio en el juego, cierra el cliente de desarrollo que lanzaste y vuelve a lanzarlo** con la última
   versión, para que pruebe sin hacer nada (`./gradlew runClient --args="--quickPlayMultiplayer localhost:25565
   --username Limbers"`, con el servidor de desarrollo en marcha; ver «Al retomar» del ROADMAP). Si él abrió un

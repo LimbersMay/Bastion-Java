@@ -37,7 +37,13 @@ object ArcaneMagic {
 	/** Suelta un proyectil hacia el punto `spot` (el muro). */
 	fun shootAt(caster: SiegeUnit, spot: Vec3): ArcaneBolt? = launch(caster, spot.subtract(BoltShot.origin(caster)))
 
-	/** Suelta un proyectil en la dirección `direction`. Muerde los muros de la batalla de quien lo lanza. */
+	/**
+	 * Suelta un proyectil en la dirección `direction`, con el sonido del conjuro del evocador. Muerde los muros de la
+	 * batalla de quien lo lanza. El mago bate el bastón (su animación de soltar).
+	 */
 	fun launch(caster: SiegeUnit, direction: Vec3): ArcaneBolt? =
-		BoltShot.launch(caster, BastionEntities.ARCANE_BOLT, direction, ArcaneBolt.SPEED, SoundEvents.BREEZE_SHOOT)?.also { it.walls = caster.battle?.walls }
+		BoltShot.launch(caster, BastionEntities.ARCANE_BOLT, direction, ArcaneBolt.SPEED, SoundEvents.EVOKER_CAST_SPELL)?.also {
+			it.walls = caster.battle?.walls
+			(caster as? InvaderMage)?.triggerAnim(InvaderMage.CAST_CONTROLLER, InvaderMage.RELEASE)
+		}
 }

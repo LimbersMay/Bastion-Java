@@ -5,17 +5,19 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-06. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+*Última actualización: 2026-12-08. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
-zonas). **Falta que Limbers los juegue.** Esta sesión se trabajó desde **Windows** (ver «Desarrollar en Windows»,
-abajo).*
+zonas) → `feature/identidad-mago` (**el mago con modelo propio** y los escombros). **Falta que Limbers los juegue.**
+Estas sesiones se trabajaron desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
 - **Reparto (Limbers, 2026-12-06 y 07):** Fable 5.2 en `high` como modelo principal, plan escrito por pieza pero
   sin parada para aprobarlo (solo se le pregunta lo que es decisión suya), **sin workflows** y **Astra como
   revisor**. Ver [AGENTS.md](../AGENTS.md), «Modelos y reparto».
 
 - **Para la próxima sesión:**
+  0. **Lo que diga Limbers del mago propio** (abajo): si convence, el mismo camino para las otras unidades; pendiente
+     del mago, que la cabeza siga la mirada.
   1. **Lo que diga Limbers tras jugar los bloques A y B.** Lo que hay que mirar, en sus apartados, abajo. La duda
      grande del A: los soldados abren la puerta antes de que los magos lleguen a dispararle.
   2. **Bloque C, sin empezar** (Limbers pidió el 2026-12-07 cerrar la sesión con el B): las unidades aliadas reparan
@@ -33,6 +35,36 @@ abajo).*
      Java hace falta»). La **Fase 6** espera a su decisión sobre los barcos.
   6. **Pendiente, sin prisa:** la medida del arreglo del arroyo en el PC de Arch. **Visto y sin arreglar:** el
      pirómano del patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+
+- **Identidad propia del mago invasor (2026-12-08).** Plan, medidas y revisión de Astra en
+  [planes/identidad-mago.md](planes/identidad-mago.md). Limbers (2026-12-08): el desarrollo se sentía monótono porque
+  todas las unidades eran «jugadores con otra skin» con objetos del juego. Decidió probar con **una sola unidad
+  completamente propia** antes de seguir, con el arte hecho por Claude.
+  - **Modelo y animaciones propios con GeckoLib**: túnica con runas que brillan, capucha con los ojos brillando en la
+    sombra, barba, bastón con un cristal que flota y gira. Reposo, andar, cargar (alza el bastón durante los 20 ticks
+    de carga) y soltar (lo bate hacia delante). El proyectil es un orbe con esquirlas que giran y estela morada.
+  - **Escombros**: los bloques que muerde el proyectil salen volando hacia fuera del cráter y se deshacen al caer
+    (`world/Debris.kt`), sin colocarse ni soltar objetos.
+  - **El arte sale de generadores** (`tools/modelos/*.py`, Python sin dependencias), revisados en **Blockbench con su
+    MCP** (`blockbench-mcp-plugin`, en `http://localhost:3000/bb-mcp`; en Claude Code, `claude mcp add blockbench
+    --transport http http://localhost:3000/bb-mcp`). Ojo en Windows: la configuración local se guarda por ruta del
+    proyecto y VS Code la pide con `c:` en minúscula.
+  - **A mirar jugando:** si el mago convence (para hacer igual las otras 6 unidades, que además quitaría las skins de
+    terceros) y los FPS con muchos magos en pantalla.
+  - **Visto por Limbers (2026-12-08):** «muchísimo mejor» que la skin con el proyectil del Ghast. Pidió el daño en área
+    repartido, abajo.
+
+- **Daño en área repartido, en los dos bandos (2026-12-08).** Plan, revisiones de Astra y medida en
+  [planes/dano-en-area.md](planes/dano-en-area.md). Limbers: el daño de la explosión se reparte entre los que
+  alcanza (la cifra del juego dividida entre las víctimas), y la bola del pirómano aliado también explota (sin romper
+  bloques ni prender fuego). Regla nueva en [AGENTS.md](../AGENTS.md).
+  - `core/unit/AreaDamage.kt` (la fórmula del juego y el reparto) y `unit/BoltBlast.kt` (la explosión de los
+    lanzadores: hiere solo al otro bando, cuenta las víctimas como el juego, no rompe nada y la aliada no empuja
+    objetos). Un anillo de polvo marca el área (morado el mago, naranja el pirómano), en un solo mensaje al cliente
+    (`unit/BlastRing.kt`).
+  - **A mirar jugando:** si el anillo gusta (se quita fácil; Limbers no lo pidió), y si el pirómano se ha vuelto
+    demasiado fuerte (el blanco solo se lleva hasta 15 si la explosión le pilla cerca de los pies; el golpe directo y
+    la explosión no se suman, el juego se queda con el mayor).
 
 - **Fase 4, bloque B: campo de asalto, escaleras y campo por zonas (2026-12-07).** Plan en
   [planes/escaleras-y-flujo.md](planes/escaleras-y-flujo.md) y revisión de Astra en

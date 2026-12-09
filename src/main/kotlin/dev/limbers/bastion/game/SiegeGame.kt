@@ -13,11 +13,13 @@ import dev.limbers.bastion.core.game.SiegeEffect
 import dev.limbers.bastion.core.game.SiegeEvent
 import dev.limbers.bastion.core.game.SiegeState
 import dev.limbers.bastion.core.game.WaveStall
+import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.map.SpawnCells
 import dev.limbers.bastion.core.map.MapDef
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostAssignment
 import dev.limbers.bastion.core.map.Wall
+import dev.limbers.bastion.core.map.Wave
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wave.SpawnOrder
 import dev.limbers.bastion.core.wave.WavePlan
@@ -29,6 +31,7 @@ import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.InvaderArcher
 import dev.limbers.bastion.unit.SiegeUnit
+import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.world.LevelCells
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -101,14 +104,24 @@ class SiegeGame(
 
 	private val gateWalls: List<Wall> = map.gates.flatMap { it.walls }
 
+	/** Los muros de las puertas sobre el mundo: la partida los levanta al empezar (`finishStart`). Nulo: mapa sin muros. */
+	val walls: GateWalls? = GateWalls(level, map.gates).takeUnless { it.isEmpty }
+
 	/** Donde los invasores pueden picar: los muros de la puerta y las zonas de asedio del mapa. */
 	private val digBoxes = gateWalls.map { it.box } + map.digZones
 
 	/**
-	 * Si se vigila la puerta. Los muros de puerta del mapa los pondrá la partida al empezar (fase 4); hasta entonces, en
-	 * el mundo tal cual la puerta suele estar abierta, y una puerta abierta desde el principio no es una brecha.
+	 * Si se vigila la puerta: hay muro y, con él levantado, la puerta queda cerrada. Si aun con el muro hay paso (un
+	 * mapa mal medido), la puerta está abierta desde el principio y eso no es una brecha.
 	 */
 	private var watchGate = false
+
+	/** La tropa de brecha ya ha sido llamada (sale una vez por partida), o espera a que empiece la oleada. */
+	private var breachTroopsCalled = false
+	private var breachTroopsWaiting: Gate? = null
+
+	/** Dónde nació cada invasor de la tropa de brecha, para las pruebas. */
+	val breachTroopSpawns = ArrayList<Pos>()
 
 	/** Dónde nace cada invasor de la tanda: así no salen unos encima de otros (`SpawnCells`). */
 	private val spawnCells = SpawnCells()
@@ -166,6 +179,9 @@ class SiegeGame(
 			}
 		}
 		val tCheck = System.nanoTime()
+		// El muro, antes que el campo de flujo: con él puesto, el campo ya no llega de fuera al patio.
+		walls?.let { Bastion.LOGGER.info("[bastion] Partida en ${map.id}: muro de la puerta levantado, ${it.place()} bloques") }
+		battle.walls = walls
 		startFlow()
 		val tFlow = System.nanoTime()
 		clearLeftovers()
@@ -174,11 +190,11 @@ class SiegeGame(
 		// 36 ms en un tick en Stonehill.
 		allyQueue.addAll(map.allies)
 		BattleDirector.start(battle)
-		val opening = gateOpening()
-		watchGate = gateWalls.isNotEmpty() && opening == null
+		val opening = walls?.opening()
+		watchGate = walls != null && opening == null
 		// Con la puerta ya abierta, la batalla empieza como tras una brecha (el pirómano, a su alcance de combate).
 		battle.breached = opening != null
-		if (opening != null) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la puerta ya está abierta (hueco en ${opening.toShortString()}); no se vigila")
+		if (opening != null) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la puerta ya está abierta (hueco en ${opening.at.toShortString()}); no se vigila")
 		apply(Siege.step(state, SiegeEvent.Start, config))
 		updateBar()
 		fun ms(a: Long, b: Long) = (b - a) / 1_000_000
@@ -230,8 +246,12 @@ class SiegeGame(
 				apply(Siege.step(state, SiegeEvent.WaveCleared, config))
 			}
 		}
-		if (watchGate && !state.breached && ticks % 20 == 0L) gateOpening()?.let {
-			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: hueco en la puerta en ${it.toShortString()}")
+		// La brecha se mira cada segundo (los soldados pican) y en cuanto un proyectil ha roto muro.
+		val w = walls
+		val bitten = w?.takeChange() == true
+		if (w != null && watchGate && !state.breached && (bitten || ticks % 20 == 0L)) w.opening()?.let {
+			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: hueco en la puerta ${it.gate.id} en ${it.at.toShortString()}; quedaba el ${w.integrity} % del muro")
+			breachedGate = it.gate
 			apply(Siege.step(state, SiegeEvent.GateDestroyed, config))
 		}
 		if (ticks % 10 == 0L) updateBar()
@@ -288,6 +308,8 @@ class SiegeGame(
 			if (BastionEntities.byId(order.unit) == null) skipped.merge(order.unit, 1, Int::plus) else pending.add(ticks + order.delayTicks to order)
 		}
 		waveTotal = pending.size
+		// Si la puerta se abrió fuera de una oleada, la tropa de brecha sale con esta.
+		breachTroopsWaiting?.let { callBreachTroops(it) }
 		battle.pendingMelee = meleePending()
 		reserve = map.reinforcements?.reservePerWave ?: 0
 		nextReinforcement = ticks + ticks(map.reinforcements?.everySeconds ?: 0.0)
@@ -301,7 +323,41 @@ class SiegeGame(
 		// El campo nuevo se calcula en varios ticks; mientras, siguen con el anterior.
 		startFlow()
 		title("", "¡Han abierto la puerta!")
+		val gate = breachedGate ?: map.gates.firstOrNull() ?: return
+		if (state.phase == Phase.WAVE) callBreachTroops(gate) else breachTroopsWaiting = gate
 	}
+
+	/** La puerta por la que se ha abierto la brecha (lo apunta `tick` al ver el hueco). */
+	private var breachedGate: Gate? = null
+
+	/**
+	 * La tropa de brecha de esa puerta (`Gate.breachTroops`): una vez por partida, sale por los puntos de aparición del
+	 * mapa en tandas como las de la oleada en curso y sube andando, como el resto (Limbers, 2026-12-06; en Bedrock
+	 * aparecía dentro, detrás del muro). Cuenta para la oleada: no está vencida hasta que caiga también.
+	 */
+	private fun callBreachTroops(gate: Gate) {
+		breachTroopsWaiting = null
+		if (breachTroopsCalled) return
+		breachTroopsCalled = true
+		val current = map.waves.getOrNull(state.wave) ?: return
+		if (gate.breachTroops.isEmpty() || map.invaderSpawns.isEmpty()) return
+		val troop = Wave("Tropa de brecha", gate.breachTroops, current.batchSize, current.batchIntervalTicks)
+		var called = 0
+		for (order in WavePlan.plan(troop, map.invaderSpawns.size)) {
+			if (BastionEntities.byId(order.unit) == null) skipped.merge(order.unit, 1, Int::plus)
+			else {
+				pending.add(ticks + order.delayTicks to order)
+				breachOrders.add(order)
+				called++
+			}
+		}
+		waveTotal += called
+		battle.pendingMelee = meleePending()
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: tropa de brecha, $called invasores más salen del valle")
+	}
+
+	/** Las órdenes de aparición que son de la tropa de brecha (por identidad), para apuntar dónde nacen. */
+	private val breachOrders = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<SpawnOrder, Boolean>())
 
 	private fun end(title: String, subtitle: String) {
 		title(title, subtitle)
@@ -318,11 +374,14 @@ class SiegeGame(
 		val gate = map.gates.firstOrNull()
 		spawnCells.clear()
 		for ((_, order) in due) {
-			val invader = spawn(order.unit, spawnPoint(map.invaderSpawns[order.pointIndex])) as? Invader ?: continue
-			if (invader is InvaderArcher) {
-				// El arquero no pica: con la puerta cerrada se acerca hasta delante de ella y dispara desde fuera.
+			val at = spawnPoint(map.invaderSpawns[order.pointIndex])
+			val invader = spawn(order.unit, at) as? Invader ?: continue
+			if (breachOrders.remove(order)) breachTroopSpawns.add(at)
+			if (!invader.hasAssault) {
+				// El arquero y el mago no pican: con la puerta cerrada se acercan hasta delante de ella y disparan desde
+				// fuera (el arquero, a quien ve; el mago, al muro).
 				invader.destination = gate?.outside?.let { Vec3(it.x, it.y, it.z) }
-				invader.gate = gate?.let { Vec3(it.outside.x, it.outside.y, it.outside.z) to Vec3(it.inside.x, it.inside.y, it.inside.z) }
+				if (invader is InvaderArcher) invader.gate = gate?.let { Vec3(it.outside.x, it.outside.y, it.outside.z) to Vec3(it.inside.x, it.inside.y, it.inside.z) }
 			} else {
 				// Con la puerta cerrada no hay campo de flujo hasta él: planea su ruta hasta dentro de la puerta y la pica.
 				invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
@@ -542,31 +601,6 @@ class SiegeGame(
 		return box
 	}
 
-	/**
-	 * El hueco por donde pasa alguien en algún muro de puerta, o nulo si están cerrados. Un hueco es una columna de 2 de
-	 * alto, a ras del suelo (la fila de abajo del muro), sin nada que choque en todo el grosor del muro: un hueco en lo
-	 * alto no deja pasar a pie. El grosor es el lado horizontal más corto de la caja del muro.
-	 */
-	private fun gateOpening(): BlockPos? {
-		val pos = BlockPos.MutableBlockPos()
-		fun clear(x: Int, y: Int, z: Int) = pos.set(x, y, z).let { level.getBlockState(it).getCollisionShape(level, it).isEmpty }
-		for (wall in gateWalls) {
-			val b = wall.box
-			val alongX = (b.maxX - b.minX) >= (b.maxZ - b.minZ)
-			val faces = if (alongX) b.minX..b.maxX else b.minZ..b.maxZ
-			val depth = if (alongX) b.minZ..b.maxZ else b.minX..b.maxX
-			val y = b.minY
-			for (u in faces) {
-				val open = depth.all { d ->
-					val (x, z) = if (alongX) u to d else d to u
-					clear(x, y, z) && clear(x, y + 1, z)
-				}
-				if (open) return if (alongX) BlockPos(u, y, depth.first) else BlockPos(depth.first, y, u)
-			}
-		}
-		return null
-	}
-
 	// --- Lo que ve el jugador ---
 
 	private fun updateBar() {
@@ -588,7 +622,8 @@ class SiegeGame(
 			Phase.WAVE -> {
 				val left = battle.invaders.size + pending.count { BastionEntities.byId(it.second.unit) != null }
 				val name = map.waves[s.wave].name.ifEmpty { "Oleada" }
-				bar.setName(Component.literal("Oleada ${s.wave + 1}/${map.waves.size} ($name): quedan $left invasores · $lives" + if (s.breached) " · ¡puerta abierta!" else ""))
+				val gate = if (s.breached) " · ¡puerta abierta!" else if (watchGate) " · muro ${walls?.integrity ?: 0} %" else ""
+				bar.setName(Component.literal("Oleada ${s.wave + 1}/${map.waves.size} ($name): quedan $left invasores · $lives$gate"))
 				bar.setColor(BossEvent.BossBarColor.RED)
 				bar.setProgress(fraction(left, waveTotal))
 			}

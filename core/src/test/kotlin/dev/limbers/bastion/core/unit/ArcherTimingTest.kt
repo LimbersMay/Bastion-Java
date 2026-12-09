@@ -33,6 +33,17 @@ class ArcherTimingTest {
 	}
 
 	@Test
+	fun `the mage releases every 40 to 60 ticks at the wall and every 60 to 100 at units`() {
+		val ranged = Units.INVADER_WIZARD.ranged!!
+		assertEquals(40, ArcherTiming.intervalTicks(ranged, 0.0))
+		assertEquals(60, ArcherTiming.intervalTicks(ranged, 1.0.nextDown()))
+		assertEquals(60, ArcherTiming.intervalTicks(ranged, 0.0, breached = true))
+		assertEquals(100, ArcherTiming.intervalTicks(ranged, 1.0.nextDown(), breached = true))
+		// Sin intervalo aparte, la brecha no cambia la cadencia.
+		assertEquals(60, ArcherTiming.intervalTicks(Units.ALLY_PYROMANCER.ranged!!, 0.0, breached = true))
+	}
+
+	@Test
 	fun `the interval allows time for a full draw`() {
 		val ranged = Ranged(0.5, 0.75, 24.0, 5.0)
 		assertEquals(20, ArcherTiming.DRAW_TICKS)

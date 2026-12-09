@@ -15,16 +15,30 @@ enum class Role { MELEE, CASTER, ARCHER }
 /**
  * Ataque a distancia: segundos entre disparos (de `minInterval` a `maxInterval`, contando la carga), alcance (3D) y
  * daño de cada proyectil. `breachRadius`: alcance una vez abierta la brecha (el pirómano de Bedrock pasa de patrulla a
- * combate al abrirse la puerta); por defecto, el mismo.
+ * combate al abrirse la puerta); por defecto, el mismo. `breachMinInterval` y `breachMaxInterval`: segundos entre
+ * disparos una vez abierta (el mago de Bedrock dispara más despacio a las unidades que al muro); por defecto, los mismos.
  */
-data class Ranged(val minInterval: Double, val maxInterval: Double, val radius: Double, val damage: Double, val breachRadius: Double = radius) {
+data class Ranged(
+	val minInterval: Double,
+	val maxInterval: Double,
+	val radius: Double,
+	val damage: Double,
+	val breachRadius: Double = radius,
+	val breachMinInterval: Double = minInterval,
+	val breachMaxInterval: Double = maxInterval,
+) {
 	init {
 		require(minInterval > 0 && maxInterval >= minInterval) { "intervalo de disparo mal: $minInterval-$maxInterval s" }
+		require(breachMinInterval > 0 && breachMaxInterval >= breachMinInterval) { "intervalo de disparo tras la brecha mal: $breachMinInterval-$breachMaxInterval s" }
 		require(radius > 0 && breachRadius >= radius) { "alcance mal: $radius (tras la brecha, $breachRadius)" }
 	}
 
 	/** Alcance según si la puerta ya está abierta. */
 	fun radius(breached: Boolean): Double = if (breached) breachRadius else radius
+
+	/** Segundos mínimos y máximos entre disparos según si la puerta ya está abierta. */
+	fun minInterval(breached: Boolean): Double = if (breached) breachMinInterval else minInterval
+	fun maxInterval(breached: Boolean): Double = if (breached) breachMaxInterval else maxInterval
 }
 
 /**
@@ -54,8 +68,7 @@ data class UnitDef(
 		require(health > 0 && damage >= 0 && speed > 0) { "$id: vida, golpe y velocidad deben ser positivos" }
 		require(skins >= 1) { "$id: necesita al menos una skin" }
 		require(knockbackResistance in 0.0..1.0) { "$id: la resistencia al empuje va de 0 a 1" }
-		// Los arqueros siempre disparan; los lanzadores, en cuanto tienen su proyectil (el mago invasor aún no).
-		require(role != Role.ARCHER || ranged != null) { "$id: un arquero necesita datos de disparo" }
+		require(role == Role.MELEE || ranged != null) { "$id: quien dispara necesita datos de disparo" }
 		require(role != Role.MELEE || ranged == null) { "$id: el cuerpo a cuerpo no lleva datos de disparo" }
 	}
 }
@@ -93,8 +106,13 @@ object Units {
 
 	val INVADER_SOLDIER = UnitDef("invader_soldier", Side.INVADER, Role.MELEE, health = 40.0 * HEALTH_SCALE, damage = 9.0, speed = 0.28, weapon = "minecraft:iron_axe", skins = 5)
 
-	/** Ataca el muro hasta la brecha con un proyectil arcano que explota. */
-	val INVADER_WIZARD = UnitDef("invader_wizard", Side.INVADER, Role.CASTER, health = 24.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:breeze_rod", skins = 4)
+	/**
+	 * Mago: ataca el muro de la puerta hasta la brecha con un proyectil arcano que explota, y luego a los defensores.
+	 * Cifras del `arcane_bolt` y del `invader_wizard` de Bedrock, tal cual (Limbers, 2026-12-06): 6 al que toca, a 16
+	 * bloques, uno cada 2-3 s contra el muro y cada 3-5 s contra las unidades. El 2 es su golpe cuerpo a cuerpo.
+	 */
+	val INVADER_WIZARD = UnitDef("invader_wizard", Side.INVADER, Role.CASTER, health = 24.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:breeze_rod", skins = 4,
+		ranged = Ranged(2.0, 3.0, 16.0, 6.0, breachMinInterval = 3.0, breachMaxInterval = 5.0))
 
 	/** Cifras de Limbers (2026-11-06): flecha de 4, una cada 2-3 s, a 20 bloques. Nunca apunta al muro. */
 	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0 * HEALTH_SCALE, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 1, ranged = Ranged(2.0, 3.0, 20.0, 4.0))

@@ -28,7 +28,7 @@ data class MapDef(
 	val dimension: String = "minecraft:overworld",
 	/** El campo de batalla entero: la subida, el castillo y sus alrededores. Todo punto del mapa debe caer dentro. */
 	val area: BlockBox,
-	/** Los accesos del castillo (al menos uno), cada uno con su muro, su meta y sus tropas de brecha. */
+	/** Los accesos del castillo (al menos uno), cada uno con su muro, su meta y su tropa de brecha. */
 	val gates: List<Gate>,
 	/** Dónde aparecen los jugadores al empezar, en rotación. */
 	val playerSpawns: List<Pos>,
@@ -64,7 +64,6 @@ data class MapDef(
 		gates.forEachIndexed { i, g ->
 			add("gates[$i].outside" to g.outside)
 			add("gates[$i].inside" to g.inside)
-			add("gates[$i].breachSpawns", g.breachSpawns)
 		}
 		add("playerSpawns", playerSpawns)
 		allies.forEachIndexed { i, a -> add("allies[$i] (${a.unit})" to a.at) }
@@ -98,7 +97,9 @@ data class BlockBox(val from: Pos, val to: Pos) {
 	val maxZ: Int get() = maxOf(from.blockZ, to.blockZ)
 	val volume: Long get() = (maxX - minX + 1).toLong() * (maxY - minY + 1) * (maxZ - minZ + 1)
 
-	fun contains(p: Pos): Boolean = p.blockX in minX..maxX && p.blockY in minY..maxY && p.blockZ in minZ..maxZ
+	fun contains(p: Pos): Boolean = contains(p.blockX, p.blockY, p.blockZ)
+
+	fun contains(x: Int, y: Int, z: Int): Boolean = x in minX..maxX && y in minY..maxY && z in minZ..maxZ
 }
 
 /** Un acceso al castillo: un muro que romper y lo que pasa cuando se abre. */
@@ -111,8 +112,10 @@ data class Gate(
 	val inside: Pos,
 	/** Los tramos de muro que cierran el acceso. */
 	val walls: List<Wall>,
-	/** Puntos interiores donde aparecen las tropas de brecha cuando se abre. */
-	val breachSpawns: List<Pos> = emptyList(),
+	/**
+	 * La tropa de brecha: invasores de más que salen cuando se abre el acceso. Suben desde los puntos de aparición del
+	 * mapa, como el resto (Limbers, 2026-12-06); en Bedrock aparecían dentro, detrás del muro (`breachSpawns`).
+	 */
 	val breachTroops: List<UnitCount> = emptyList(),
 )
 

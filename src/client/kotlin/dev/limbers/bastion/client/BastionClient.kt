@@ -14,6 +14,8 @@ object BastionClient : ClientModInitializer {
 		// La bola del pirómano, como la del Ghast (`EntityRenderers`: carga ígnea a escala 3 y siempre iluminada), a la
 		// mitad: su caja es la mitad de grande.
 		EntityRenderers.register(BastionEntities.ALLY_BOLT) { ThrownItemRenderer(it, 1.5f, true) }
+		// El proyectil del mago, al mismo tamaño, con el objeto que lleva (`ArcaneBolt`: una carga de viento).
+		EntityRenderers.register(BastionEntities.ARCANE_BOLT) { ThrownItemRenderer(it, 1.5f, true) }
 	}
 
 	private fun <T : SiegeUnit> register(r: BastionEntities.Registered<T>) {

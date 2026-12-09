@@ -62,7 +62,6 @@ object MapValidator {
 				if (w.box.contains(g.inside)) err("$wl: la meta (inside) no puede quedar dentro del muro")
 				if (w.box.contains(g.outside)) err("$wl: el punto de fuera (outside) no puede quedar dentro del muro")
 			}
-			points("$label.breachSpawns", g.breachSpawns, required = g.breachTroops.isNotEmpty())
 			g.breachTroops.forEachIndexed { i, t ->
 				unit("$label.breachTroops[$i]", t.unit, Side.INVADER)
 				count("$label.breachTroops[$i].count", t.count, 1)

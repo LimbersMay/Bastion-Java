@@ -33,7 +33,8 @@
 			// en Bedrock, con el muro en x -286..-284, las explosiones volaron el poste y la brecha se abrió con solo
 			// 7 bloques rotos. Con el muro puesto no se llega a pie de fuera al patio: es el único acceso.
 			"walls": [{ "from": [-284, 125, 201], "to": [-282, 130, 212], "block": "minecraft:dark_oak_planks" }],
-			"breachSpawns": [[-290.5, 125, 204.5], [-290.5, 125, 210.5]],
+			// La tropa de brecha: al abrirse la puerta sale del valle, como el resto (en Bedrock aparecía dentro, en el
+			// pasaje; Limbers, 2026-12-06).
 			"breachTroops": [{ "unit": "invader_soldier", "count": 12 }],
 		},
 	],

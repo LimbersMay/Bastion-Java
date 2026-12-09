@@ -39,6 +39,9 @@ Ya portado:
 - **Fase 2:** `units/catalog.ts` (`core.unit.Units`, con la variación de `tools/units/generate.ts`) y
   `maps/types.ts` y `maps/validate.ts` (`core.map`), sin los campos de los parches. Stonehill, en
   `data/bastion/maps/stonehill.json`. `ally_wizard` pasa a llamarse `ally_pyromancer`.
+- **Fase 4:** `wallLogic` (`core.wall.WallLogic`, con sus 20 pruebas). De `wall.ts` y `siegeManager.ts` se lee el
+  orden (levantar el muro, punto de mira que salta cada 3 s, mordisco y brecha), que rehace `world.GateWalls`. Del
+  mapa se quita `breachSpawns`: la tropa de brecha sube desde el valle (Limbers, 2026-12-06).
 
 ## Lógica pura: se traduce a Kotlin con sus pruebas
 
@@ -58,7 +61,7 @@ pruebas a JUnit, es lo más seguro: las pruebas dicen si la traducción es corre
 | `rescueLogic.ts` (102) | Cuerno: si rodean al jugador, acuden aliados; escolta de 4 en la mano | Igual |
 | `unreachableLogic.ts` (236) | Casos de unidades a las que nadie llega: ruta a pie, guía, bajar a pelear | Portarlo **solo si hace falta**: con rutas con acciones debería sobrar casi todo |
 | `huntLogic.ts` (80) | La caza: a quién perseguir y avance por un rastro | Parte del director de invasores |
-| `wallLogic.ts` (157) | Qué bloques forman el muro, qué se lleva cada proyectil y cuándo hay hueco (brecha) | Igual |
+| `wallLogic.ts` (157) | Qué bloques forman el muro, qué se lleva cada proyectil y cuándo hay hueco (brecha) | **Portado** (2026-12-06): `core.wall.WallLogic` |
 | `intruderLogic.ts` (52) | Zona del castillo donde un monstruo del juego es intruso | Igual |
 | `game/siegeState.ts` | Fases de la partida (cuenta atrás, oleada, descanso, victoria, derrota), brecha y vidas | **Portado** (2026-12-06): `core.game.Siege` |
 | `wavePlan.ts` (62) | Qué sale en cada oleada, por dónde y cuándo | **Portado** (2026-12-06): `core.wave.WavePlan`, con el cálculo de refuerzos de `digLogic` |
@@ -105,7 +108,7 @@ En especial, no se rehacen: marcadores (`bastion:waypoint`), etiquetas como filt
   - 15 soldados + 5 magos + 5 arqueros;
   - 34 + 6 + 6;
   - 52 + 8 + 8;
-  - 12 de tropa de brecha.
+  - 12 de tropa de brecha (en Bedrock aparecían dentro, tras el muro; en Java suben desde el valle).
 - **Refuerzos aliados:** 30 por oleada, con un mínimo de 12 en el campo. De cada 10: 5 soldados, 2 guerreros, 2
   arqueros y 1 pirómano.
 - **Tope de magos:** 1 de cada 4.
@@ -135,7 +138,9 @@ En especial, no se rehacen: marcadores (`bastion:waypoint`), etiquetas como filt
 - Aliados inmunes al fuego, no a las explosiones.
 - Pirómanos escasos: unos 8-10 de cada 80 unidades.
 - Los soldados derriban paredes solo en la zona del castillo, ni el puente ni la orilla.
-- El muro de la puerta lo rompen sobre todo los magos; los soldados, despacio.
+- El muro de la puerta lo rompen sobre todo los magos; los soldados, despacio (15 golpes por bloque, uno por
+  segundo). **En Java cambia** (Limbers, 2026-12-06): los soldados lo pican con las cifras del juego (0,5 s por tablón
+  con hacha de hierro). A revisar cuando lo haya jugado: ver `docs/planes/muro-y-magos.md`, «Riesgos».
 - Red de seguridad contra oleadas colgadas: abandono a los 45 s sin avances. Se mantiene la idea, pero en Java
   debería no hacer falta.
 - Moral: repliegue al patio y luego a la torre. Postura defensiva: nadie sale del castillo con la orden de

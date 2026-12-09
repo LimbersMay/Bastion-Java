@@ -27,10 +27,12 @@ class RealMapsTest {
 		assertEquals(12, map.allies.size)
 		assertEquals(listOf(25, 46, 68), map.waves.map { w -> w.groups.sumOf { it.count } })
 		assertEquals(4, map.invaderSpawns.size)
-		// 2 de la puerta + 2 de brecha + 3 jugadores + 12 aliados + 4 invasores + 9 puestos + 3 patio + torre + salida + 4 refuerzos
+		// 2 de la puerta + 3 jugadores + 12 aliados + 4 invasores + 9 puestos + 3 patio + torre + salida + 4 refuerzos
 		// (los 2 puestos altos de la torre se quitaron el 2026-12-06: no ven el pie de la puerta)
-		assertEquals(41, map.standingPoints().size)
+		assertEquals(39, map.standingPoints().size)
 		assertEquals(0, map.defensePosts.count { it.at.y >= 149.0 })
+		// La tropa de brecha sube desde el valle: ya no hay puntos de aparición dentro (Limbers, 2026-12-06).
+		assertEquals(12, gate.breachTroops.sumOf { it.count })
 		// Los pirómanos, al lado de los arqueros del patio (el de lo alto de la torre no veía la puerta, 2026-12-06).
 		assertEquals("allies[8] (ally_pyromancer)", map.standingPoints().first { it.second == Pos(-312.5, 129.0, 208.5) }.first)
 		assertEquals(0, map.allies.count { it.at.y >= 149.0 })

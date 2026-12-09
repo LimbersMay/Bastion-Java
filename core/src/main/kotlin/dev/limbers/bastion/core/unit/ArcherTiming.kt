@@ -10,11 +10,13 @@ object ArcherTiming {
 
 	/**
 	 * Interpola entre los segundos mínimo y máximo de [ranged], convierte a ticks y redondea.
-	 * El intervalo es de al menos [DRAW_TICKS]. [unit] va de 0 incluido a 1 excluido.
+	 * El intervalo es de al menos [DRAW_TICKS]. [unit] va de 0 incluido a 1 excluido. Con [breached], el intervalo de
+	 * tras la brecha (el del mago contra las unidades).
 	 */
-	fun intervalTicks(ranged: Ranged, unit: Double): Int {
+	fun intervalTicks(ranged: Ranged, unit: Double, breached: Boolean = false): Int {
 		require(unit >= 0.0 && unit < 1.0) { "unit debe ir de 0 incluido a 1 excluido: $unit" }
-		val seconds = ranged.minInterval + unit * (ranged.maxInterval - ranged.minInterval)
+		val min = ranged.minInterval(breached)
+		val seconds = min + unit * (ranged.maxInterval(breached) - min)
 		return (seconds * TICKS_PER_SECOND).roundToInt().coerceAtLeast(DRAW_TICKS)
 	}
 

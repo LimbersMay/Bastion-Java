@@ -25,13 +25,18 @@ import net.minecraft.world.phys.Vec3
  * (las jambas, el suelo) no es muro y nadie lo muerde.
  */
 class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
-	private class Section(val gate: Gate, val box: BlockBox, val block: Block)
+	/** `replaceBox`: dónde se sustituyen además los bloques de `replaced` (el campo `replace` del tramo). */
+	private class Section(val gate: Gate, val box: BlockBox, val block: Block, val replaceBox: BlockBox?, val replaced: Set<Block>)
 
 	private val sections: List<Section> = gates.flatMap { gate ->
 		gate.walls.mapNotNull { wall ->
 			val block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(wall.block)).orElse(null)
 			if (block == null) Bastion.LOGGER.warn("[bastion] Muro de la puerta ${gate.id}: no existe el bloque ${wall.block}; ese tramo no se levanta")
-			block?.let { Section(gate, wall.box, it) }
+			val replaced = wall.replace?.blocks.orEmpty().mapNotNull { id ->
+				BuiltInRegistries.BLOCK.getOptional(Identifier.parse(id)).orElse(null)
+					.also { if (it == null) Bastion.LOGGER.warn("[bastion] Muro de la puerta ${gate.id}: no existe el bloque $id; no se sustituye") }
+			}.toSet()
+			block?.let { Section(gate, wall.box, it, wall.replace?.box, replaced) }
 		}
 	}
 
@@ -65,15 +70,17 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	}
 
 	/**
-	 * Levanta (o repone) los muros: cada tramo, solo sobre aire o fuego; el terreno se respeta. Es el montaje del
-	 * escenario al empezar la partida, como el `fill` de Bedrock. Devuelve cuántos bloques de muro hay.
+	 * Levanta (o repone) los muros: cada tramo, solo sobre aire o fuego; el terreno se respeta, salvo los bloques que el
+	 * tramo sustituye (`replace`: la hoja de madera de la puerta de Stonehill). Es el montaje del escenario al empezar la
+	 * partida, como el `fill` de Bedrock. Devuelve cuántos bloques de muro hay.
 	 */
 	fun place(): Int {
 		for (s in sections) {
 			val state = s.block.defaultBlockState()
 			each(s.box) { x, y, z ->
 				val old = level.getBlockState(pos.set(x, y, z))
-				if (old.isAir || old.block is BaseFireBlock) level.setBlock(BlockPos(x, y, z), state, Block.UPDATE_ALL)
+				val replace = s.replaceBox?.contains(x, y, z) == true && old.block in s.replaced
+				if (old.isAir || old.block is BaseFireBlock || replace) level.setBlock(BlockPos(x, y, z), state, Block.UPDATE_ALL)
 			}
 		}
 		total = remaining()

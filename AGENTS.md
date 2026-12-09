@@ -5,8 +5,8 @@ abajo), sin atribución a Claude (ni línea `Co-Authored-By` en los commits ni e
 con `git add -A` o `git add .` (archivos por nombre), y respuestas en español.
 
 **Commits sin preguntar (Limbers, 2026-12-06):** en este proyecto los commits se hacen sin pedirle OK, con el resto
-de reglas (rama propia, `./gradlew build` y GameTests en verde, revisión de Astra si hay código). **Push, PR y
-merge, solo cuando él lo pida.**
+de reglas (rama propia, `./gradlew build` y GameTests en verde, y la revisión de Astra al cerrar un bloque grande).
+**Push, PR y merge, solo cuando él lo pida.**
 
 ## Modelos y reparto (Limbers, 2026-12-06)
 
@@ -15,7 +15,16 @@ Claude, y Astra revisa.
 
 - **Modelo principal: Fable 5.2 con esfuerzo `high`**, que diseña e implementa en la misma sesión (cada traspaso
   entre modelos pierde detalle). Si el cupo aprieta, Opus 5.5 con `/model`.
-- **Plan escrito, sin parada para aprobarlo** (Limbers, 2026-12-07). Para cada pieza nueva, Claude lee Bedrock, las
+- **El proceso, según el tamaño del cambio** (Limbers, 2026-12-08: «vamos demasiado lento y sin plan»):
+  - **Pequeño** (arte, cifras, datos de mapas, textos, documentación): `./gradlew build` con las pruebas una vez y
+    commit. Sin plan escrito, sin Astra, sin medida y sin las 5 pasadas.
+  - **Grande** (IA, rutas, partida, algo que pueda pesar): plan escrito, GameTest, 5 pasadas y medida. Astra revisa
+    **una sola vez, al final del bloque**, no en cada pieza, y se le piden solo errores reales.
+  - **Se mide solo si se toca IA o rutas, y con el PC despejado** (sin Chrome ni Notion tirando de la CPU: el
+    2026-12-08 ensuciaron la medida con ticks de 100-500 ms).
+  - **Cada sesión empieza con un plan corto a la vista**, el de «Para la próxima sesión» del ROADMAP, y se sigue. Lo
+    que aparezca por el camino se apunta y se le cuenta a Limbers, en vez de perseguirlo sin más.
+- **Plan escrito, sin parada para aprobarlo** (Limbers, 2026-12-07), en los cambios grandes. Claude lee Bedrock, las
   fuentes del juego y el código antes de escribir nada, y deja el plan en `docs/planes/`: clases, pruebas, riesgos,
   y los archivos y líneas que leyó con el porqué de cada decisión. Lo comprueba contra estas reglas (realismo, sin
   teletransportes, cifras del juego) y lo implementa. **Solo pregunta lo que es decisión de Limbers:** una trampa
@@ -24,7 +33,7 @@ Claude, y Astra revisa.
 - **Sin workflows ni subagentes de Claude** (Limbers, 2026-12-06). El único que se usó, la revisión del bloque A de
   la Fase 4, fueron 9 agentes, 14 minutos y unos 820.000 tokens. Si algo parece necesitarlo de verdad, se pregunta
   antes y se dice el coste.
-- **Revisor: Astra** (Codex, solo lectura), antes de cada commit con código. Se le pide que mire errores, estas
+- **Revisor: Astra** (Codex, solo lectura), al final de cada bloque grande (arriba). Se le pide que mire errores, estas
   reglas y rendimiento, con archivo y línea. Lo que encuentre se comprueba antes de tocar nada, y se le cuenta a
   Limbers qué se arregló y qué se descartó.
 - **Mientras se mide, nada más en marcha:** ni Astra, ni otro `./gradlew`, ni búsquedas pesadas. Solo hay un
@@ -104,7 +113,7 @@ Astra (`--model gpt-6.2-astra --effort high`) hizo también los planes hasta el 
 
 - Cada comportamiento nuevo, con su **GameTest**: una estructura pequeña y un criterio de éxito («el invasor llega
   arriba en 30 s»). Ver [docs/PRUEBAS-Y-MEDIDAS.md](docs/PRUEBAS-Y-MEDIDAS.md).
-- Cada cambio que pueda pesar, medido con el banco de rendimiento antes y después.
+- Cada cambio que pueda pesar (IA, rutas), medido con el banco de rendimiento antes y después, con el PC despejado.
 - `./gradlew build` y las pruebas deben pasar antes de proponer un commit.
 
 ## Referencias

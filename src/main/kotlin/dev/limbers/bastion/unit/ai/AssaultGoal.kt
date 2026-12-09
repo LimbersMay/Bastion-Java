@@ -2,9 +2,13 @@ package dev.limbers.bastion.unit.ai
 
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.unit.Invader
+import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.route.Cell
+import dev.limbers.bastion.core.route.FieldSteps
 import dev.limbers.bastion.core.route.LadderCell
 import dev.limbers.bastion.core.route.LadderMove
+import dev.limbers.bastion.core.route.Moves
+import dev.limbers.bastion.core.route.Route
 import dev.limbers.bastion.core.route.RouteOptions
 import dev.limbers.bastion.core.route.RoutePlanner
 import dev.limbers.bastion.core.route.RouteStep
@@ -18,6 +22,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.sounds.SoundSource
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.ai.goal.Goal
+import net.minecraft.world.level.block.Block
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.level.block.SoundType
@@ -66,6 +71,13 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		val held = BooleanArray(move.cells.size)
 	}
 
+	/**
+	 * El último bloque que dejó a medias y cuánto llevaba: si vuelve a él, sigue donde lo dejó. Los golpes ya dados no
+	 * se pierden (docs/planes/puerta-reforzada.md): con la puerta reforzada, 15 s por bloque, los que se amontonan detrás
+	 * lo apartaban del bloque y tenía que empezarlo otra vez.
+	 */
+	private var leftDig: Triple<BlockPos, Block, Int>? = null
+
 	private var route: List<RouteStep> = emptyList()
 	private var complete = false
 	private var index = 0
@@ -106,18 +118,71 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	 */
 	private fun flowWaypoint(): Vec3? {
 		val flow = unit.battle?.flowFor(unit) ?: return null
-		val x = floor(unit.x).toInt()
-		val z = floor(unit.z).toInt()
-		val y = floor(unit.y + 0.01).toInt()
-		val here = if (flow.distance(x, y, z) >= 0) y else if (flow.distance(x, y - 1, z) >= 0) y - 1 else if (flow.distance(x, y + 1, z) >= 0) y + 1 else return null
-		if (!flow.special(x, here, z)) return null
-		var cell = Cell(x, here, z)
+		val start = flowCell(flow) ?: return null
+		if (!flow.special(start.x, start.y, start.z)) return null
+		var cell = start
 		repeat(WAYPOINT_STEPS) {
 			cell = flow.next(cell.x, cell.y, cell.z) ?: return@repeat
 			if (!flow.special(cell.x, cell.y, cell.z)) return Vec3(cell.x + 0.5, cell.y.toDouble(), cell.z + 0.5)
 		}
 		return Vec3(cell.x + 0.5, cell.y.toDouble(), cell.z + 0.5)
 	}
+
+	/** La casilla del campo en la que está (en el aire mira también la de arriba y la de abajo), o nula si no llega. */
+	private fun flowCell(flow: FlowField): Cell? {
+		val x = floor(unit.x).toInt()
+		val z = floor(unit.z).toInt()
+		val y = floor(unit.y + 0.01).toInt()
+		val here = if (flow.distance(x, y, z) >= 0) y else if (flow.distance(x, y - 1, z) >= 0) y - 1 else if (flow.distance(x, y + 1, z) >= 0) y + 1 else return null
+		return Cell(x, here, z)
+	}
+
+	/**
+	 * Los pasos especiales que pide el campo desde donde está, reconstruidos sobre el mundo de ahora con las reglas con
+	 * que se calculó (`FieldSteps`, docs/planes/puerta-reforzada.md): picar el grosor de un muro, poner una escalera. Nulo
+	 * si alguna flecha ya no se puede dar; entonces se busca con `RoutePlanner`, como antes.
+	 */
+	private fun fieldSteps(cells: LevelCells, ladders: Int): List<RouteStep>? {
+		val flow = unit.battle?.flowFor(unit) ?: return null
+		val start = flowCell(flow) ?: return null
+		val moves = Moves(cells, RouteOptions().maxFall, ladders)
+		val steps = FieldSteps.follow(start, WAYPOINT_STEPS, moves, { c -> flow.next(c.x, c.y, c.z) }, { c -> flow.special(c.x, c.y, c.z) })
+			?: return null
+		// Si el primer bloque que tiene que picar ya lo pica otro, abre otra columna del muro al lado (Limbers,
+		// 2026-12-08: que no se amontonen todos en el mismo bloque). Si no hay ninguna libre, se queda con la suya.
+		val pending = firstPending(steps) ?: return steps
+		if (!claimedByOther(pending)) return steps
+		val side = FieldSteps.alongside(start, steps.first(), SPREAD_SIDE, WAYPOINT_STEPS, moves,
+			standable = { c -> cells.at(c.x, c.y, c.z).let { it.cost == 0.0 && !it.ground } && cells.at(c.x, c.y + 1, c.z).let { it.cost == 0.0 && !it.ground } && cells.at(c.x, c.y - 1, c.z).ground },
+			done = { c -> flow.distance(c.x, c.y, c.z) >= 0 && !flow.special(c.x, c.y, c.z) },
+			claimed = { c -> claimedByOther(BlockPos(c.x, c.y, c.z)) },
+		) ?: return steps
+		spread = true
+		log("Su bloque (${pending.toShortString()}) ya lo pica otro: abre otra columna en ${side.first().let { "${it.x}, ${it.y}, ${it.z}" }}")
+		return side
+	}
+
+	/** El primer bloque que hay que quitar en esos pasos y que sigue en pie. */
+	private fun firstPending(steps: List<RouteStep>): BlockPos? {
+		for (s in steps) for (b in s.breaks) {
+			val pos = BlockPos(b.x, b.y, b.z)
+			if (!level.getBlockState(pos).isAir) return pos
+		}
+		return null
+	}
+
+	/** Otro invasor vivo de su batalla tiene ese bloque cogido (lo pica o va a picarlo el primero). */
+	private fun claimedByOther(pos: BlockPos): Boolean =
+		unit.battle?.invaders?.any { it !== unit && it.isAlive && it.digClaim == pos } == true
+
+	/** La última ruta salió de [fieldSteps] por otra columna: no es la que manda el campo, y no hay que releer nada. */
+	private var spread = false
+
+	/**
+	 * Abre su propia columna y la termina, aunque el campo, desde donde está, le mande andar hacia la de siempre (la
+	 * dejaría a medias para volver a una cogida, y vuelta a empezar). Se suelta cuando la acaba o si ya hay brecha.
+	 */
+	private fun committed(): Boolean = spread && index < route.size && unit.battle?.breached != true
 
 	/** Tiene a su enemigo delante, a la vista y a distancia de pelea: no se pone a picar, pelea. */
 	private fun fighting(): Boolean {
@@ -156,7 +221,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	 */
 	override fun canContinueToUse(): Boolean {
 		if (phase is Ladder) return true
-		if (followsFlow()) return flowWaypoint() != null && (phase is Dig || !fighting())
+		if (followsFlow()) return (flowWaypoint() != null || committed()) && (phase is Dig || !fighting())
 		val goal = goal() ?: return false
 		return !arrived(goal)
 	}
@@ -168,7 +233,8 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	}
 
 	override fun stop() {
-		(phase as? Dig)?.let { level.destroyBlockProgress(unit.id, it.pos, -1) }
+		(phase as? Dig)?.let { leave(it) }
+		unit.digClaim = null
 		phase = Walk
 		route = emptyList()
 		unit.navigation.stop()
@@ -215,12 +281,17 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 			reachY = if (flow) 0 else 1,
 			ladders = unit.ladders.coerceAtMost(MAX_LADDER),
 		)
-		var found = RoutePlanner.plan(unit.x, unit.y, unit.z, goal.x, goal.y, goal.z, LevelCells(level, unit.weapon, unit.digArea), options)
+		val cells = LevelCells(level, unit.weapon, unit.digArea)
+		spread = false
+		// Siguiendo el campo, el paso ya está decidido: se reconstruye en vez de buscarlo. Buscarlo fallaba ante bloques
+		// que tardan mucho (la puerta reforzada): el buscador agotaba su presupuesto probando rodeos más baratos.
+		var found = (if (flow) fieldSteps(cells, options.ladders) else null)?.let { Route(it, complete = true, nodes = it.size) }
+			?: RoutePlanner.plan(unit.x, unit.y, unit.z, goal.x, goal.y, goal.z, cells, options)
 		var switched = false
 		if (flow) {
 			if (found?.complete == true) {
 				flowFailures = 0
-				checkField(found.steps)
+				if (!spread) checkField(found.steps)
 			} else {
 				// El campo pide un paso que él no sabe dar (no le alcanzan las escaleras, el mundo ha cambiado...).
 				found = null
@@ -229,6 +300,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		}
 		route = found?.steps ?: emptyList()
 		complete = found?.complete ?: false
+		unit.digClaim = firstPending(route)
 		index = 0
 		phase = Walk
 		walkTarget = null
@@ -295,7 +367,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 			if (--replanIn <= 0 || followsFlow() && replanIn < REPLAN_TICKS - FLOW_RETRY_TICKS) plan()
 			return
 		}
-		if (--replanIn <= 0) {
+		if (--replanIn <= 0 && !committed()) {
 			plan()
 			if (route.isEmpty()) return
 		}
@@ -428,8 +500,13 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		val total = Digging.ticksToBreak(level, pos, state, unit.weapon).toInt().coerceAtLeast(1)
 		unit.navigation.stop()
 		unit.holdWeapon()
-		phase = Dig(pos, total)
-		log("Picar: ${state.block.name.string} en ${pos.toShortString()}, ${total} ticks")
+		val dig = Dig(pos, total)
+		// El mismo bloque en la misma casilla: si alguien lo ha cambiado por otro, se empieza de cero.
+		leftDig?.takeIf { it.first == pos && it.second == state.block }?.let { dig.ticks = it.third.coerceAtMost(total - 1) }
+		leftDig = null
+		phase = dig
+		unit.digClaim = pos
+		log("Picar: ${state.block.name.string} en ${pos.toShortString()}, ${total} ticks" + if (dig.ticks > 0) " (sigue: llevaba ${dig.ticks})" else "")
 	}
 
 	private fun dig(p: Dig) {
@@ -441,8 +518,8 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		val center = Vec3.atCenterOf(p.pos)
 		unit.lookControl.setLookAt(center.x, center.y, center.z)
 		if (unit.eyePosition.distanceToSqr(center) > REACH * REACH) {
-			// Algo lo ha apartado: vuelve a planear desde donde está.
-			level.destroyBlockProgress(unit.id, p.pos, -1)
+			// Algo lo ha apartado: vuelve a planear desde donde está (y si vuelve a este bloque, sigue donde lo dejó).
+			leave(p)
 			plan()
 			return
 		}
@@ -466,8 +543,15 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		}
 	}
 
+	/** Deja el bloque a medias: se quita la grieta y se recuerda lo que llevaba. */
+	private fun leave(p: Dig) {
+		level.destroyBlockProgress(unit.id, p.pos, -1)
+		leftDig = Triple(p.pos, level.getBlockState(p.pos).block, p.ticks)
+	}
+
 	private fun finishDig(p: Dig) {
 		level.destroyBlockProgress(unit.id, p.pos, -1)
+		unit.digClaim = firstPending(route.subList(index.coerceAtMost(route.size), route.size))
 		phase = Walk
 		walkTarget = null
 		stillTicks = 0
@@ -693,6 +777,9 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 
 		/** Tope de casillas de la ruta corta que cruza un obstáculo del campo. */
 		const val FLOW_NODES = 800
+
+		/** Hasta cuántas casillas a cada lado busca otra columna del muro quien encuentra su bloque cogido. */
+		const val SPREAD_SIDE = 4
 
 		/** Siguiendo el campo, ticks de espera para volver a planear cuando la ruta corta se ha acabado o no salió. */
 		const val FLOW_RETRY_TICKS = 5

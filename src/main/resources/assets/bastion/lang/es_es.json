@@ -1,4 +1,5 @@
 {
+	"block.bastion.reinforced_gate": "Puerta reforzada",
 	"entity.bastion.ally_soldier": "Soldado aliado",
 	"entity.bastion.ally_warrior": "Guerrero aliado",
 	"entity.bastion.ally_pyromancer": "Pirómano aliado",

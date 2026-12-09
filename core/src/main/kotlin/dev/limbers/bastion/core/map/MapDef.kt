@@ -121,10 +121,21 @@ data class Gate(
 
 /**
  * Tramo de muro: una caja de bloques de un material (`block`, un id de bloque sin estados). Se levanta al empezar,
- * solo sobre aire. Su grosor es su lado horizontal más corto.
+ * solo sobre aire. Su grosor es su lado horizontal más corto. Con `replace`, además, los bloques de esos tipos dentro
+ * de su caja se cambian por el del muro.
  */
 @Serializable
-data class Wall(val from: Pos, val to: Pos, val block: String) {
+data class Wall(val from: Pos, val to: Pos, val block: String, val replace: Replace? = null) {
+	val box: BlockBox get() = BlockBox(from, to)
+}
+
+/**
+ * Bloques del mundo que el muro sustituye al levantarse, dentro de una caja de su tramo: lo que en el mapa es parte de
+ * la puerta pero más débil que el muro. En Stonehill, la hoja de madera del castillo, en medio del arco (Limbers,
+ * 2026-12-08, docs/planes/puerta-reforzada.md). `blocks`: ids de bloque sin estados.
+ */
+@Serializable
+data class Replace(val from: Pos, val to: Pos, val blocks: List<String>) {
 	val box: BlockBox get() = BlockBox(from, to)
 }
 

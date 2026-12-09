@@ -8,33 +8,44 @@ sesión, actualiza «Dónde nos quedamos».
 *Última actualización: 2026-12-08. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
-zonas) → `feature/identidad-mago` (**el mago con modelo propio** y los escombros). **Falta que Limbers los juegue.**
-Estas sesiones se trabajaron desde **Windows** (ver «Desarrollar en Windows», abajo).*
+zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
+`feature/puerta-reforzada` (**la puerta reforzada**). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
+desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
-- **Reparto (Limbers, 2026-12-06 y 07):** Fable 5.2 en `high` como modelo principal, plan escrito por pieza pero
-  sin parada para aprobarlo (solo se le pregunta lo que es decisión suya), **sin workflows** y **Astra como
-  revisor**. Ver [AGENTS.md](../AGENTS.md), «Modelos y reparto».
+- **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
+  y commit; los grandes (IA, rutas), con plan, pruebas y medida, y Astra una sola vez al final del bloque. Ver
+  [AGENTS.md](../AGENTS.md), «Modelos y reparto».
 
-- **Para la próxima sesión:**
-  0. **Lo que diga Limbers del mago propio** (abajo): si convence, el mismo camino para las otras unidades; pendiente
-     del mago, que la cabeza siga la mirada.
-  1. **Lo que diga Limbers tras jugar los bloques A y B.** Lo que hay que mirar, en sus apartados, abajo. La duda
-     grande del A: los soldados abren la puerta antes de que los magos lleguen a dispararle.
-  2. **Bloque C, sin empezar** (Limbers pidió el 2026-12-07 cerrar la sesión con el B): las unidades aliadas reparan
-     el muro en el descanso. Sus decisiones ya están tomadas (abajo): hasta 4 soldados, con un montón de 64 tablones
-     cada uno. Por diseñar: que la partida vuelva a «puerta cerrada» cuando el muro se cierra (hoy la brecha es para
-     toda la partida) y que no se cierre con un aliado fuera.
-  3. **Visto por Limbers (2026-12-07):** los arqueros y pirómanos aliados del patio se quedan sin hacer nada mientras
-     la pelea está fuera del muro (no ven nada desde ahí). Es de la Fase 5 (puestos y órdenes); se puede adelantar
-     moviendo sus puestos en el mapa a un sitio desde el que vean por encima del muro, si él lo pide.
-  4. **Después de la Fase 4:** el equilibrio de la oleada 2 de Stonehill (46 invasores pueden con la guarnición).
-     Se deja para entonces porque el muro y los magos cambian la oleada entera: ajustarla antes sería trabajo
-     perdido. Y **guardar la partida** (hoy no sobrevive a una recarga, y los defensores pierden su puesto:
-     `Defender.post` no se guarda), como pieza propia, cuando el estado del muro ya exista y se guarde con ella.
-  5. **Fase 5:** conectar cada módulo con el juego lo decide Limbers tras jugar la Fase 4 («cada punto, solo si en
-     Java hace falta»). La **Fase 6** espera a su decisión sobre los barcos.
-  6. **Pendiente, sin prisa:** la medida del arreglo del arroyo en el PC de Arch. **Visto y sin arreglar:** el
-     pirómano del patio dispara entre 5 y 20 bolas según la partida: vigilar su sitio.
+- **Plan para las próximas sesiones (Limbers, 2026-12-08)**, en este orden:
+  1. **El arte de las unidades**, 2 por sesión, como el mago (modelo y animaciones propios con GeckoLib, generados por
+     `tools/modelos/*.py` y revisados en Blockbench). Primero los soldados, invasor y aliado; luego los arqueros; luego
+     el guerrero y el pirómano. Al terminar, fuera las skins de terceros. A mirar: los FPS con muchos en pantalla (la
+     oleada 2 trae 46 invasores). Pendiente del mago: que la cabeza siga la mirada.
+  2. **Bloque C de la Fase 4:** los aliados reparan el muro en el descanso, con el soldado aliado ya con su modelo
+     (martillo, cargar tablones). Las decisiones ya están tomadas (abajo): hasta 4 soldados, con un montón de 64
+     tablones cada uno. Por diseñar: que la partida vuelva a «puerta cerrada» cuando el muro se cierra (hoy la brecha
+     es para toda la partida) y que no se cierre con un aliado fuera. Repara con la puerta reforzada.
+  3. **La Fase 5, todavía no** (Limbers, 2026-12-08).
+  - **Sin fecha:** la medida de la puerta reforzada con el PC despejado. El equilibrio de la oleada 2 y guardar la
+    partida, tras la Fase 4. Lo que Limbers vea al jugar los bloques A y B. Los arqueros y pirómanos del patio que no
+    ven la pelea de fuera (Fase 5, o mover sus puestos si él lo pide). La medida del arreglo del arroyo en el PC de
+    Arch.
+
+- **Puerta reforzada (2026-12-08).** Plan, revisiones de Astra y resultados en
+  [planes/puerta-reforzada.md](planes/puerta-reforzada.md). Limbers eligió la puerta reforzada para que los soldados no
+  abran la puerta antes de que lleguen los magos, y que **la puerta pareciera del castillo**.
+  - **Bloque propio** `bastion:reinforced_gate`: tablones de abeto con flejes de hierro, dureza 60. Tarda 15 s con
+    hacha de hierro, la cifra de Bedrock, igual para el soldado que para un jugador.
+  - **Dentro del arco**, de cara a cara y hasta el remate. Antes sobresalía de la fachada y dejaba un hueco encima.
+  - La madera de la puerta del castillo en medio del arco también se cambia por la reforzada (`Wall.replace`; opción A
+    de Limbers).
+  - **De paso, arreglado el picar** (venía del bloque A y no se notaba con tablones de 0,5 s):
+    - Los soldados empezaban su bloque de cero cada pocos segundos.
+    - Ahora el paso que pide el campo se reconstruye en vez de buscarse (`core.route.FieldSteps`).
+    - Si los apartan, siguen donde lo dejaron.
+    - Si su bloque ya lo pica otro, abren su propia columna (Limbers: que no se amontonen).
+  - **En Stonehill:** brecha a 1 min 49 s de la oleada (antes, a los 30 s); los magos dejan el muro al 44 %. 46
+    GameTest, 5 de 5 pasadas. **La medida, pendiente**, con el PC despejado (ver el plan).
 
 - **Identidad propia del mago invasor (2026-12-08).** Plan, medidas y revisión de Astra en
   [planes/identidad-mago.md](planes/identidad-mago.md). Limbers (2026-12-08): el desarrollo se sentía monótono porque
@@ -576,6 +587,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Escaleras dentro de la batalla grande: el campo de flujo cuenta picar y escalar como costes. Falta que Limbers
       lo juegue.
 - [x] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
+- [x] Puerta reforzada en Stonehill (15 s por bloque, dentro del arco), con el picar arreglado.
 - [ ] Reparar el muro en el descanso.
 
 ### Fase 5: combate orgánico
@@ -652,6 +664,12 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 - **Reparar el muro (Limbers, 2026-12-07):** hasta 4 soldados aliados, los más cercanos al muro, con un montón de
   64 tablones cada uno en cada descanso. Al empezar la oleada vuelven a su puesto aunque quede hueco.
 - **Fable 5.2, sin workflows y Astra como revisor (Limbers, 2026-12-06):** ver [AGENTS.md](../AGENTS.md).
+- **Puerta reforzada (Limbers, 2026-12-08):** el muro de la puerta es un bloque propio de 15 s por bloque con hacha de
+  hierro (la cifra de Bedrock), dentro del arco y con el aspecto de la madera del castillo; la madera de la puerta
+  del castillo en medio del arco también se refuerza (opción A). Sustituye a «0,5 s por tablón» de arriba.
+- **Arte propio para todas las unidades (Limbers, 2026-12-08):** 2 por sesión, como el mago, antes del bloque C. La
+  Fase 5, todavía no.
+- **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** ver [AGENTS.md](../AGENTS.md).
 
 ## Decisiones abiertas
 

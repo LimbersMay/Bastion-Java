@@ -17,6 +17,9 @@ sealed interface SiegeEvent {
 	data object Start : SiegeEvent
 	data class Tick(val ticks: Int) : SiegeEvent
 	data object GateDestroyed : SiegeEvent
+
+	/** Los aliados han tapado el hueco: el muro vuelve a estar cerrado (docs/planes/reparar-muro.md). */
+	data object GateRepaired : SiegeEvent
 	data object WaveCleared : SiegeEvent
 	data object PlayerDied : SiegeEvent
 	data object Reset : SiegeEvent
@@ -25,6 +28,7 @@ sealed interface SiegeEvent {
 sealed interface SiegeEffect {
 	data class SpawnWave(val wave: Int) : SiegeEffect
 	data object Breach : SiegeEffect
+	data object GateClosed : SiegeEffect
 	data object Victory : SiegeEffect
 	data object Defeat : SiegeEffect
 }
@@ -72,6 +76,12 @@ object Siege {
 			SiegeEvent.GateDestroyed -> {
 				if (!isActive(state.phase) || state.breached) return StepResult(state, emptyList())
 				StepResult(state.copy(breached = true), listOf(SiegeEffect.Breach))
+			}
+
+			// Cerrada otra vez: un hueco nuevo vuelve a ser brecha.
+			SiegeEvent.GateRepaired -> {
+				if (!isActive(state.phase) || !state.breached) return StepResult(state, emptyList())
+				StepResult(state.copy(breached = false), listOf(SiegeEffect.GateClosed))
 			}
 
 			SiegeEvent.PlayerDied -> {

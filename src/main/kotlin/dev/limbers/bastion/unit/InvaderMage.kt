@@ -5,13 +5,10 @@ import dev.limbers.bastion.unit.ai.ApproachGateGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
 import dev.limbers.bastion.unit.ai.MageBoltGoal
 import dev.limbers.bastion.unit.ai.ShoreEscapeGoal
-import com.geckolib.animatable.GeoEntity
-import com.geckolib.animatable.instance.AnimatableInstanceCache
 import com.geckolib.animatable.manager.AnimatableManager
 import com.geckolib.animation.AnimationController
 import com.geckolib.animation.RawAnimation
 import com.geckolib.animation.`object`.PlayState
-import com.geckolib.util.GeckoLibUtil
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.goal.FloatGoal
@@ -29,8 +26,7 @@ import net.minecraft.world.level.Level
  * Tiene modelo y animaciones propios (GeckoLib, docs/planes/identidad-mago.md): anda o reposa, alza el bastón mientras
  * carga (`isAggressive`, que el juego ya manda al cliente) y lo bate al soltar (`release`, que dispara `ArcaneMagic`).
  */
-class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef) : Invader(type, level, unit), GeoEntity {
-	private val animations: AnimatableInstanceCache = GeckoLibUtil.createInstanceCache(this)
+class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef) : Invader(type, level, unit) {
 
 	/** Su proyectil. `lateinit` sin valor inicial: `registerGoals` se llama desde el constructor del juego. */
 	lateinit var bolt: MageBoltGoal
@@ -60,8 +56,7 @@ class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef
 		})
 	}
 
-	override fun getAnimatableInstanceCache(): AnimatableInstanceCache = animations
-
+	/** Sus controladores, no los del soldado (`SiegeUnit`): ni escaleras ni tajo; el golpe de soltar lo marca `ArcaneMagic`. */
 	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
 		controllers.add(AnimationController<InvaderMage>("base") { it.setAndContinue(if (it.isMoving) WALK else IDLE) })
 		controllers.add(AnimationController<InvaderMage>("crystal") { it.setAndContinue(CRYSTAL) })
@@ -69,6 +64,8 @@ class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef
 		controllers.add(AnimationController<InvaderMage>(CAST_CONTROLLER) { if (it.animatable().isAggressive) it.setAndContinue(CHARGE) else PlayState.STOP }
 			.triggerableAnim(RELEASE, CAST))
 	}
+
+	override fun animateSwing() {}
 
 	companion object {
 		/** El controlador de la carga y el nombre de la animación de soltar, para `triggerAnim`. */

@@ -1,5 +1,12 @@
 package dev.limbers.bastion.unit
 
+import com.geckolib.animatable.GeoEntity
+import com.geckolib.animatable.instance.AnimatableInstanceCache
+import com.geckolib.animatable.manager.AnimatableManager
+import com.geckolib.animation.AnimationController
+import com.geckolib.animation.RawAnimation
+import com.geckolib.animation.`object`.PlayState
+import com.geckolib.util.GeckoLibUtil
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.core.unit.Variation
@@ -11,6 +18,7 @@ import net.minecraft.network.syncher.EntityDataSerializers
 import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EquipmentSlot
@@ -20,7 +28,9 @@ import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.ItemAttributeModifiers
+import net.minecraft.world.item.component.SwingAnimation
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
@@ -34,8 +44,14 @@ import net.minecraft.world.level.storage.ValueOutput
  * - **Arma:** la de la ficha, en la mano.
  *
  * Es un `PathfinderMob` y no un `Monster`: no arde al sol ni desaparece en pacífico.
+ *
+ * Todas tienen modelo propio (GeckoLib, `tools/modelos`) y se animan con los controladores de aquí: andar, trepar,
+ * apuntar (el arco, la carga del pirómano), el golpe (con el arma, al picar, al soltar la bola) y, si las lleva, las
+ * escaleras. El mago tiene los suyos.
  */
-abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit: UnitDef) : PathfinderMob(type, level) {
+abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit: UnitDef) : PathfinderMob(type, level), GeoEntity {
+	private val animations: AnimatableInstanceCache = GeckoLibUtil.createInstanceCache(this)
+
 	/** El arma de la ficha. Los invasores la guardan mientras llevan una escalera en la mano. */
 	val weapon: ItemStack = ItemStack(weaponItem(unit))
 
@@ -59,6 +75,56 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 	val skin: Int get() = entityData.get(SKIN)
 
 	fun holdWeapon() = setItemSlot(EquipmentSlot.MAINHAND, weapon)
+
+	/** Lleva escaleras de mano (a la espalda o en la mano): lo dibuja el modelo. Solo los invasores. */
+	open val carriesLadders: Boolean get() = false
+
+	/** Lleva el montón para reparar el muro: el haz de tablones y el martillo. Solo los defensores. */
+	open val carriesPlanks: Boolean get() = false
+
+	/** Carga sus disparos con `BoltCharge` (que marca `isAggressive` mientras carga): el modelo lo anima. */
+	protected open val chargesShots: Boolean get() = false
+
+	override fun getAnimatableInstanceCache(): AnimatableInstanceCache = animations
+
+	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
+		controllers.add(AnimationController<SiegeUnit>("base", 3) {
+			it.setAndContinue(if (onClimbable() && !onGround()) CLIMB else if (it.isMoving) WALK else IDLE)
+		})
+		// El equipo que se ve a ratos: las escaleras (en la mano al ponerlas, el juego manda al cliente lo que lleva en la
+		// mano, o a la espalda) y el haz de tablones y el martillo de quien repara el muro.
+		controllers.add(AnimationController<SiegeUnit>("gear") {
+			when {
+				mainHandItem.`is`(Items.LADDER) -> it.setAndContinue(LADDER_HOLD)
+				carriesLadders -> it.setAndContinue(LADDER_PACK)
+				carriesPlanks -> it.setAndContinue(REPAIR)
+				else -> PlayState.STOP
+			}
+		})
+		// Apuntar: tensar el arco (el juego manda al cliente que lo está usando) o cargar la bola. Los cuerpo a cuerpo
+		// también marcan `isAggressive` al pelear, por eso la carga solo cuenta en quien carga.
+		controllers.add(AnimationController<SiegeUnit>("aim") {
+			when {
+				isUsingItem -> it.setAndContinue(DRAW)
+				chargesShots && isAggressive -> it.setAndContinue(CHARGE)
+				else -> PlayState.STOP
+			}
+		})
+		// El último: el golpe pisa a lo demás mientras dura.
+		controllers.add(AnimationController<SiegeUnit>(ACTION) { PlayState.STOP }.triggerableAnim(SWING, SWING_ANIM))
+	}
+
+	/**
+	 * El golpe del juego (al pelear, al picar, al poner una escalera): en el servidor, además, la animación del modelo,
+	 * que GeckoLib manda a los clientes.
+	 */
+	override fun swing(hand: InteractionHand, animation: SwingAnimation, updateSelf: Boolean): Boolean {
+		val swung = super.swing(hand, animation, updateSelf)
+		if (!level().isClientSide) animateSwing()
+		return swung
+	}
+
+	protected open fun animateSwing() = triggerAnim(ACTION, SWING)
 
 	/**
 	 * Caída máxima que acepta al buscar camino: 3, como `RoutePlanner`. El juego deja a una criatura con objetivo y
@@ -97,6 +163,18 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 	companion object {
 		private val SKIN: EntityDataAccessor<Int> = SynchedEntityData.defineId(SiegeUnit::class.java, EntityDataSerializers.INT)
 		private val HIT_VARIATION: Identifier = Bastion.id("hit_variation")
+
+		private const val ACTION = "action"
+		private const val SWING = "swing"
+		private val IDLE = RawAnimation.begin().thenLoop("misc.idle")
+		private val WALK = RawAnimation.begin().thenLoop("move.walk")
+		private val CLIMB = RawAnimation.begin().thenLoop("move.climb")
+		private val LADDER_HOLD = RawAnimation.begin().thenLoop("misc.ladder_hold")
+		private val LADDER_PACK = RawAnimation.begin().thenLoop("misc.ladder_pack")
+		private val REPAIR = RawAnimation.begin().thenLoop("misc.repair")
+		private val SWING_ANIM = RawAnimation.begin().thenPlay("attack.swing")
+		private val DRAW = RawAnimation.begin().thenPlayAndHold("attack.draw")
+		private val CHARGE = RawAnimation.begin().thenPlayAndHold("attack.charge")
 
 		/** El objeto del arma de la ficha. Un id que no existe es un error de la ficha: se dice cuál. */
 		fun weaponItem(unit: UnitDef): Item =

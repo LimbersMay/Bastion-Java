@@ -5,6 +5,9 @@ import dev.limbers.bastion.core.unit.WaterStuck
 import dev.limbers.bastion.unit.ai.AssaultGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
 import net.minecraft.core.BlockPos
+import net.minecraft.network.syncher.EntityDataAccessor
+import net.minecraft.network.syncher.EntityDataSerializers
+import net.minecraft.network.syncher.SynchedEntityData
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
@@ -66,8 +69,18 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	 */
 	open val trapped: Boolean get() = water.stuck
 
+	/** Si lleva escaleras, para el cliente (el haz a la espalda). */
+	override val carriesLadders: Boolean get() = entityData.get(CARRIES_LADDERS)
+
+	override fun defineSynchedData(entityData: SynchedEntityData.Builder) {
+		super.defineSynchedData(entityData)
+		entityData.define(CARRIES_LADDERS, false)
+	}
+
 	override fun aiStep() {
 		super.aiStep()
+		// Solo se manda si cambia.
+		if (!level().isClientSide) entityData.set(CARRIES_LADDERS, ladders > 0)
 		// Un salto desde el agua (al flotar o al intentar subir a la orilla) sigue contando como agua hasta que pisa suelo.
 		if (!level().isClientSide) water.update(x, z, isInWater || water.waterTicks > 0 && !onGround())
 	}
@@ -111,6 +124,8 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	}
 
 	companion object {
+		private val CARRIES_LADDERS: EntityDataAccessor<Boolean> = SynchedEntityData.defineId(Invader::class.java, EntityDataSerializers.BOOLEAN)
+
 		fun createAttributes(unit: UnitDef): AttributeSupplier.Builder = attributes(unit, followRange = 48.0)
 	}
 }

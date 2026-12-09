@@ -74,7 +74,7 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	}
 
 	/** Si ese campo llega a donde está la unidad (en el aire mira también la casilla de arriba y la de abajo). */
-	private fun reaches(field: FlowField, unit: SiegeUnit): Boolean {
+	fun reaches(field: FlowField, unit: SiegeUnit): Boolean {
 		val x = floor(unit.x).toInt()
 		val z = floor(unit.z).toInt()
 		val y = floor(unit.y + 0.01).toInt()

@@ -17,6 +17,7 @@ import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
 import net.minecraft.commands.SharedSuggestionProvider
+import net.minecraft.commands.arguments.coordinates.Vec3Argument
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.core.registries.Registries
@@ -38,6 +39,9 @@ import net.minecraft.resources.ResourceKey
  * - `/bastion partida empezar <mapa>`: empieza una partida en ese mapa (el mundo cargado debe ser el del mapa).
  * - `/bastion partida parar`: termina la partida y retira sus unidades.
  * - `/bastion partida estado`: fase, oleada, tiempo, vidas y unidades de la partida.
+ * - Atajos de pruebas, para no esperar a la oleada: `/bastion partida brecha` (abre un paso en la puerta),
+ *   `/bastion partida descanso` (da por vencida la oleada: sus invasores se retiran) y
+ *   `/bastion partida invasor <unidad> <x y z>` (hace nacer una unidad de la partida ahí).
  * - `/bastion ver rutas|campo|nada`: enseña con partículas las rutas de los invasores o el campo de flujo (`DebugView`).
  */
 object BastionCommands {
@@ -71,6 +75,19 @@ object BastionCommands {
 			.then(Commands.literal("empezar").then(gameMap.executes { startGame(it) }))
 			.then(Commands.literal("parar").executes { stopGame(it) })
 			.then(Commands.literal("estado").executes { gameStatus(it) })
+			.then(Commands.literal("brecha").executes { shortcut(it) { g -> "Abierto un paso en la puerta: ${g.forceBreach()} bloques rotos." } })
+			.then(Commands.literal("descanso").executes { shortcut(it) { g -> g.skipWave().let { n -> if (n < 0) "No hay oleada en curso." else "Oleada dada por vencida: $n invasores retirados." } } })
+			.then(
+				Commands.literal("invasor").then(
+					Commands.argument("unidad", StringArgumentType.word())
+						.suggests { _, builder -> SharedSuggestionProvider.suggest(listOf("invader_soldier", "invader_archer", "invader_wizard"), builder) }
+						.then(Commands.argument("pos", Vec3Argument.vec3()).executes { c ->
+							val unit = StringArgumentType.getString(c, "unidad")
+							val at = Vec3Argument.getVec3(c, "pos")
+							shortcut(c) { g -> g.spawnAt(unit, at)?.let { u -> "Ha nacido ${unit} (${u.id}) en ${u.blockPosition().toShortString()}." } ?: "No existe la unidad $unit." }
+						}),
+				),
+			)
 		dispatcher.register(
 			Commands.literal("bastion")
 				.requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -122,6 +139,17 @@ object BastionCommands {
 		}
 		game.stop(discard = true)
 		context.source.sendSuccess({ Component.literal("Partida en ${game.map.name} parada; unidades retiradas.") }, true)
+		return 1
+	}
+
+	/** Un atajo de pruebas sobre la partida en marcha; el texto de `run` se le devuelve a quien lo pidió. */
+	private fun shortcut(context: CommandContext<CommandSourceStack>, run: (SiegeGame) -> String): Int {
+		val game = SiegeGames.inLevel(context.source.level) ?: SiegeGames.active.firstOrNull() ?: run {
+			context.source.sendFailure(Component.literal("No hay ninguna partida en marcha."))
+			return 0
+		}
+		val message = run(game)
+		context.source.sendSuccess({ Component.literal(message) }, true)
 		return 1
 	}
 

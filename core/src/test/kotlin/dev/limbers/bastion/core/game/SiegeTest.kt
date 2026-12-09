@@ -1,6 +1,7 @@
 package dev.limbers.bastion.core.game
 
 import dev.limbers.bastion.core.game.SiegeEvent.GateDestroyed
+import dev.limbers.bastion.core.game.SiegeEvent.GateRepaired
 import dev.limbers.bastion.core.game.SiegeEvent.PlayerDied
 import dev.limbers.bastion.core.game.SiegeEvent.Reset
 import dev.limbers.bastion.core.game.SiegeEvent.Start
@@ -79,6 +80,20 @@ class SiegeTest {
 		assertTrue(state.breached)
 		assertEquals(Phase.WAVE, state.phase)
 		assertEquals(1, effects.count { it == SiegeEffect.Breach })
+	}
+
+	@Test
+	fun `reparar la puerta la cierra y un hueco nuevo vuelve a ser brecha`() {
+		val (state, effects) = run(Start, Tick(100), GateDestroyed, GateRepaired, GateRepaired, GateDestroyed)
+		assertTrue(state.breached)
+		assertEquals(listOf(SiegeEffect.SpawnWave(0), SiegeEffect.Breach, SiegeEffect.GateClosed, SiegeEffect.Breach), effects)
+	}
+
+	@Test
+	fun `reparar sin brecha no hace nada`() {
+		val (state, effects) = run(Start, Tick(100), GateRepaired)
+		assertFalse(state.breached)
+		assertEquals(listOf(SiegeEffect.SpawnWave(0)), effects)
 	}
 
 	@Test

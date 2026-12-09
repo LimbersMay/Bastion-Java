@@ -101,6 +101,13 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	private var flowFailures = 0
 
 	/**
+	 * Para ver si se acerca a la meta siguiendo el campo: la menor distancia del campo en la que ha estado y el tick en
+	 * que la alcanzó (`watchField`).
+	 */
+	private var fieldBest = Int.MAX_VALUE
+	private var fieldBestAt = 0
+
+	/**
 	 * A quién o adónde va. Siguiendo el campo, al otro lado del paso especial que tiene delante (nulo si el paso es de
 	 * andar: no es cosa suya). Si no, su objetivo si lo tiene, y si no, su destino.
 	 */
@@ -229,6 +236,8 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	override fun requiresUpdateEveryTick(): Boolean = true
 
 	override fun start() {
+		fieldBest = Int.MAX_VALUE
+		fieldBestAt = unit.tickCount
 		plan()
 	}
 
@@ -246,11 +255,49 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		if (DEBUG && unit.tickCount % 10 == 0) {
 			log("depuración: fase ${phase::class.simpleName}, paso $index/${route.size} ${route.getOrNull(index)?.let { "${it.x},${it.y},${it.z}" }}, en ${unit.position()}, suelo ${unit.onGround()}, escalera ${unit.onClimbable()}")
 		}
+		if (watchField()) return
 		when (val p = phase) {
 			Walk -> walk()
 			is Dig -> dig(p)
 			is Ladder -> if (p.move.up) ladderUp(p) else ladderDown(p)
 		}
+	}
+
+	/**
+	 * Siguiendo el campo, si en [FIELD_STALL_TICKS] no ha bajado su distancia a la meta (sin contar lo que pasa picando),
+	 * el campo le manda por donde ya no se pasa: en Stonehill, una escalera de otro invasor por el risco de la subida a la
+	 * que le faltaban los tramos de arriba. Subía, caía y volvía a planear el mismo paso sin fin, y la oleada no acababa.
+	 * Entonces pide releer la zona y planea su ruta entera un rato (`OWN_TICKS`), como cuando no sabe dar el paso, y deja
+	 * en el registro lo que hacía (para ver la trampa). Si así tampoco sale, la red de seguridad de la oleada
+	 * (`WaveStall`) lo retira. Devuelve si ha vuelto a planear.
+	 */
+	private fun watchField(): Boolean {
+		val flow = unit.battle?.flowFor(unit)
+		val cell = if (flow != null && followsFlow()) flowCell(flow) else null
+		if (flow == null || cell == null || phase is Dig) {
+			fieldBest = Int.MAX_VALUE
+			fieldBestAt = unit.tickCount
+			return false
+		}
+		val d = flow.distance(cell.x, cell.y, cell.z)
+		if (d < fieldBest) {
+			fieldBest = d
+			fieldBestAt = unit.tickCount
+			return false
+		}
+		if (unit.tickCount - fieldBestAt < FIELD_STALL_TICKS) return false
+		val step = route.getOrNull(index)
+		log("Sin acercarse por el campo en ${FIELD_STALL_TICKS / 20} s (distancia $d en ${cell.x}, ${cell.y}, ${cell.z}; " +
+			"fase ${phase::class.simpleName}, en %.2f, %.2f, %.2f, suelo ${unit.onGround()}, escalera ${unit.onClimbable()}; ".format(unit.x, unit.y, unit.z) +
+			"paso $index de ${route.size}${step?.let { ": ${it.x}, ${it.y}, ${it.z}" } ?: ""}; " +
+			"siguiente del campo ${flow.next(cell.x, cell.y, cell.z)?.let { "${it.x}, ${it.y}, ${it.z}" }}): relee la zona y planea su ruta")
+		(phase as? Ladder)?.let { unit.holdWeapon() }
+		unit.battle?.revisit(unit.blockPosition())
+		ownUntil = unit.tickCount + OWN_TICKS
+		fieldBest = Int.MAX_VALUE
+		fieldBestAt = unit.tickCount
+		plan()
+		return true
 	}
 
 	// --- Planear ---
@@ -783,6 +830,9 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 
 		/** Siguiendo el campo, ticks de espera para volver a planear cuando la ruta corta se ha acabado o no salió. */
 		const val FLOW_RETRY_TICKS = 5
+
+		/** Siguiendo el campo, sin acercarse a la meta en 15 s (sin contar picar), es que por ahí ya no se pasa. */
+		const val FIELD_STALL_TICKS = 300
 
 		/** Ticks que planea su ruta entera tras fallarle dos veces la ruta corta del campo. */
 		const val OWN_TICKS = 100

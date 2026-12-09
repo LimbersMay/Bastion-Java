@@ -73,6 +73,7 @@ import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.level.block.LadderBlock
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /**
  * Pruebas dentro del juego. Se ejecutan con `./gradlew runGameTest` (y dentro de `./gradlew build`).
@@ -914,6 +915,154 @@ class BastionGameTest {
 		}
 	}
 
+	// --- La reparación del muro en el descanso (fase 4, bloque C, docs/planes/reparar-muro.md) ---
+
+	/**
+	 * Una partida de dos oleadas con una puerta reforzada de 2 de grosor (x 12 y 13, z 3..7, y 1..3) en la muralla de
+	 * `gateArena`, y el invasor de cada oleada retirado en cuanto sale: la primera se vence sola y empieza el descanso.
+	 * Al levantarse el muro, `onBroken` le arranca los bloques que diga la prueba.
+	 */
+	private fun repairGame(helper: GameTestHelper, origin: BlockPos, intermission: Double, holes: List<BlockPos>): SiegeGame {
+		val plain = gateArena(helper, origin, thickness = 2)
+		val gate = plain.copy(walls = listOf(plain.walls.single().copy(block = "bastion:reinforced_gate")))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5), wave = wave, gates = listOf(gate),
+			waves = listOf(wave, wave), intermission = intermission)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var broken = false
+		helper.onEachTick {
+			val walls = game.walls ?: return@onEachTick
+			if (!broken && walls.total > 0) {
+				broken = true
+				for (p in holes) helper.level.setBlock(p, Blocks.AIR.defaultBlockState(), 2)
+			}
+			// El invasor se retira cuando ya se ha visto la brecha (o enseguida, si no hay hueco que ver).
+			if (game.state.breached || holes.isEmpty()) game.battle.invaders.forEach { it.discard() }
+		}
+		return game
+	}
+
+	/** Las casillas de la puerta de `repairGame` (2 de grosor). */
+	private fun gateCells(origin: BlockPos) = (12..13).flatMap { x -> (3..7).flatMap { z -> (1..3).map { y -> origin.offset(x, y, z) } } }
+
+	/**
+	 * En la oleada se le arrancan a la puerta 8 bloques (un paso de 2 de ancho y 2 de alto que la atraviesa: brecha) y la
+	 * oleada se vence. En el descanso, dos soldados aliados la reparan entera ellos mismos: siempre desde dentro (ni en la
+	 * caja del muro ni fuera), cada uno un bloque cada 4 ticks como mucho, con su montón de 64. La puerta vuelve a estar
+	 * cerrada y el campo de andar ya no llega fuera.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun muroSeRepara(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val holes = (4..5).flatMap { z -> (1..2).flatMap { y -> (12..13).map { x -> origin.offset(x, y, z) } } }
+		val game = repairGame(helper, origin, intermission = 40.0, holes = holes)
+		val crew = listOf(3, 7).map { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		var wasBreached = false
+		val placedAt = crew.associateWith { ArrayList<Long>() }
+		val lastPlanks = HashMap<Any, Int>()
+		helper.onEachTick {
+			if (game.state.breached) wasBreached = true
+			for (g in crew) {
+				val cell = g.blockPosition()
+				if (cell.x - origin.x <= 13 && g.repair != null) helper.fail("un reparador ha pisado la caja del muro o ha salido: x ${cell.x - origin.x}")
+				val before = lastPlanks[g]
+				if (before != null && g.planks == before - 1) placedAt.getValue(g).add(helper.tick)
+				lastPlanks[g] = g.planks
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(wasBreached, "no llegó a haber brecha")
+			helper.assertTrue(game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			val missing = gateCells(origin).filterNot { helper.level.getBlockState(it).`is`(BastionBlocks.REINFORCED_GATE) }
+			helper.assertTrue(missing.isEmpty(), "faltan ${missing.size} bloques de la puerta")
+			helper.assertTrue(!game.state.breached && game.battle.sieging, "la puerta no consta como cerrada (brecha ${game.state.breached})")
+			val flow = game.battle.flow
+			helper.assertTrue(flow.distance(origin.x + 10, origin.y + 1, origin.z + 5) < 0, "el campo de andar aún llega fuera")
+			val placed = placedAt.values.sumOf { it.size }
+			helper.assertTrue(placed == holes.size, "los soldados han puesto $placed bloques; faltaban ${holes.size}")
+			val gaps = placedAt.values.flatMap { it.zipWithNext { a, b -> b - a } }
+			helper.assertTrue(gaps.all { it >= 4 }, "bloques demasiado seguidos: $gaps")
+			val who = placedAt.values.map { it.size }
+			game.stop(discard = true)
+			report(helper, "muroSeRepara", "$placed bloques puestos (${who.joinToString(" y ")} por soldado), puerta cerrada")
+		}
+	}
+
+	/**
+	 * No se cierra con un aliado fuera: igual que `muroSeRepara`, pero un arquero aliado espera en su puesto delante de
+	 * la puerta. Los soldados ponen todo menos el bloque que la cerraría. Al cabo de un rato su puesto pasa a estar dentro:
+	 * entra andando por el hueco y la puerta se cierra cuando ya ha salido de él (x 14 o más), no con él en el muro.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1200, maxAttempts = 5, requiredSuccesses = 5)
+	fun noCierraConAliadoFuera(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val holes = (4..5).flatMap { z -> (1..2).flatMap { y -> (12..13).map { x -> origin.offset(x, y, z) } } }
+		val game = repairGame(helper, origin, intermission = 50.0, holes = holes)
+		val crew = listOf(3, 7).map { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		val outsider = BastionEntities.ALLY_ARCHER.type.spawn(helper.level, origin.offset(7, 1, 5), EntitySpawnReason.COMMAND)!!.also {
+			it.post = origin.offset(7, 1, 5)
+			game.battle.add(it)
+		}
+		var restStart = -1L
+		var openWhileOut = false
+		var closedAt = -1L
+		var outsiderX = Double.NaN
+		helper.onEachTick {
+			if (restStart < 0 && game.state.phase == Phase.INTERMISSION) restStart = helper.tick
+			if (restStart < 0) return@onEachTick
+			val t = helper.tick - restStart
+			// A los 300 ticks los soldados ya han tenido tiempo de sobra para todo: la puerta debe seguir abierta.
+			if (t == 300L) {
+				openWhileOut = game.walls?.opening() != null && crew.any { it.repair != null }
+				outsider.post = origin.offset(18, 1, 5)
+			}
+			if (closedAt < 0 && t > 0 && game.walls?.opening() == null) {
+				closedAt = t
+				outsiderX = outsider.x - origin.x
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(openWhileOut, "a los 300 ticks del descanso la puerta ya estaba cerrada con el arquero fuera")
+			helper.assertTrue(closedAt > 300, "la puerta no se ha cerrado (o se cerró antes de que entrara): $closedAt")
+			helper.assertTrue(outsiderX >= 14.0, "se cerró con el arquero en x ${"%.1f".format(outsiderX)}")
+			game.stop(discard = true)
+			report(helper, "noCierraConAliadoFuera", "abierta con el arquero fuera; cerrada a los $closedAt ticks del descanso, con él en x ${"%.1f".format(outsiderX)}")
+		}
+	}
+
+	/**
+	 * Al empezar la oleada se acaba la reparación aunque quede hueco (Limbers, 2026-12-07): con la puerta entera
+	 * arrancada, un solo soldado y un descanso de 3 s, al llegar la segunda oleada ya no tiene orden ni montón y siguen
+	 * faltando bloques.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun reparadoresVuelvenAlPuesto(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = repairGame(helper, origin, intermission = 3.0, holes = gateCells(origin))
+		val soldier = guard(helper, origin.offset(18, 1, 5), game.battle)
+		var repaired = false
+		var atWave = ""
+		helper.onEachTick {
+			if (soldier.repair != null) repaired = true
+			if (atWave.isEmpty() && game.state.phase == Phase.WAVE && game.state.wave == 1) {
+				val missing = gateCells(origin).count { !helper.level.getBlockState(it).`is`(BastionBlocks.REINFORCED_GATE) }
+				atWave = "orden ${soldier.repair != null}, montón ${soldier.planks}, sitio ${soldier.repairClaim}, faltan $missing"
+				helper.assertTrue(soldier.repair == null && soldier.planks == 0 && soldier.repairClaim == null, "sigue reparando en la oleada: $atWave")
+				helper.assertTrue(missing > 0, "se reparó entera en 3 s: $atWave")
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(repaired, "el soldado no llegó a reparar")
+			helper.assertTrue(atWave.isNotEmpty(), "aún no ha llegado la segunda oleada")
+			// Y vuelve andando a su puesto (no solo se le quita la orden).
+			val post = soldier.post!!
+			val away = sqrt(soldier.distanceToSqr(post.x + 0.5, post.y.toDouble(), post.z + 0.5))
+			helper.assertTrue(away < 1.5, "aún no ha vuelto a su puesto: está a %.1f".format(away))
+			game.stop(discard = true)
+			report(helper, "reparadoresVuelvenAlPuesto", "$atWave; de vuelta en su puesto (a %.1f)".format(away))
+		}
+	}
+
 	/**
 	 * En una partida solo se pica en la puerta: con un muro de tablones de lado a lado y la puerta en un extremo, la ruta
 	 * sin límite pica en línea recta; con la zona de la partida, todos los bloques que pica están en la puerta.
@@ -1612,6 +1761,37 @@ class BastionGameTest {
 	}
 
 	/**
+	 * Red de seguridad en tierra: el único soldado de la oleada queda en un pozo de lecho de roca de 3 de alto, del que no
+	 * se sale ni saltando ni picando (como el de la cueva del risco de Stonehill, que replaneaba el mismo paso sin fin). A
+	 * los 60 s sin acercarse ni hacer nada y sin combate, la partida lo retira, lo registra y la oleada termina.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1500)
+	fun oleadaConAtascadoTermina(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (dx in -1..1) for (dz in -1..1) for (y in 1..3) if (dx != 0 || dz != 0) helper.level.setBlock(origin.offset(5 + dx, y, 5 + dz), Blocks.BEDROCK.defaultBlockState(), 2)
+		helper.level.setBlock(origin.offset(5, 0, 5), Blocks.BEDROCK.defaultBlockState(), 2)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var dropped = false
+		helper.onEachTick {
+			// Lo mete en el pozo la prueba, no la partida: así se prueba la red de seguridad sola.
+			val soldier = game.battle.invaders.firstOrNull()
+			if (!dropped && soldier != null) {
+				soldier.snapTo(origin.x + 5.5, origin.y + 1.0, origin.z + 5.5, 0f, 0f)
+				dropped = true
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(dropped, "no ha salido el soldado")
+			helper.assertTrue(game.finished && game.state.phase == Phase.VICTORY, "la partida sigue (${game.state.phase}, ${game.battle.invaders.size} invasores)")
+			helper.assertTrue(game.stranded == 1, "retirados: ${game.stranded}")
+			helper.assertTrue(game.ticks >= 20 + WaveStall.STUCK_LIMIT, "lo ha retirado antes de 60 s (tick ${game.ticks})")
+			report(helper, "oleadaConAtascadoTermina", "retirado y oleada vencida en el tick ${game.ticks} de la partida")
+		}
+	}
+
+	/**
 	 * Llano de piedra con los pies a y 4 y una zanja con agua en x 5..6, z 1..9 (agua en y 1..2, aire en y 3). Con
 	 * `step`, un escalón en x 7, z 8..9 con los pies a y 3: un bloque sobre el agua, de ahí se sale nadando.
 	 */
@@ -1632,11 +1812,11 @@ class BastionGameTest {
 
 	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */
 	private fun testMap(origin: BlockPos, invaderSpawns: List<Pos>, rally: Pos, wave: Wave, reinforcements: Reinforcements? = null,
-		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList()) = MapDef(
+		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList(), waves: List<Wave> = listOf(wave), intermission: Double = 1.0) = MapDef(
 		id = "prueba", name = "Prueba",
 		area = BlockBox(Pos(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble()), Pos(origin.x + 22.0, origin.y + 6.0, origin.z + 10.0)),
 		gates = gates, playerSpawns = listOf(rally), invaderSpawns = invaderSpawns, defensePosts = posts, rallyPoints = listOf(rally),
-		reinforcements = reinforcements, waves = listOf(wave), lives = 3, countdownSeconds = 1.0, intermissionSeconds = 1.0,
+		reinforcements = reinforcements, waves = waves, lives = 3, countdownSeconds = 1.0, intermissionSeconds = intermission,
 	)
 
 	/** El punto de pie en (x, z) del llano: centro de la casilla, encima del suelo. */

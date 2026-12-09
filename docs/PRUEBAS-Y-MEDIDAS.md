@@ -56,6 +56,10 @@ pasada engaña: en Bedrock, una prueba contaminada dio por bueno un arreglo que 
 - Para mirar, Limbers entra con su cliente (`runClient` o Prism con el `.jar`) al servidor local.
 - **Registro:** cada director escribe líneas con un prefijo fijo (`[bastion] Grupos: …`, `[bastion] Escalera: …`),
   como en Bedrock. Así se puede contar sin abrir el juego.
+- **Atajos, para no esperar a la oleada** (Limbers, 2026-12-08: una partida entera son 8-10 min):
+  `/bastion partida brecha` abre un paso en la puerta, `/bastion partida descanso` da la oleada por vencida (y empieza
+  el descanso, con la reparación) y `/bastion partida invasor <unidad> <x y z>` hace nacer una unidad de la partida
+  donde se quiere ver algo. **Primero se prueba así o con una GameTest pequeña**; la partida entera, una vez al final.
 
 ## Medir el rendimiento
 

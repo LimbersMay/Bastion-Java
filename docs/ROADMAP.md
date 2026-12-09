@@ -9,7 +9,8 @@ sesión, actualiza «Dónde nos quedamos».
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
-`feature/puerta-reforzada` (**la puerta reforzada**). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
+`feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
+tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
@@ -18,18 +19,74 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
 - **Plan para las próximas sesiones (Limbers, 2026-12-08)**, en este orden:
   1. **El arte de las unidades**, 2 por sesión, como el mago (modelo y animaciones propios con GeckoLib, generados por
-     `tools/modelos/*.py` y revisados en Blockbench). Primero los soldados, invasor y aliado; luego los arqueros; luego
-     el guerrero y el pirómano. Al terminar, fuera las skins de terceros. A mirar: los FPS con muchos en pantalla (la
-     oleada 2 trae 46 invasores). Pendiente del mago: que la cabeza siga la mirada.
-  2. **Bloque C de la Fase 4:** los aliados reparan el muro en el descanso, con el soldado aliado ya con su modelo
-     (martillo, cargar tablones). Las decisiones ya están tomadas (abajo): hasta 4 soldados, con un montón de 64
-     tablones cada uno. Por diseñar: que la partida vuelva a «puerta cerrada» cuando el muro se cierra (hoy la brecha
-     es para toda la partida) y que no se cierre con un aliado fuera. Repara con la puerta reforzada.
-  3. **La Fase 5, todavía no** (Limbers, 2026-12-08).
-  - **Sin fecha:** la medida de la puerta reforzada con el PC despejado. El equilibrio de la oleada 2 y guardar la
+     `tools/modelos/*.py` y revisados en Blockbench). **Hecho (2026-12-08):** las seis tropas y el mago tienen arte
+     propio. A mirar: los FPS con muchos en pantalla (la oleada 2 trae 46 invasores).
+  2. **Bloque C de la Fase 4. Hecho (2026-12-08):** los aliados reparan el muro en el descanso y la puerta vuelve a
+     cerrarse (abajo). **Limbers la jugó entera el 2026-12-08: «está todo bien». La Fase 4 está cerrada.**
+  3. **Siguiente sesión: empezar la Fase 5** (combate orgánico, abajo), decisión de Limbers del 2026-12-08. Antes,
+     plan escrito en `docs/planes/` como siempre en los cambios grandes.
+  - **Invasores atascados (2026-12-08): red de seguridad, no arreglo de cada trampa.** En las partidas de Stonehill, 1 o
+    2 soldados se quedaban en la cueva del risco de la subida (-275.5, 121, 202), por una escalera de otro invasor a la
+    que faltaban los tramos de arriba, y otro encima de la hoja de la puerta del castillo: replaneaban el mismo paso sin
+    fin y la oleada no acababa. **Decisión de Limbers:** la red de seguridad de la oleada (`WaveStall`, la del agua)
+    retira también a los atascados en tierra: con todas las tandas fuera, si los que quedan llevan 60 s sin acercarse por
+    su campo ni picar, poner escaleras o golpear, y en 45 s no ha pasado nada en la batalla (ni daño, ni bajas, ni muro
+    roto), se retiran sin botín ni baja y se registra. GameTest `oleadaConAtascadoTermina`. Además, el invasor que lleva
+    15 s sin acercarse por el campo pide releer la zona, planea su ruta y deja en el registro qué hacía («Sin acercarse
+    por el campo…»), para ver cada trampa nueva. Desde el mundo limpio la cueva no atrapa: el soldado puesto allí sube
+    a la puerta y la pica.
+  - **Atajos de pruebas (2026-12-08, Limbers: «llevamos horas»):** `/bastion partida brecha` (abre un paso en la
+    puerta), `/bastion partida descanso` (da la oleada por vencida) y `/bastion partida invasor <unidad> <x y z>`.
+    Probar la brecha y la reparación en Stonehill pasa de 8-10 min a 70 s con el servidor arrancando. **Forma de
+    trabajar:** cada fallo, a una GameTest pequeña o a estos atajos; la partida entera y las 5 pasadas, una vez al final.
+  - **Sin fecha:** la medida de la puerta reforzada y del bloque C con el PC despejado. El equilibrio de la oleada 2 y guardar la
     partida, tras la Fase 4. Lo que Limbers vea al jugar los bloques A y B. Los arqueros y pirómanos del patio que no
     ven la pelea de fuera (Fase 5, o mover sus puestos si él lo pide). La medida del arreglo del arroyo en el PC de
     Arch.
+
+- **Bloque C: los aliados reparan el muro en el descanso (2026-12-08).** Plan, pruebas y revisión en
+  [planes/reparar-muro.md](planes/reparar-muro.md). Al vencer una oleada, hasta 4 soldados aliados (los más cercanos al
+  hueco) cogen 64 bloques de la puerta reforzada cada uno y la reparan ellos mismos, como un jugador: desde dentro y
+  sin meterse en el hueco, con el bloque a 4,5 de los ojos y a la vista, pegado a un vecino sólido y uno cada 4 ticks
+  (cifras del juego); de abajo arriba y de fuera hacia dentro, cada uno el suyo. Llevan martillo y un haz de tablones.
+  Lo que no alcanzan desde el suelo lo dejan. Al empezar la oleada vuelven a su puesto aunque quede hueco. **La
+  puerta vuelve a «cerrada»** cuando ya no hay paso (`GateRepaired`): los magos vuelven al muro, el pirómano a su
+  alcance de patrulla y el campo de andar se recalcula; un hueco nuevo vuelve a ser brecha (la tropa de brecha sigue
+  siendo una por partida). **No se cierra con un aliado fuera ni en el hueco:** el bloque que la cerraría se deja para
+  cuando haya entrado. 3 GameTest nuevas (`muroSeRepara`, `noCierraConAliadoFuera`, `reparadoresVuelvenAlPuesto`), 49
+  en total, 5 pasadas seguidas en verde.
+  - **En Stonehill** (servidor de desarrollo, tras la brecha de la oleada 1 y 20 s de descanso): 4 soldados ponen unos
+    40 bloques y la puerta queda cerrada a los 2 s; los que faltan son los altos (y 128-135, los muerden los magos) y los
+    de fuera tapados por los de dentro, que desde el suelo del pasaje no se alcanzan ni se ven. Para llegar ahí hubo que
+    arreglar: la casilla elegida con la altura de ojos de la unidad (1,53, no la del jugador), la vista a la cara del
+    vecino donde se pega (no un rayo al centro), los últimos pasos derechos hasta la casilla, las casillas sin camino
+    (encima de la hoja de la puerta) descartadas para todos, y sin reparar el soldado con el puesto en el huerto vallado.
+  - **Arreglado de paso, una brecha falsa:** un mordisco del mago en el borde del arco (z 211) abría un túnel que daba
+    contra la hoja abierta de la puerta del castillo; contaba como brecha con el 95 % del muro, el campo no llegaba
+    fuera y la oleada se quedaba parada. `WallLogic.findOpening` exige ahora salida libre por las dos caras, y
+    encuentra también el paso que tuerce dentro del muro (de la revisión de Astra, que se arregló entera salvo tres
+    puntos descartados con su porqué en el plan).
+  - **Sin medir:** el banco con el PC despejado (el bloque toca IA). Pendiente, como la puerta reforzada.
+
+- **Los soldados con modelo propio (2026-12-08).** `tools/modelos/soldado.py` genera los dos con el mismo esqueleto y
+  las mismas animaciones (reposo, andar, trepar, el tajo, sujetar la escalera, el haz a la espalda) y una textura por
+  variante, que sustituye a la skin de Bedrock: **el invasor**, saqueador con casco de nasal, malla, pieles, sobreveste
+  rojo roto con una garra negra y hacha (5 variantes, con o sin barba); **el aliado**, capacete de ala ancha, sobreveste
+  azul con la cruz dorada, espada y escudo (4 variantes). El arma, el escudo y las escaleras van en el modelo, no como
+  objetos en la mano. En el juego, `SiegeUnit` es un `GeoEntity` con tres controladores (`base`, `gear`, `action`); el
+  tajo sale del golpe del juego (`swing`: pelear, picar y poner escalera), y el haz de escaleras, de un dato que el
+  servidor manda al cliente (`Invader.carriesLadders`). El mago conserva los suyos. Build y 46 GameTests en verde.
+  **A mirar jugando:** cómo se ven en la oleada 2 (46 invasores) y los FPS; si el tajo al picar o al poner la escalera
+  se ve bien.
+- **El resto de las tropas con modelo propio (2026-12-08):** `arquero.py` (los dos arqueros: el saqueador con capucha,
+  capa, paño en la cara y arco recurvo; el del reino con gambesón azul, gorro con pluma y arco largo; los dos con
+  carcaj, y tensan el arco con la pose del juego mientras lo usan), `guerrero.py` (placas, yelmo cerrado con cimera,
+  hacha grande y tajo a dos manos) y `piromano.py` (túnica roja, mandil y guantes chamuscados, capucha de cuero y vara
+  con brasero; al cargar le crece una llama en la mano que brilla en la oscuridad, y al soltar la empuja). Las armas
+  van en guardia, inclinadas hacia arriba. **Todas las tropas tienen ya arte propio:** fuera el dibujador con el
+  modelo de jugador (`SiegeUnitRenderer`) y las skins de Bedrock; `UnitRenderer` dibuja las seis, y la cabeza de todas
+  (también la del mago) sigue la mirada. El arquero invasor pasa de 1 a 4 variantes. Build y 46 GameTests en verde.
+  **A mirar jugando:** que la cabeza gire hacia donde mira (no al revés) y la pose de tensar el arco.
 
 - **Puerta reforzada (2026-12-08).** Plan, revisiones de Astra y resultados en
   [planes/puerta-reforzada.md](planes/puerta-reforzada.md). Limbers eligió la puerta reforzada para que los soldados no
@@ -588,7 +645,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
       lo juegue.
 - [x] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
 - [x] Puerta reforzada en Stonehill (15 s por bloque, dentro del arco), con el picar arreglado.
-- [ ] Reparar el muro en el descanso.
+- [x] Reparar el muro en el descanso, y la puerta vuelve a cerrarse. Jugado por Limbers (2026-12-08): fase cerrada.
 
 ### Fase 5: combate orgánico
 

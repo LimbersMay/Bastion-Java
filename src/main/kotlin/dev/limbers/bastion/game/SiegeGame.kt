@@ -2,6 +2,7 @@ package dev.limbers.bastion.game
 
 import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.core.unit.Role
+import dev.limbers.bastion.core.unit.Units
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.flow.Box
 import dev.limbers.bastion.core.flow.FlowField
@@ -33,6 +34,8 @@ import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.InvaderArcher
 import dev.limbers.bastion.unit.SiegeUnit
 import dev.limbers.bastion.unit.ai.AssaultGoal
+import dev.limbers.bastion.unit.ai.RepairWallGoal
+import dev.limbers.bastion.unit.ai.WallRepairJob
 import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.world.LevelCells
 import net.minecraft.core.BlockPos
@@ -50,6 +53,7 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.UUID
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -271,10 +275,15 @@ class SiegeGame(
 		// La brecha se mira cada segundo (los soldados pican) y en cuanto un proyectil ha roto muro.
 		val w = walls
 		val bitten = w?.takeChange() == true
-		if (w != null && watchGate && !state.breached && (bitten || ticks % 20 == 0L)) w.opening()?.let {
-			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: hueco en la puerta ${it.gate.id} en ${it.at.toShortString()}; quedaba el ${w.integrity} % del muro")
-			breachedGate = it.gate
-			apply(Siege.step(state, SiegeEvent.GateDestroyed, config))
+		if (w != null && watchGate && (bitten || ticks % 20 == 0L)) {
+			val opening = w.opening()
+			if (!state.breached && opening != null) {
+				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: hueco en la puerta ${opening.gate.id} en ${opening.at.toShortString()}; quedaba el ${w.integrity} % del muro")
+				breachedGate = opening.gate
+				apply(Siege.step(state, SiegeEvent.GateDestroyed, config))
+			} else if (state.breached && opening == null) {
+				apply(Siege.step(state, SiegeEvent.GateRepaired, config))
+			}
 		}
 		if (ticks % 10 == 0L) updateBar()
 	}
@@ -299,7 +308,8 @@ class SiegeGame(
 		assaultFields.clear()
 		battle.onBlockChanged = null
 		battle.onUnreached = null
-		walls?.onBreak = null
+		walls?.onChange = null
+		endRepairs()
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
 		if (discard) units.forEach { it.discard() }
@@ -312,12 +322,18 @@ class SiegeGame(
 	// --- Efectos de Siege ---
 
 	private fun apply(result: dev.limbers.bastion.core.game.StepResult) {
+		val before = state.phase
 		state = result.state
 		for (effect in result.effects) when (effect) {
 			is SiegeEffect.SpawnWave -> startWave(effect.wave)
 			SiegeEffect.Breach -> breach()
+			SiegeEffect.GateClosed -> gateClosed()
 			SiegeEffect.Victory -> end("¡Victoria!", "El castillo resiste")
 			SiegeEffect.Defeat -> end("Derrota", "Sin vidas")
+		}
+		// El descanso es el tiempo de reparar el muro: empieza al vencer la oleada y se acaba con la siguiente.
+		if (before != state.phase) {
+			if (state.phase == Phase.INTERMISSION) startRepairs() else if (before == Phase.INTERMISSION) endRepairs()
 		}
 	}
 
@@ -352,6 +368,86 @@ class SiegeGame(
 		title("", "¡Han abierto la puerta!")
 		val gate = breachedGate ?: map.gates.firstOrNull() ?: return
 		if (state.phase == Phase.WAVE) callBreachTroops(gate) else breachTroopsWaiting = gate
+	}
+
+	/**
+	 * Los aliados han tapado el hueco (docs/planes/reparar-muro.md): la puerta vuelve a estar cerrada. Los magos vuelven
+	 * al muro, el pirómano a su alcance de patrulla y el campo de andar se recalcula sin el paso. La tropa de brecha no
+	 * vuelve a salir: es una por partida.
+	 */
+	private fun gateClosed() {
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los aliados han cerrado la puerta; se recalcula el campo de flujo")
+		battle.breached = false
+		startFlow()
+		title("", "¡Puerta cerrada!")
+	}
+
+	// --- La reparación del muro en el descanso (docs/planes/reparar-muro.md) ---
+
+	/** La reparación del descanso en curso, o nula. */
+	private var repairJob: WallRepairJob? = null
+
+	/** Bloques puestos por los aliados en toda la partida (para las pruebas y el registro). */
+	var mended = 0
+		private set
+
+	/**
+	 * Al empezar el descanso, si al muro le faltan bloques: hasta [REPAIR_CREW] soldados aliados (`ally_soldier`), vivos y
+	 * sin salida en curso, los más cercanos al hueco, con [REPAIR_BLOCKS] bloques cada uno (Limbers, 2026-12-07).
+	 */
+	private fun startRepairs() {
+		val w = walls ?: return
+		val holes = w.holes()
+		if (holes.isEmpty()) return
+		val inside = holes.first().gate.inside.let { BlockPos.containing(it.x, it.y, it.z) }
+		val job = WallRepairJob(w, inside) { !alliesOutside() }
+		val first = Vec3.atCenterOf(holes.first().at)
+		// Sin los que no tienen camino hasta detrás del muro: en Stonehill uno tiene el puesto en el huerto vallado del
+		// pasaje, cerca del hueco pero sin salida, y se quedaba todo el descanso sin poner un bloque. Al que está en el aire
+		// no se le sabe: entra, y lo mira él al pisar suelo (`RepairWallGoal`).
+		val soldiers = battle.defenders.filter { it.isAlive && it.unit.id == Units.ALLY_SOLDIER.id && it.sortieTarget == null }
+			.sortedBy { it.distanceToSqr(first) }
+		// Del más cercano al más lejano, hasta tener el equipo: no se busca camino a todos.
+		val left = ArrayList<Defender>()
+		val crew = ArrayList<Defender>()
+		for (d in soldiers) {
+			if (crew.size == REPAIR_CREW) break
+			if (RepairWallGoal.walksTo(d, inside) == false) left.add(d) else crew.add(d)
+		}
+		for (d in crew) {
+			d.repair = job
+			d.planks = REPAIR_BLOCKS
+		}
+		repairJob = job
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: descanso; faltan ${holes.size} bloques del muro y reparan ${crew.size} soldados con $REPAIR_BLOCKS cada uno" +
+			(if (left.isEmpty()) "" else "; sin camino a ${inside.toShortString()}: ${left.joinToString { "${it.id} en ${it.blockPosition().toShortString()}" }}"))
+	}
+
+	/** Al empezar la oleada (o al terminar la partida): vuelven a su puesto aunque quede hueco. */
+	private fun endRepairs() {
+		val job = repairJob ?: return
+		repairJob = null
+		mended += job.placed
+		for (d in battle.defenders) if (d.repair === job) {
+			d.repair = null
+			d.planks = 0
+			d.repairClaim = null
+		}
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: fin de la reparación: ${job.placed} bloques puestos, faltan ${walls?.holes()?.size ?: 0}" +
+			(if (job.unreachable.isEmpty()) "" else ", ${job.unreachable.size} fuera de alcance desde dentro"))
+	}
+
+	/**
+	 * Algún aliado está fuera o cruzando: el campo de acercamiento (andando hasta delante de la puerta, calculado con el
+	 * muro en pie) llega a donde está, o está en la caja del muro (en el hueco). Entonces no se pone el bloque que
+	 * cerraría la puerta: no se queda nadie fuera ni emparedado.
+	 */
+	private fun alliesOutside(): Boolean {
+		val w = walls
+		val field = battle.approachFlow
+		return battle.defenders.any { d ->
+			d.isAlive && ((field != null && battle.reaches(field, d)) || w?.contains(d.blockPosition().x, d.blockPosition().y, d.blockPosition().z) == true)
+		}
 	}
 
 	/** La puerta por la que se ha abierto la brecha (lo apunta `tick` al ver el hueco). */
@@ -452,27 +548,66 @@ class SiegeGame(
 	}
 
 	/**
-	 * Red de seguridad de la oleada (`WaveStall`, decisión de Limbers del 2026-12-06). Es una trampa de último recurso:
-	 * si todas las tandas han salido y los invasores que quedan llevan 45 s atrapados en el agua sin que pase nada en la
-	 * batalla, se retiran (sin botín ni baja) y se registra. Cualquier baja, daño o brecha vuelve a empezar la espera.
+	 * Red de seguridad de la oleada (`WaveStall`, decisiones de Limbers del 2026-12-06 y el 2026-12-08). Es una trampa de
+	 * último recurso: si todas las tandas han salido y los invasores que quedan llevan 45 s atrapados en el agua o 60 s
+	 * atascados en tierra (sin acercarse por su campo ni picar, poner escaleras o golpear), y en 45 s no ha pasado nada en
+	 * la batalla, se retiran (sin botín ni baja) y se registra. Cualquier baja, daño, brecha o bloque del muro roto vuelve
+	 * a empezar la espera.
 	 */
 	private fun watchStall() {
 		// Una vez por segundo: basta para una espera de 45 s. El daño llega aparte, al momento (`combat`).
 		if (ticks % 20 != 0L) return
-		val now = listOf(battle.invaders.size, battle.defenders.size, state.breached)
+		val now = listOf(battle.invaders.size, battle.defenders.size, state.breached, walls?.remaining())
 		if (now != lastBattleState) {
 			lastBattleState = now
 			stall.progress(ticks)
 		}
 		val left = battle.invaders.filter { it.isAlive && !it.isRemoved }
-		if (!stall.stranded(ticks, pending.isEmpty(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped) })) return
+		advances.keys.retainAll(left.mapTo(HashSet()) { it.id })
+		val stuck = left.associateWith { u ->
+			val work = u.blocksBroken.toLong() + u.laddersPlaced + u.lastHurtMobTimestamp
+			advances.getOrPut(u.id) { WaveStall.Advance() }.update(ticks, fieldDistance(u), work)
+		}
+		if (!stall.stranded(ticks, pending.isEmpty(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped, stuck[it] ?: 0) })) return
 		for (u in left) {
-			Bastion.LOGGER.warn("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, invasor ${u.id} (${u.unit.id}) atrapado en el agua en " +
-				"${u.blockPosition().toShortString()} desde hace ${u.water.waterTicks / 20} s y sin combate: se retira (trampa de último recurso)")
+			val where = if (u.trapped && u.water.waterTicks >= WaveStall.LIMIT) "atrapado en el agua desde hace ${u.water.waterTicks / 20} s"
+				else "atascado sin acercarse ni hacer nada desde hace ${(stuck[u] ?: 0) / 20} s"
+			Bastion.LOGGER.warn("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, invasor ${u.id} (${u.unit.id}) $where en " +
+				"${u.blockPosition().toShortString()}, y sin combate: se retira (trampa de último recurso)")
 			u.discard()
 			stranded++
 		}
 	}
+
+	/** Cuánto avanza cada invasor (por su id), para la red de seguridad. */
+	private val advances = HashMap<Int, WaveStall.Advance>()
+
+	/** La distancia a la meta del campo que sigue el invasor, en su casilla (o la de arriba o abajo); -1 si no llega. */
+	private fun fieldDistance(u: Invader): Int {
+		val flow = battle.flowFor(u)
+		val x = floor(u.x).toInt()
+		val z = floor(u.z).toInt()
+		val y = floor(u.y + 0.01).toInt()
+		return listOf(y, y - 1, y + 1).map { flow.distance(x, it, z) }.firstOrNull { it >= 0 } ?: -1
+	}
+
+	// --- Atajos de pruebas (`/bastion partida brecha|descanso|invasor`): no son del juego, ahorran esperar la oleada ---
+
+	/** Abre un paso en el muro de la puerta (`GateWalls.forceOpening`); la partida ve la brecha en el tick siguiente. */
+	fun forceBreach(): Int = walls?.forceOpening() ?: 0
+
+	/** Da por vencida la oleada en curso: retira a sus invasores y las tandas que faltan. -1 si no hay oleada. */
+	fun skipWave(): Int {
+		if (state.phase != Phase.WAVE) return -1
+		pending.clear()
+		val left = battle.invaders.filter { it.isAlive && !it.isRemoved }
+		left.forEach { it.discard() }
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: atajo de pruebas, oleada ${state.wave + 1} dada por vencida (${left.size} invasores retirados)")
+		return left.size
+	}
+
+	/** Hace nacer una unidad de la partida en `at` (un invasor donde se quiere ver un atasco, por ejemplo). */
+	fun spawnAt(unitId: String, at: Vec3): SiegeUnit? = spawn(unitId, Pos(at.x, at.y, at.z))
 
 	/** Daño de verdad en la batalla (a una unidad o a un jugador, `SiegeGames`): la red de seguridad vuelve a esperar. */
 	fun combat() = stall.progress(ticks)
@@ -637,7 +772,7 @@ class SiegeGame(
 		if (ladderHeight >= 2) assaultFields.add(AssaultField("de escaleras", graph(ladderHeight)) { battle.ladderFlow = it })
 		battle.onBlockChanged = { pos -> for (f in assaultFields) f.graph.invalidate(pos.x, pos.y, pos.z) }
 		battle.onUnreached = { x, y, z -> for (f in assaultFields) f.graph.addSource(x, y, z) }
-		walls?.onBreak = battle::blockChanged
+		walls?.onChange = battle::blockChanged
 	}
 
 	private fun advanceAssaultFlow(f: AssaultField, start: Long, budgetNanos: Long) {
@@ -758,6 +893,10 @@ class SiegeGame(
 	}
 
 	companion object {
+		/** Soldados aliados que reparan el muro en cada descanso, y bloques que lleva cada uno (Limbers, 2026-12-07). */
+		const val REPAIR_CREW = 4
+		const val REPAIR_BLOCKS = 64
+
 		/** Hasta dónde de su puesto sale a pelear un aliado de la partida. */
 		const val POST_RADIUS = 6.0
 

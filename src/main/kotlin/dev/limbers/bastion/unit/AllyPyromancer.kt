@@ -28,6 +28,9 @@ class AllyPyromancer(type: EntityType<out AllyPyromancer>, level: Level, unit: U
 		sallies = false
 	}
 
+	/** Carga su bola (`BoltCharge`): alza la vara y la llama le crece en la mano. */
+	override val chargesShots: Boolean get() = true
+
 	override fun registerGoals() {
 		fireball = PyromancerFireballGoal(this)
 		goalSelector.addGoal(0, FloatGoal(this))

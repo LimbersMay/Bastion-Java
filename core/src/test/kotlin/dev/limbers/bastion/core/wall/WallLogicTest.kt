@@ -95,6 +95,51 @@ class WallLogicTest {
 	}
 
 	@Test
+	fun `un tunel que da contra un bloque de detras del muro no cuenta`() {
+		// Como en Stonehill: el mago abre el borde del arco y detrás está la hoja abierta de la puerta del castillo.
+		val s = full(wall)
+		for (z in 0..2) for (y in listOf(10, 11)) s.remove(Cell(3, y, z))
+		s.add(Cell(3, 10, -1))
+		s.add(Cell(3, 11, -1))
+		assertNull(WallLogic.findOpening(wall, world(s)))
+	}
+
+	@Test
+	fun `un tunel que sale a un escalon si cuenta`() {
+		val s = full(wall)
+		for (z in 0..2) for (y in listOf(10, 11, 12)) s.remove(Cell(3, y, z))
+		s.add(Cell(3, 10, 3))
+		assertNotNull(WallLogic.findOpening(wall, world(s)))
+	}
+
+	@Test
+	fun `un paso que tuerce dentro del muro tambien cuenta`() {
+		// Entra por x 3 en la cara de z 0, da un paso de lado en z 1 y sale por x 4 en la cara de z 2.
+		val s = full(wall)
+		for (y in listOf(10, 11)) {
+			s.remove(Cell(3, y, 0))
+			s.remove(Cell(3, y, 1))
+			s.remove(Cell(4, y, 1))
+			s.remove(Cell(4, y, 2))
+		}
+		val open = WallLogic.findOpening(wall, world(s))
+		assertNotNull(open)
+		assertEquals(3.5, open!!.x)
+	}
+
+	@Test
+	fun `dos medios agujeros que no se tocan no cuentan`() {
+		val s = full(wall)
+		for (y in listOf(10, 11)) {
+			s.remove(Cell(3, y, 0))
+			s.remove(Cell(3, y, 1))
+			s.remove(Cell(5, y, 1))
+			s.remove(Cell(5, y, 2))
+		}
+		assertNull(WallLogic.findOpening(wall, world(s)))
+	}
+
+	@Test
 	fun `un hueco de 1 de alto no deja pasar`() {
 		val s = full(wall)
 		for (z in 0..2) s.remove(Cell(3, 10, z))

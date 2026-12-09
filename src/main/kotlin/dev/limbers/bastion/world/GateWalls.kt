@@ -6,13 +6,16 @@ import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wall.WallCell
 import dev.limbers.bastion.core.wall.WallLogic
+import dev.limbers.bastion.core.wall.WallRepair
 import net.minecraft.core.BlockPos
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.resources.Identifier
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.sounds.SoundSource
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.level.block.BaseFireBlock
 import net.minecraft.world.level.block.Block
+import net.minecraft.world.level.gameevent.GameEvent
 import net.minecraft.world.phys.Vec3
 
 /**
@@ -50,8 +53,11 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	/** Un proyectil ha roto algún bloque desde la última vez que se preguntó ([takeChange]). */
 	private var changed = false
 
-	/** Quién se entera de cada bloque de muro que rompe un proyectil (la batalla, para sus campos de flujo). */
-	var onBreak: ((BlockPos) -> Unit)? = null
+	/**
+	 * Quién se entera de cada bloque de muro que rompe un proyectil o que pone un aliado al repararlo (la batalla, para
+	 * sus campos de flujo).
+	 */
+	var onChange: ((BlockPos) -> Unit)? = null
 
 	/** El punto de mira de cada puerta y el tick de la batalla en que se eligió. */
 	private val aims = HashMap<String, Pair<Vec3?, Long>>()
@@ -142,14 +148,79 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 			val at = BlockPos(p.x, p.y, p.z)
 			if (!Debris.blast(level, at, by)) continue
 			broken++
-			onBreak?.invoke(at)
+			onChange?.invoke(at)
 		}
 		if (broken > 0) changed = true
 		return broken
 	}
 
-	/** Si algún proyectil ha roto muro desde la última pregunta: la partida mira entonces si ya hay brecha. */
+	/**
+	 * Atajo de pruebas (`/bastion partida brecha`): abre un paso de 1 de ancho y 2 de alto en el centro del primer tramo,
+	 * de cara a cara, como lo dejaría un mago. No es del juego: sirve para probar la brecha y el descanso sin esperar la
+	 * oleada. Devuelve cuántos bloques ha roto.
+	 */
+	fun forceOpening(): Int {
+		val s = sections.firstOrNull() ?: return 0
+		val alongZ = WallLogic.thicknessAxis(s.box) == dev.limbers.bastion.core.wall.WallAxis.Z
+		val a = if (alongZ) (s.box.minX + s.box.maxX) / 2 else (s.box.minZ + s.box.maxZ) / 2
+		val through = if (alongZ) s.box.minZ..s.box.maxZ else s.box.minX..s.box.maxX
+		var broken = 0
+		for (t in through) for (y in s.box.minY..s.box.minY + 1) {
+			val at = if (alongZ) BlockPos(a, y, t) else BlockPos(t, y, a)
+			if (!isWall(s, at.x, at.y, at.z) || !Debris.blast(level, at, null)) continue
+			broken++
+			onChange?.invoke(at)
+		}
+		if (broken > 0) changed = true
+		return broken
+	}
+
+	/**
+	 * Si algún proyectil ha roto muro, o algún aliado lo ha reparado, desde la última pregunta: la partida mira entonces
+	 * si ya hay brecha o si se ha cerrado.
+	 */
 	fun takeChange(): Boolean = changed.also { changed = false }
+
+	// --- La reparación (docs/planes/reparar-muro.md) ---
+
+	/** Un bloque que falta en un tramo: la caja del tramo y su puerta, para saber dónde es dentro. */
+	class Hole(val gate: Gate, val box: BlockBox, val at: BlockPos)
+
+	/** Falta: en la caja del tramo y vacío (aire o fuego). Al empezar, `place` llenó todo el aire de la caja. */
+	private fun isMissing(x: Int, y: Int, z: Int): Boolean = level.getBlockState(pos.set(x, y, z)).let { it.isAir || it.block is BaseFireBlock }
+
+	/** Los bloques que faltan en los muros, en el orden en que se ponen (`WallRepair.order`: de abajo arriba y de fuera hacia dentro). */
+	fun holes(): List<Hole> = sections.flatMap { s ->
+		val cells = ArrayList<Cell>()
+		each(s.box) { x, y, z -> if (isMissing(x, y, z)) cells.add(Cell(x, y, z)) }
+		WallRepair.order(cells, s.box, WallRepair.insideHigh(s.box, s.gate.outside)).map { Hole(s.gate, s.box, BlockPos(it.x, it.y, it.z)) }
+	}
+
+	/** Sigue faltando ese bloque. */
+	fun stillMissing(hole: Hole): Boolean = isMissing(hole.at.x, hole.at.y, hole.at.z)
+
+	/**
+	 * Un aliado pone el bloque del muro en `at` (que debe faltar), como lo pone un jugador: con el sonido de colocar del
+	 * bloque y el evento de juego. Avisa a la batalla y marca el cambio. Devuelve si lo ha puesto.
+	 */
+	fun mend(at: BlockPos, by: Entity): Boolean {
+		val section = sections.firstOrNull { it.box.contains(at.x, at.y, at.z) } ?: return false
+		if (!isMissing(at.x, at.y, at.z)) return false
+		val state = section.block.defaultBlockState()
+		if (!level.setBlock(at, state, Block.UPDATE_ALL)) return false
+		val sound = state.soundType
+		level.playSound(null, at, sound.placeSound, SoundSource.BLOCKS, (sound.volume + 1f) / 2f, sound.pitch * 0.8f)
+		level.gameEvent(GameEvent.BLOCK_PLACE, at, GameEvent.Context.of(by, state))
+		changed = true
+		onChange?.invoke(at)
+		return true
+	}
+
+	/** Poner `at` dejaría la puerta sin hueco: hoy hay uno y, con ese bloque puesto, ya no. */
+	fun wouldClose(at: BlockPos): Boolean {
+		if (opening() == null) return false
+		return sections.none { s -> WallLogic.findOpening(s.box) { x, y, z -> (x == at.x && y == at.y && z == at.z) || isSolid(x, y, z) } != null }
+	}
 
 	companion object {
 		/** Cada cuánto salta el punto de mira: `AIM_MOVE_EVERY` (3) pulsos de un segundo en Bedrock. */

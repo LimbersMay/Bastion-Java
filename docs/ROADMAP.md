@@ -22,8 +22,9 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
      `tools/modelos/*.py` y revisados en Blockbench). **Hecho (2026-12-08):** las seis tropas y el mago tienen arte
      propio. A mirar: los FPS con muchos en pantalla (la oleada 2 trae 46 invasores).
   2. **Bloque C de la Fase 4. Hecho (2026-12-08):** los aliados reparan el muro en el descanso y la puerta vuelve a
-     cerrarse (abajo). Con él, la Fase 4 está completa a falta de que Limbers la juegue.
-  3. **La Fase 5, todavía no** (Limbers, 2026-12-08).
+     cerrarse (abajo). **Limbers la jugó entera el 2026-12-08: «está todo bien». La Fase 4 está cerrada.**
+  3. **Siguiente sesión: empezar la Fase 5** (combate orgánico, abajo), decisión de Limbers del 2026-12-08. Antes,
+     plan escrito en `docs/planes/` como siempre en los cambios grandes.
   - **Invasores atascados (2026-12-08): red de seguridad, no arreglo de cada trampa.** En las partidas de Stonehill, 1 o
     2 soldados se quedaban en la cueva del risco de la subida (-275.5, 121, 202), por una escalera de otro invasor a la
     que faltaban los tramos de arriba, y otro encima de la hoja de la puerta del castillo: replaneaban el mismo paso sin
@@ -644,7 +645,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
       lo juegue.
 - [x] Recalcular el campo por zonas cuando se rompe o se pone un bloque.
 - [x] Puerta reforzada en Stonehill (15 s por bloque, dentro del arco), con el picar arreglado.
-- [x] Reparar el muro en el descanso, y la puerta vuelve a cerrarse. Falta que Limbers lo juegue.
+- [x] Reparar el muro en el descanso, y la puerta vuelve a cerrarse. Jugado por Limbers (2026-12-08): fase cerrada.
 
 ### Fase 5: combate orgánico
 

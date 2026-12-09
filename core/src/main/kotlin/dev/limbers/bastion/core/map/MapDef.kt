@@ -128,8 +128,12 @@ data class Wall(val from: Pos, val to: Pos, val block: String) {
 	val box: BlockBox get() = BlockBox(from, to)
 }
 
+/**
+ * Un grupo de unidades iguales. `ladders`: tramos de escalera de mano que lleva cada una (solo sirven a los invasores
+ * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno.
+ */
 @Serializable
-data class UnitCount(val unit: String, val count: Int)
+data class UnitCount(val unit: String, val count: Int, val ladders: Int = 0)
 
 @Serializable
 data class UnitSpawn(val unit: String, val at: Pos)

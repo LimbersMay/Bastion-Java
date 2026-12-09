@@ -6,6 +6,7 @@ import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.flow.Box
 import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.flow.FlowFieldBuilder
+import dev.limbers.bastion.core.flow.FlowGraph
 import dev.limbers.bastion.core.game.Phase
 import dev.limbers.bastion.core.game.Siege
 import dev.limbers.bastion.core.game.SiegeConfig
@@ -31,6 +32,7 @@ import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.unit.InvaderArcher
 import dev.limbers.bastion.unit.SiegeUnit
+import dev.limbers.bastion.unit.ai.AssaultGoal
 import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.world.LevelCells
 import net.minecraft.core.BlockPos
@@ -110,6 +112,24 @@ class SiegeGame(
 	/** Donde los invasores pueden picar: los muros de la puerta y las zonas de asedio del mapa. */
 	private val digBoxes = gateWalls.map { it.box } + map.digZones
 
+	private fun canDig(x: Int, y: Int, z: Int): Boolean = digBoxes.any { it.contains(x, y, z) }
+
+	/** Los tramos de escalera de mano del invasor que más lleva en este mapa (0: nadie lleva). */
+	private val ladderKit: Int = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).maxOfOrNull { it.ladders } ?: 0
+
+	/**
+	 * Un campo de asalto de la partida (`FlowGraph`) y lo que lleva gastado su cálculo. `publish` lo entrega a la
+	 * batalla cada vez que termina uno nuevo.
+	 */
+	private class AssaultField(val name: String, val graph: FlowGraph, val publish: (FlowField) -> Unit) {
+		var seen = 0
+		var nanos = 0L
+		var ticks = 0
+	}
+
+	/** Los campos de asalto: el de los soldados y, si alguien lleva escaleras, el de los que las llevan. */
+	private val assaultFields = ArrayList<AssaultField>()
+
 	/**
 	 * Si se vigila la puerta: hay muro y, con él levantado, la puerta queda cerrada. Si aun con el muro hay paso (un
 	 * mapa mal medido), la puerta está abierta desde el principio y eso no es una brecha.
@@ -183,6 +203,8 @@ class SiegeGame(
 		walls?.let { Bastion.LOGGER.info("[bastion] Partida en ${map.id}: muro de la puerta levantado, ${it.place()} bloques") }
 		battle.walls = walls
 		startFlow()
+		startApproachFlow()
+		startAssaultFlow()
 		val tFlow = System.nanoTime()
 		clearLeftovers()
 		val tClear = System.nanoTime()
@@ -273,6 +295,11 @@ class SiegeGame(
 		finished = true
 		pending.clear()
 		flowBuilder = null
+		approachBuilder = null
+		assaultFields.clear()
+		battle.onBlockChanged = null
+		battle.onUnreached = null
+		walls?.onBreak = null
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
 		if (discard) units.forEach { it.discard() }
@@ -296,7 +323,7 @@ class SiegeGame(
 
 	private fun startWave(index: Int) {
 		// Los invasores necesitan el campo: si aún no está (cuenta atrás muy corta), se termina ahora de una vez.
-		if (flowBuilder != null) {
+		if (flowBuilder != null || approachBuilder != null || assaultFields.any { it.graph.version == 0 }) {
 			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la oleada empieza antes de terminar el campo de flujo; se termina ahora")
 			advanceFlow(Long.MAX_VALUE)
 		}
@@ -385,7 +412,8 @@ class SiegeGame(
 			} else {
 				// Con la puerta cerrada no hay campo de flujo hasta él: planea su ruta hasta dentro de la puerta y la pica.
 				invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
-				invader.digArea = { x, y, z -> digBoxes.any { it.minX <= x && x <= it.maxX && it.minY <= y && y <= it.maxY && it.minZ <= z && z <= it.maxZ } }
+				invader.digArea = ::canDig
+				invader.ladders = order.ladders
 			}
 			invaderSpawnTicks.add(ticks)
 		}
@@ -558,8 +586,86 @@ class SiegeGame(
 	 * usarlo. Repartido así, una brecha no para el servidor 200 ms en un tick (docs/planes/pico-180ms.md).
 	 */
 	private fun advanceFlow(budgetNanos: Long = FLOW_BUDGET_NANOS) {
-		val builder = flowBuilder ?: return
 		val start = System.nanoTime()
+		advanceWalkFlow(start, budgetNanos)
+		advanceApproachFlow(start, budgetNanos)
+		// Los campos de asalto, con lo que quede del presupuesto del tick.
+		for (f in assaultFields) advanceAssaultFlow(f, start, budgetNanos)
+	}
+
+	/** El campo de acercamiento que se está calculando por tandas, o nulo. */
+	private var approachBuilder: FlowFieldBuilder? = null
+
+	/**
+	 * El campo de acercamiento (`Battle.approachFlow`): andando, hasta delante de cada puerta. Una vez por partida: no
+	 * depende de que el muro esté en pie. Solo si el mapa tiene muros de puerta.
+	 */
+	private fun startApproachFlow() {
+		if (walls == null) return
+		val goals = map.gates.map { Cell(it.outside.blockX, it.outside.blockY, it.outside.blockZ) }
+		approachBuilder = FlowFieldBuilder(flowBox(), goals, LevelCells(level, ItemStack(Items.IRON_AXE)))
+	}
+
+	private fun advanceApproachFlow(start: Long, budgetNanos: Long) {
+		val builder = approachBuilder ?: return
+		var done = false
+		while (!done && System.nanoTime() - start < budgetNanos) done = builder.step(FLOW_STEP)
+		if (!done) return
+		approachBuilder = null
+		val flow = builder.result()
+		battle.approachFlow = flow
+		val reached = map.invaderSpawns.count { flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo de acercamiento a la puerta de ${flow.reachable} casillas; llega a $reached de ${map.invaderSpawns.size} puntos de salida")
+	}
+
+	/**
+	 * Los campos de asalto (docs/planes/escaleras-y-flujo.md): cuentan picar (donde la partida deja) y trepar como
+	 * costes, y se ponen al día por zonas cuando alguien rompe o pone un bloque. Solo si en el mapa hay algo que picar
+	 * o alguien lleva escaleras: si no, serían iguales que el de andar.
+	 */
+	private fun startAssaultFlow() {
+		if (digBoxes.isEmpty() && ladderKit == 0) return
+		val box = flowBox()
+		val goals = flowGoals()
+		fun graph(ladders: Int) = FlowGraph(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE), ::canDig), ladders = ladders).also { g ->
+			for (p in map.invaderSpawns + map.flankSpawns) g.addSource(p.blockX, p.blockY, p.blockZ)
+		}
+		assaultFields.add(AssaultField("de asalto", graph(0)) { battle.assaultFlow = it })
+		// El campo de escaleras cuenta con media carga por escalera: así subir una muralla y bajar por el otro lado caben
+		// en lo que lleva uno, y no se queda arriba sin tramos para bajar.
+		val ladderHeight = (ladderKit / 2).coerceAtMost(AssaultGoal.MAX_LADDER)
+		if (ladderHeight >= 2) assaultFields.add(AssaultField("de escaleras", graph(ladderHeight)) { battle.ladderFlow = it })
+		battle.onBlockChanged = { pos -> for (f in assaultFields) f.graph.invalidate(pos.x, pos.y, pos.z) }
+		battle.onUnreached = { x, y, z -> for (f in assaultFields) f.graph.addSource(x, y, z) }
+		walls?.onBreak = battle::blockChanged
+	}
+
+	private fun advanceAssaultFlow(f: AssaultField, start: Long, budgetNanos: Long) {
+		val g = f.graph
+		if (g.idle) return
+		val began = System.nanoTime()
+		var done = false
+		while (!done && System.nanoTime() - start < budgetNanos) done = g.step(FLOW_STEP)
+		f.nanos += System.nanoTime() - began
+		f.ticks++
+		if (g.version == f.seen) return
+		val first = f.seen == 0
+		f.seen = g.version
+		f.publish(g.field)
+		// El primero se cuenta entero; los de después (por zonas), solo si han pesado.
+		if (first || f.nanos > SLOW_UPDATE_NANOS) {
+			val reached = map.invaderSpawns.count { g.field.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
+			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo ${f.name}${if (first) "" else " puesto al día"}: ${g.explored} casillas y ${g.edgeCount} pasos " +
+				"en ${f.nanos / 1_000_000} ms repartidos en ${f.ticks} ticks; llega a $reached de ${map.invaderSpawns.size} puntos de salida")
+		}
+		if (done) {
+			f.nanos = 0L
+			f.ticks = 0
+		}
+	}
+
+	private fun advanceWalkFlow(start: Long, budgetNanos: Long) {
+		val builder = flowBuilder ?: return
 		var done = false
 		while (!done && System.nanoTime() - start < budgetNanos) done = builder.step(FLOW_STEP)
 		flowNanos += System.nanoTime() - start
@@ -577,11 +683,14 @@ class SiegeGame(
 	/** Empieza a calcular el campo de flujo hacia el patio (o la torre) por tandas; lo termina `advanceFlow`. */
 	private fun startFlow(): FlowFieldBuilder {
 		val box = flowBox()
-		val goals = map.rallyPoints.ifEmpty { listOfNotNull(map.keep) }.map { Cell(it.blockX, it.blockY, it.blockZ) }
+		val goals = flowGoals()
 		flowNanos = 0L
 		flowTicks = 0
 		return FlowFieldBuilder(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE))).also { flowBuilder = it }
 	}
+
+	/** La meta de los campos de flujo: el patio (o la torre, si el mapa no tiene patio). */
+	private fun flowGoals(): List<Cell> = map.rallyPoints.ifEmpty { listOfNotNull(map.keep) }.map { Cell(it.blockX, it.blockY, it.blockZ) }
 
 	/** La zona del campo de flujo: los puntos del mapa con margen, dentro del área del mapa. */
 	private fun flowBox(): Box {
@@ -663,6 +772,9 @@ class SiegeGame(
 
 		/** Casillas por tanda entre consultas del reloj. */
 		const val FLOW_STEP = 256
+
+		/** Una puesta al día de un campo de asalto que gasta más que esto (5 ms) se anota en el registro. */
+		const val SLOW_UPDATE_NANOS = 5_000_000L
 
 		/** Lo más que se espera a que carguen los chunks al empezar (20 s). */
 		const val MAX_PREPARING_TICKS = 400

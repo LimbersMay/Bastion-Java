@@ -37,6 +37,15 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	 */
 	var digArea: ((Int, Int, Int) -> Boolean)? = null
 
+	/**
+	 * Hasta este tick (de la criatura) no sigue el campo de los que llevan escaleras: no ha sabido dar el paso que le
+	 * pedía (no le alcanzan los tramos, o el mundo ha cambiado). Mientras, sigue el de los soldados (`Battle.flowFor`),
+	 * usando las escaleras que queden puestas; luego lo vuelve a intentar.
+	 */
+	var ladderFieldOffUntil = 0
+
+	val ladderFieldFailed: Boolean get() = tickCount < ladderFieldOffUntil
+
 	/** Contadores para las pruebas y el registro: lo que ha hecho él, no el juego. */
 	var laddersPlaced: Int = 0
 	var blocksBroken: Int = 0
@@ -56,6 +65,15 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 		if (!level().isClientSide) water.update(x, z, isInWater || water.waterTicks > 0 && !onGround())
 	}
 
+	/**
+	 * Tiene con quién pelear cuerpo a cuerpo. En una batalla, solo quien ve: si su enemigo queda detrás de un muro, no
+	 * se queda empujando la pared hacia él; sigue el campo de flujo, que le lleva a picarla o a rodearla.
+	 */
+	fun canFight(): Boolean {
+		val enemy = target ?: return false
+		return enemy.isAlive && (battle == null || sensing.hasLineOfSight(enemy))
+	}
+
 	fun holdLadders() = setItemSlot(EquipmentSlot.MAINHAND, ItemStack(Items.LADDER, ladders.coerceIn(1, 64)))
 
 	/**
@@ -72,8 +90,11 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 		assault = AssaultGoal(this)
 		goalSelector.addGoal(0, FloatGoal(this))
 		goalSelector.addGoal(1, assault)
-		goalSelector.addGoal(2, MeleeAttackGoal(this, 1.0, true))
-		goalSelector.addGoal(3, FlowFieldGoal(this))
+		goalSelector.addGoal(2, object : MeleeAttackGoal(this, 1.0, true) {
+			override fun canUse() = canFight() && super.canUse()
+			override fun canContinueToUse() = canFight() && super.canContinueToUse()
+		})
+		goalSelector.addGoal(3, FlowFieldGoal(this) { canFight() })
 		goalSelector.addGoal(8, RandomLookAroundGoal(this))
 		targetSelector.addGoal(1, HurtByTargetGoal(this))
 		// En una batalla el enemigo lo asigna el director; fuera de ella, lo busca él.

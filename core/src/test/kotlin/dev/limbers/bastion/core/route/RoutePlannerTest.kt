@@ -50,6 +50,20 @@ class RoutePlannerTest {
 		}
 	}
 
+	@Test
+	fun `con altura exacta, la casilla de justo debajo no cuenta como llegar`() {
+		// Una escalera de mano puesta en x = 0, de y = 1 a y = 3, con una repisa arriba desde la que se baja.
+		val blocks = mutableMapOf<Cell, RouteCell>().fill(-1, 1, 0, -1, 3, 0)
+		for (y in 1..3) blocks[Cell(0, y, 0)] = RouteCell.CLIMB
+		val from = p(0.5, 4.0, 0.5)
+		val below = p(0.5, 3.0, 0.5)
+		// Por defecto, a un bloque de altura ya ha llegado: no hay ni un paso que dar.
+		assertEquals(emptyList<RouteStep>(), plan(from, below, world(blocks), RouteOptions(reach = 0.5))?.steps)
+		val exact = plan(from, below, world(blocks), RouteOptions(reach = 0.5, reachY = 0))
+		assertEquals(true, exact?.complete)
+		assertEquals(listOf(Cell(0, 3, 0)), exact?.steps?.map { Cell(it.x, it.y, it.z) })
+	}
+
 	@Nested
 	inner class Basico {
 		@Test

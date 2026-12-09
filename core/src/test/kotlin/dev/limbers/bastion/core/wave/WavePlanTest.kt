@@ -38,6 +38,12 @@ class WavePlanTest {
 	}
 
 	@Test
+	fun `cada unidad sale con las escaleras de su grupo`() {
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 2), UnitCount("invader_soldier", 1, ladders = 16), UnitCount("invader_archer", 1)), batchSize = 2, batchIntervalTicks = 20)
+		assertEquals(listOf(0, 0, 16, 0), WavePlan.plan(wave, 2).map { it.ladders })
+	}
+
+	@Test
 	fun `rechaza parámetros inválidos`() {
 		val noPoints = assertThrows<IllegalArgumentException> { WavePlan.plan(wave, 0) }
 		assertEquals("planWave: se necesita al menos un punto de aparición.", noPoints.message)

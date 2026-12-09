@@ -18,6 +18,7 @@ import dev.limbers.bastion.core.game.GuardSortie
 import dev.limbers.bastion.core.unit.ArcherAdvance
 import dev.limbers.bastion.core.unit.Role
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
+import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.player.Player
@@ -32,8 +33,73 @@ import kotlin.math.hypot
  * juego mira a todas las entidades cercanas): se lo asigna `BattleDirector`, por turnos.
  */
 class Battle(val level: ServerLevel, flow: FlowField) {
-	/** El campo de flujo; la partida lo cambia cuando cambia el terreno (por ejemplo, al abrirse una brecha). */
+	/**
+	 * El campo de flujo de andar: el de quien no pica ni trepa (arqueros, magos). La partida lo cambia cuando cambia el
+	 * terreno (por ejemplo, al abrirse una brecha).
+	 */
 	var flow: FlowField = flow
+
+	/**
+	 * Los campos de asalto de la partida (`core.flow.FlowGraph`, docs/planes/escaleras-y-flujo.md), que cuentan picar y
+	 * trepar como costes: el de los soldados y el de los que llevan escaleras de mano. Nulos: la batalla no los tiene
+	 * (las escenas de prueba) y todos siguen el de andar.
+	 */
+	var assaultFlow: FlowField? = null
+	var ladderFlow: FlowField? = null
+
+	/**
+	 * El campo de acercamiento de la partida: andando, hasta delante de cada puerta (`Gate.outside`). Lo siguen los
+	 * invasores que no pican ni trepan (arqueros y magos) mientras la puerta está cerrada y el campo de andar no llega
+	 * hasta ellos. Sin él suben con el buscador de rutas del juego (`ApproachGateGoal`), que con varios a la vez y a 40
+	 * bloques de la puerta daba ticks de más de 50 ms. Nulo: la batalla no lo tiene.
+	 */
+	var approachFlow: FlowField? = null
+
+	/** Quién se entera de que ha cambiado un bloque (la partida, para poner al día sus campos por zonas). */
+	var onBlockChanged: ((BlockPos) -> Unit)? = null
+
+	/** A quién pedirle que el campo de asalto llegue hasta una casilla donde hay un invasor y aún no llega. */
+	var onUnreached: ((Int, Int, Int) -> Unit)? = null
+
+	/** Último tick en que un atascado pidió revisar su zona: como mucho una vez cada [STUCK_REVISIT_TICKS]. */
+	private var lastRevisit = -STUCK_REVISIT_TICKS
+
+	/** El campo que sigue esa unidad: el de asalto si pica y trepa (con escaleras, si las lleva); si no, el de andar. */
+	fun flowFor(unit: SiegeUnit): FlowField = when {
+		unit !is Invader -> flow
+		// Quien no pica ni trepa: el de andar si llega hasta él (puerta abierta); si no, el de acercarse a la puerta.
+		!unit.hasAssault -> approachFlow?.takeUnless { reaches(flow, unit) } ?: flow
+		unit.ladders > 0 && !unit.ladderFieldFailed -> ladderFlow ?: assaultFlow ?: flow
+		else -> assaultFlow ?: flow
+	}
+
+	/** Si ese campo llega a donde está la unidad (en el aire mira también la casilla de arriba y la de abajo). */
+	private fun reaches(field: FlowField, unit: SiegeUnit): Boolean {
+		val x = floor(unit.x).toInt()
+		val z = floor(unit.z).toInt()
+		val y = floor(unit.y + 0.01).toInt()
+		return field.distance(x, y, z) >= 0 || field.distance(x, y - 1, z) >= 0 || field.distance(x, y + 1, z) >= 0
+	}
+
+	/** Una unidad ha roto o puesto el bloque de `pos` (ha picado, ha colocado un tramo de escalera, un proyectil ha mordido el muro). */
+	fun blockChanged(pos: BlockPos) {
+		onBlockChanged?.invoke(pos)
+	}
+
+	/**
+	 * Una unidad que sigue el campo lleva un rato sin avanzar, o el campo le pide un paso que el mundo ya no permite:
+	 * puede que haya cambiado un bloque sin avisar (un jugador que construye). Se vuelve a leer lo que rodea a la unidad
+	 * (2 casillas a cada lado, del suelo que pisa a por encima de la cabeza), que es lo que decide sus próximos pasos.
+	 * Como mucho una vez cada [STUCK_REVISIT_TICKS] en toda la batalla (en un atasco de gente no avanzar es lo normal):
+	 * devuelve si se ha hecho, para que quien no tuvo turno lo pida otra vez enseguida.
+	 */
+	fun revisit(around: BlockPos): Boolean {
+		if (onBlockChanged == null) return true
+		if (ticks - lastRevisit < STUCK_REVISIT_TICKS) return false
+		lastRevisit = ticks
+		for (dx in -2..2) for (dz in -2..2) for (dy in -1..2) blockChanged(around.offset(dx, dy, dz))
+		return true
+	}
 
 	val invaders = ArrayList<Invader>()
 	val defenders = ArrayList<Defender>()
@@ -97,10 +163,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 * Si no llega (por ejemplo, fuera del castillo con la puerta cerrada), el invasor planea su propia ruta.
 	 */
 	fun flowReaches(unit: SiegeUnit): Boolean {
-		val x = floor(unit.x).toInt()
-		val z = floor(unit.z).toInt()
-		val y = floor(unit.y + 0.01).toInt()
-		return flow.distance(x, y, z) >= 0 || flow.distance(x, y - 1, z) >= 0 || flow.distance(x, y + 1, z) >= 0
+		// Para quien no pica ni trepa cuenta el campo de andar: el de acercamiento solo le lleva hasta delante de la puerta.
+		val flow = if (unit is Invader && unit.hasAssault) flowFor(unit) else this.flow
+		if (reaches(flow, unit)) return true
+		// Un campo de asalto solo explora desde donde nacen los invasores: si uno ha acabado fuera, se explora desde ahí.
+		if (flow !== this.flow && unit.onGround()) onUnreached?.invoke(floor(unit.x).toInt(), floor(unit.y + 0.01).toInt(), floor(unit.z).toInt())
+		return false
 	}
 
 	val alive: Boolean get() = invaders.isNotEmpty() || defenders.isNotEmpty()
@@ -114,6 +182,9 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	companion object {
 		/** Lado de las casillas de la rejilla, en bloques. */
 		const val GRID_CELL = 8
+
+		/** Cada cuánto, como mucho, un atascado hace releer su zona. */
+		const val STUCK_REVISIT_TICKS = 40L
 	}
 }
 
@@ -238,9 +309,15 @@ object BattleDirector {
 		return nearestPlayer(b.level.players(), u.x, u.z, radius) { clearShot(u, it, radius) }
 	}
 
-	/** Enemigo de un invasor cuerpo a cuerpo: el defensor más cercano a su altura o, sin defensores, el jugador. */
+	/**
+	 * Enemigo de un invasor cuerpo a cuerpo: el defensor más cercano a su altura **que ve**; si no ve a ninguno, el más
+	 * cercano (irá hacia él siguiendo el campo, que le lleva a picar o a rodear lo que haya en medio); sin defensores,
+	 * el jugador. Si no, con uno tapado a dos bloques pasaría de largo junto a otro con el que sí puede pelear.
+	 */
 	private fun meleeTarget(b: Battle, u: Invader): LivingEntity? =
-		b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) } ?: nearestPlayer(b, u)
+		b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) && u.sensing.hasLineOfSight(it) }
+			?: b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
+			?: nearestPlayer(b, u)
 
 	/**
 	 * El arquero invasor según `ArcherAdvance`: apoya desde fuera con el arco; sin escolta y con fuego ineficaz entra

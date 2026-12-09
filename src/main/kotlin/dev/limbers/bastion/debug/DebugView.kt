@@ -60,7 +60,8 @@ object DebugView {
 	private fun drawFlow(level: ServerLevel) {
 		for (battle in BattleDirector.active) {
 			if (battle.level !== level) continue
-			val field = battle.flow
+			// El de asalto si la batalla lo tiene (el que siguen los soldados); si no, el de andar.
+			val field = battle.assaultFlow ?: battle.flow
 			for (player in level.players()) {
 				val px = floor(player.x).toInt()
 				val py = floor(player.y).toInt()
@@ -69,7 +70,8 @@ object DebugView {
 					val d = field.distance(x, y, z)
 					if (d < 0) continue
 					val next = field.next(x, y, z)
-					dot(level, gradient(d), 0.9f, x + 0.5, y + 0.15, z + 0.5)
+					// En azul, las casillas cuyo siguiente paso es especial: picar, poner una escalera o trepar.
+					dot(level, if (field.special(x, y, z)) LADDER else gradient(d), 0.9f, x + 0.5, y + 0.15, z + 0.5)
 					if (next != null) dot(level, gradient(d), 0.5f, x + 0.5 + (next.x - x) * 0.35, y + 0.15 + (next.y - y) * 0.35, z + 0.5 + (next.z - z) * 0.35)
 				}
 			}

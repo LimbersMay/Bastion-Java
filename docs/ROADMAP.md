@@ -9,7 +9,8 @@ sesión, actualiza «Dónde nos quedamos».
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
-`feature/puerta-reforzada` (**la puerta reforzada**). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
+`feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**los dos soldados con modelo
+propio**). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
@@ -18,7 +19,7 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
 - **Plan para las próximas sesiones (Limbers, 2026-12-08)**, en este orden:
   1. **El arte de las unidades**, 2 por sesión, como el mago (modelo y animaciones propios con GeckoLib, generados por
-     `tools/modelos/*.py` y revisados en Blockbench). Primero los soldados, invasor y aliado; luego los arqueros; luego
+     `tools/modelos/*.py` y revisados en Blockbench). ~~Primero los soldados, invasor y aliado~~ (hecho); luego los arqueros; luego
      el guerrero y el pirómano. Al terminar, fuera las skins de terceros. A mirar: los FPS con muchos en pantalla (la
      oleada 2 trae 46 invasores). Pendiente del mago: que la cabeza siga la mirada.
   2. **Bloque C de la Fase 4:** los aliados reparan el muro en el descanso, con el soldado aliado ya con su modelo
@@ -30,6 +31,17 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     partida, tras la Fase 4. Lo que Limbers vea al jugar los bloques A y B. Los arqueros y pirómanos del patio que no
     ven la pelea de fuera (Fase 5, o mover sus puestos si él lo pide). La medida del arreglo del arroyo en el PC de
     Arch.
+
+- **Los soldados con modelo propio (2026-12-08).** `tools/modelos/soldado.py` genera los dos con el mismo esqueleto y
+  las mismas animaciones (reposo, andar, trepar, el tajo, sujetar la escalera, el haz a la espalda) y una textura por
+  variante, que sustituye a la skin de Bedrock: **el invasor**, saqueador con casco de nasal, malla, pieles, sobreveste
+  rojo roto con una garra negra y hacha (5 variantes, con o sin barba); **el aliado**, capacete de ala ancha, sobreveste
+  azul con la cruz dorada, espada y escudo (4 variantes). El arma, el escudo y las escaleras van en el modelo, no como
+  objetos en la mano. En el juego, `SiegeUnit` es un `GeoEntity` con tres controladores (`base`, `gear`, `action`); el
+  tajo sale del golpe del juego (`swing`: pelear, picar y poner escalera), y el haz de escaleras, de un dato que el
+  servidor manda al cliente (`Invader.carriesLadders`). El mago conserva los suyos. Build y 46 GameTests en verde.
+  **A mirar jugando:** cómo se ven en la oleada 2 (46 invasores) y los FPS; si el tajo al picar o al poner la escalera
+  se ve bien. Siguen: los arqueros.
 
 - **Puerta reforzada (2026-12-08).** Plan, revisiones de Astra y resultados en
   [planes/puerta-reforzada.md](planes/puerta-reforzada.md). Limbers eligió la puerta reforzada para que los soldados no

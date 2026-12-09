@@ -28,11 +28,21 @@
 			"outside": [-279.5, 125, 207.5],
 			// La meta de los invasores, detrás del muro, en el pasaje.
 			"inside": [-289.5, 125, 207.5],
-			// Cierra la cara exterior del arco: roble oscuro, 3 de grosor y 6 de alto, solo sobre aire (las jambas y
-			// los adornos del arco quedan igual). Justo detrás (x -285) hay un poste de abeto que el muro no incluye:
-			// en Bedrock, con el muro en x -286..-284, las explosiones volaron el poste y la brecha se abrió con solo
-			// 7 bloques rotos. Con el muro puesto no se llega a pie de fuera al patio: es el único acceso.
-			"walls": [{ "from": [-284, 125, 201], "to": [-282, 130, 212], "block": "minecraft:dark_oak_planks" }],
+			// La puerta reforzada (Limbers, 2026-12-08; docs/planes/puerta-reforzada.md): tablones de abeto con flejes, 15 s
+			// por bloque con hacha de hierro. Llena el arco entero, de la cara exterior (x -284) a la interior (x -286), y
+			// hasta el remate (y 135 en la ranura de en medio). Solo sobre aire: la puerta de abeto del castillo (una hoja
+			// cerrada en x -285 y otra abierta hacia el pasaje), su poste de roble oscuro, las jambas y los adornos quedan
+			// igual. Antes iba delante de la fachada (x -284..-282, 6 de alto), como en Bedrock, donde las explosiones
+			// volaban el poste; aquí nada rompe bloques fuera del muro. Con él puesto no se llega a pie de fuera al patio: es
+			// el único acceso.
+			// En medio del arco (x -285) la madera de la puerta del castillo (la hoja cerrada, su poste y el madero de la
+			// jamba) también se cambia por la reforzada: por ella, una columna se abría con 2 bloques de 15 s en vez de 3
+			// y la brecha llegaba al minuto (Limbers, 2026-12-08, opción A). Queda tapada por las otras dos capas; la hoja
+			// abierta del pasaje (x -286..-288) no se toca.
+			"walls": [{
+				"from": [-286, 125, 201], "to": [-284, 135, 212], "block": "bastion:reinforced_gate",
+				"replace": { "from": [-285, 125, 201], "to": [-285, 134, 212], "blocks": ["minecraft:spruce_planks", "minecraft:spruce_stairs", "minecraft:dark_oak_stairs"] },
+			}],
 			// La tropa de brecha: al abrirse la puerta sale del valle, como el resto (en Bedrock aparecía dentro, en el
 			// pasaje; Limbers, 2026-12-06).
 			"breachTroops": [{ "unit": "invader_soldier", "count": 10 }, { "unit": "invader_soldier", "count": 2, "ladders": 16 }],

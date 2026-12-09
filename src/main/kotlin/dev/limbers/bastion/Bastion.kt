@@ -9,6 +9,7 @@ import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.unit.Archery
 import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.BlastRing
+import dev.limbers.bastion.world.BastionBlocks
 import net.fabricmc.api.ModInitializer
 import net.minecraft.resources.Identifier
 import org.slf4j.LoggerFactory
@@ -21,6 +22,7 @@ object Bastion : ModInitializer {
 	val LOGGER = LoggerFactory.getLogger(MOD_ID)
 
 	override fun onInitialize() {
+		BastionBlocks.initialize()
 		BastionEntities.initialize()
 		BlastRing.register()
 		Archery.register()

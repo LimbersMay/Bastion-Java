@@ -71,6 +71,12 @@ object MapValidator {
 				if (w.box.maxY - w.box.minY + 1 < 2) err("$wl: el muro necesita al menos 2 bloques de alto")
 				if (w.box.contains(g.inside)) err("$wl: la meta (inside) no puede quedar dentro del muro")
 				if (w.box.contains(g.outside)) err("$wl: el punto de fuera (outside) no puede quedar dentro del muro")
+				w.replace?.let { r ->
+					val b = r.box
+					if (!w.box.contains(b.minX, b.minY, b.minZ) || !w.box.contains(b.maxX, b.maxY, b.maxZ)) err("$wl.replace: la caja tiene que quedar dentro del tramo")
+					if (r.blocks.isEmpty()) err("$wl.replace.blocks: hace falta al menos un bloque")
+					r.blocks.filterNot { it.matches(BLOCK_ID) }.forEach { err("$wl.replace.blocks: bloque no válido «$it»") }
+				}
 			}
 			g.breachTroops.forEachIndexed { i, t ->
 				unit("$label.breachTroops[$i]", t.unit, Side.INVADER)

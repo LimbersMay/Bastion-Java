@@ -16,6 +16,8 @@ import dev.limbers.bastion.unit.InvaderMage
 import dev.limbers.bastion.unit.SiegeUnit
 import dev.limbers.bastion.world.Debris
 import dev.limbers.bastion.world.GateWalls
+import dev.limbers.bastion.world.BastionBlocks
+import dev.limbers.bastion.world.Digging
 import dev.limbers.bastion.core.unit.Side
 import dev.limbers.bastion.core.unit.ArcherTiming
 import dev.limbers.bastion.core.unit.Variation
@@ -36,6 +38,7 @@ import dev.limbers.bastion.core.map.MapDef
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostKind
 import dev.limbers.bastion.core.map.Reinforcements
+import dev.limbers.bastion.core.map.Replace
 import dev.limbers.bastion.core.map.UnitCount
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
@@ -789,6 +792,129 @@ class BastionGameTest {
 	}
 
 	/**
+	 * La puerta reforzada (docs/planes/puerta-reforzada.md): su dureza es 60, y con el hacha de hierro del soldado cada
+	 * bloque tarda 300 ticks (15 s, la cifra de Bedrock). Una puerta de 2 de grosor y 3 de alto en un muro de ladrillo:
+	 * un soldado solo la pica entera y pasa. Cada bloque desaparece al menos 300 ticks después del anterior, y la brecha,
+	 * con 4 bloques que picar, llega entre 1.200 y 1.500 ticks después de que llegue a la puerta. Si volviera a empezar un
+	 * bloque a medias, se pasaría de ese tope.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 2000, maxAttempts = 5, requiredSuccesses = 5)
+	fun puertaReforzadaTarda(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val bricks = Blocks.STONE_BRICKS.defaultBlockState()
+		val gateBlock = BastionBlocks.REINFORCED_GATE.defaultBlockState()
+		for (x in 12..13) for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(x, y, z), if (z in 4..6 && y <= 3) gateBlock else bricks, 2)
+		val gateCells = (12..13).flatMap { x -> (4..6).flatMap { z -> (1..3).map { y -> origin.offset(x, y, z) } } }
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, 15, 5),
+			walls = listOf(Wall(at(origin, 12, 4), Pos(origin.x + 13.5, origin.y + 3.0, origin.z + 6.5), "bastion:reinforced_gate")))
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
+		val hardness = gateBlock.getDestroySpeed(helper.level, gateCells.first())
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var arrived = -1L
+		var breached = -1L
+		var perBlock = -1.0
+		var standing = gateCells.size
+		val removed = ArrayList<Long>()
+		helper.onEachTick {
+			val invader = game.battle.invaders.firstOrNull() ?: return@onEachTick
+			if (perBlock < 0) perBlock = Digging.ticksToBreak(helper.level, gateCells.first(), gateBlock, invader.weapon)
+			if (arrived < 0 && invader.x >= origin.x + 10.0) arrived = helper.tick
+			val now = gateCells.count { helper.level.getBlockState(it).`is`(BastionBlocks.REINFORCED_GATE) }
+			repeat(standing - now) { removed.add(helper.tick) }
+			standing = now
+			if (breached < 0 && game.state.breached) breached = helper.tick
+		}
+		helper.succeedWhen {
+			val invader = game.battle.invaders.firstOrNull()
+			helper.assertTrue(invader != null, "el invasor aún no ha salido")
+			helper.assertTrue(hardness == 60f, "la puerta tiene dureza $hardness; se esperaba 60")
+			helper.assertTrue(perBlock == 300.0, "un bloque tarda $perBlock ticks; se esperaban 300")
+			helper.assertTrue(breached >= 0, "la puerta sigue cerrada")
+			helper.assertTrue(invader!!.x >= origin.x + 18, "el invasor va por x = ${"%.1f".format(invader.x - origin.x)}")
+			val gaps = removed.zipWithNext { a, b -> b - a }
+			helper.assertTrue(removed.isNotEmpty() && removed.first() - arrived >= 300, "el primer bloque cayó a los ${removed.firstOrNull()?.minus(arrived)} ticks de llegar")
+			helper.assertTrue(gaps.all { it >= 300 }, "bloques demasiado seguidos: $gaps ticks entre uno y otro")
+			val took = breached - arrived
+			helper.assertTrue(took in 1200..1500, "brecha a los $took ticks de llegar; se esperaban de 1.200 a 1.500")
+			game.stop(discard = true)
+			report(helper, "puertaReforzadaTarda", "brecha a los $took ticks de llegar; ${removed.size} bloques, cada uno ${gaps.joinToString()} ticks tras el anterior")
+		}
+	}
+
+	/**
+	 * Los golpes no se pierden: a mitad del primer bloque de una puerta reforzada (300 ticks), algo empuja al soldado
+	 * lejos de ella. Vuelve y sigue donde lo dejó: el bloque cae antes de 420 ticks desde que llegó. Si lo empezara otra
+	 * vez, serían al menos 150 + 300.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun picarNoPierdeLosGolpes(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val bricks = Blocks.STONE_BRICKS.defaultBlockState()
+		val gateBlock = BastionBlocks.REINFORCED_GATE.defaultBlockState()
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(12, y, z), if (z in 4..6 && y <= 3) gateBlock else bricks, 2)
+		val gateCells = (4..6).flatMap { z -> (1..3).map { y -> origin.offset(12, y, z) } }
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, 14, 5),
+			walls = listOf(Wall(at(origin, 12, 4), Pos(origin.x + 12.5, origin.y + 3.0, origin.z + 6.5), "bastion:reinforced_gate")))
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var near = -1L
+		var pushed = false
+		var fell = -1L
+		helper.onEachTick {
+			val invader = game.battle.invaders.firstOrNull() ?: return@onEachTick
+			// Junto a la puerta y con un bloque suyo: está picando.
+			if (near < 0 && invader.digClaim != null && invader.x >= origin.x + 10.5) near = helper.tick
+			if (near >= 0 && !pushed && helper.tick - near >= 150) {
+				pushed = true
+				// Un empujón hacia atrás, como el de un golpe: lejos del alcance del bloque.
+				invader.deltaMovement = Vec3(-1.2, 0.4, 0.0)
+			}
+			if (fell < 0 && gateCells.any { !helper.level.getBlockState(it).`is`(BastionBlocks.REINFORCED_GATE) }) fell = helper.tick
+		}
+		helper.succeedWhen {
+			helper.assertTrue(pushed, "aún no se le ha empujado")
+			helper.assertTrue(fell >= 0, "el primer bloque sigue en pie")
+			val took = fell - near
+			helper.assertTrue(took < 420, "el primer bloque cayó a los $took ticks de llegar; se esperaban menos de 420")
+			game.stop(discard = true)
+			report(helper, "picarNoPierdeLosGolpes", "empujado a los 150 ticks; el bloque cae a los $took")
+		}
+	}
+
+	/**
+	 * No se amontonan en el mismo bloque (Limbers, 2026-12-08): tres soldados ante una puerta reforzada de 3 de ancho. El
+	 * campo manda a todos por la misma columna, y quien encuentra su bloque ya cogido abre otra al lado. Bien cuando hay
+	 * al menos dos bloques distintos de la puerta picándose a la vez.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun puertaReforzadaSeReparte(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val bricks = Blocks.STONE_BRICKS.defaultBlockState()
+		val gateBlock = BastionBlocks.REINFORCED_GATE.defaultBlockState()
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(12, y, z), if (z in 4..6 && y <= 3) gateBlock else bricks, 2)
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = at(origin, 14, 5),
+			walls = listOf(Wall(at(origin, 12, 4), Pos(origin.x + 12.5, origin.y + 3.0, origin.z + 6.5), "bastion:reinforced_gate")))
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3)), batchSize = 3, batchIntervalTicks = 0), gates = listOf(gate))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var most = 0
+		helper.onEachTick {
+			// Bloques de la puerta que alguien tiene cogidos estando a su lado (picándolos ya).
+			val digging = game.battle.invaders.mapNotNull { inv ->
+				inv.digClaim?.takeIf { helper.level.getBlockState(it).`is`(BastionBlocks.REINFORCED_GATE) && inv.eyePosition.distanceToSqr(Vec3.atCenterOf(it)) <= 3.0 * 3.0 }
+			}.toSet()
+			most = maxOf(most, digging.size)
+		}
+		helper.succeedWhen {
+			helper.assertTrue(most >= 2, "como mucho $most bloques picándose a la vez")
+			game.stop(discard = true)
+			report(helper, "puertaReforzadaSeReparte", "$most bloques de la puerta picándose a la vez")
+		}
+	}
+
+	/**
 	 * En una partida solo se pica en la puerta: con un muro de tablones de lado a lado y la puerta en un extremo, la ruta
 	 * sin límite pica en línea recta; con la zona de la partida, todos los bloques que pica están en la puerta.
 	 */
@@ -843,15 +969,23 @@ class BastionGameTest {
 		BastionEntities.INVADER_WIZARD.type.spawn(helper.level, at, EntitySpawnReason.COMMAND)!!.also { it.isNoAi = !ai }
 
 	/**
-	 * La partida levanta el muro de la puerta al empezar, solo sobre aire: un bloque que ya estaba en la caja se respeta.
-	 * Con el muro puesto no hay brecha, la batalla está en asedio y el campo de flujo llega dentro pero no fuera.
+	 * La partida levanta el muro de la puerta al empezar, solo sobre aire: un bloque que ya estaba en la caja se respeta,
+	 * salvo los que el tramo sustituye (`replace`): un tablón de abeto dentro de su caja se cambia por el muro y otro
+	 * fuera de ella se queda. Con el muro puesto no hay brecha, la batalla está en asedio y el campo de flujo llega dentro
+	 * pero no fuera.
 	 */
 	@GameTest(structure = ARENA, maxTicks = 100)
 	fun muroSeLevanta(helper: GameTestHelper) {
 		val origin = flat(helper)
-		val gate = gateArena(helper, origin, thickness = 1)
+		val plain = gateArena(helper, origin, thickness = 1)
 		val kept = origin.offset(12, 1, 3)
 		helper.level.setBlock(kept, Blocks.STONE.defaultBlockState(), 2)
+		val swapped = origin.offset(12, 2, 5)
+		val spared = origin.offset(12, 3, 7)
+		for (p in listOf(swapped, spared)) helper.level.setBlock(p, Blocks.SPRUCE_PLANKS.defaultBlockState(), 2)
+		val wall = plain.walls.single()
+		val gate = plain.copy(walls = listOf(wall.copy(replace = Replace(Pos(origin.x + 12.0, origin.y + 1.0, origin.z + 4.0),
+			Pos(origin.x + 12.0, origin.y + 3.0, origin.z + 6.0), listOf("minecraft:spruce_planks")))))
 		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
 			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0), gates = listOf(gate))
 		val game = SiegeGames.start(SiegeGame(helper.level, map))
@@ -861,16 +995,17 @@ class BastionGameTest {
 			for (z in 3..7) for (y in 1..3) {
 				val pos = origin.offset(12, y, z)
 				if (pos == kept) helper.assertTrue(helper.level.getBlockState(pos).`is`(Blocks.STONE), "el muro ha pisado el bloque que ya estaba")
+				else if (pos == spared) helper.assertTrue(helper.level.getBlockState(pos).`is`(Blocks.SPRUCE_PLANKS), "ha sustituido el abeto de fuera de su caja")
 				else helper.assertTrue(isPlank(helper, pos), "falta el tablón de z $z, y $y")
 			}
-			helper.assertTrue(walls.total == 14 && walls.integrity == 100, "muro de ${walls.total} bloques al ${walls.integrity} %")
+			helper.assertTrue(walls.total == 13 && walls.integrity == 100, "muro de ${walls.total} bloques al ${walls.integrity} %")
 			helper.assertTrue(!game.state.breached && game.battle.sieging, "brecha ${game.state.breached}, asedio ${game.battle.sieging}")
 			val flow = game.battle.flow
 			helper.assertTrue(flow.distance(origin.x + 14, origin.y + 1, origin.z + 5) >= 0, "el campo de flujo no llega dentro")
 			helper.assertTrue(flow.distance(origin.x + 10, origin.y + 1, origin.z + 5) < 0, "el campo de flujo llega fuera con el muro puesto")
 			val total = walls.total
 			game.stop(discard = true)
-			report(helper, "muroSeLevanta", "$total tablones sobre el aire, el bloque previo intacto, sin brecha")
+			report(helper, "muroSeLevanta", "$total tablones sobre el aire y el abeto sustituido, la piedra y el abeto de fuera intactos, sin brecha")
 		}
 	}
 

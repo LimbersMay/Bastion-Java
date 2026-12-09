@@ -23,7 +23,7 @@ class RealMapsTest {
 		assertEquals("Stonehill Castle", map.name)
 		val gate = map.gates.single()
 		assertEquals(Pos(-289.5, 125.0, 207.5), gate.inside)
-		assertEquals(3 * 6 * 12L, gate.walls.single().box.volume)
+		assertEquals(3 * 11 * 12L, gate.walls.single().box.volume)
 		assertEquals(12, map.allies.size)
 		assertEquals(listOf(25, 46, 68), map.waves.map { w -> w.groups.sumOf { it.count } })
 		assertEquals(4, map.invaderSpawns.size)
@@ -107,6 +107,16 @@ class MapFormatTest {
 	@Test
 	fun `la meta dentro del muro`() {
 		assertTrue(problems(map(wall = """{ "from": [-1, 0, 1], "to": [1, 3, 3], "block": "minecraft:oak_planks" }""")).any { it.contains("inside") })
+	}
+
+	@Test
+	fun `bloques que el muro sustituye`() {
+		fun wall(replace: String) = map(wall = """{ "from": [0, 0, 0], "to": [2, 3, 0], "block": "minecraft:oak_planks", "replace": $replace }""")
+		val ok = MapFormat.parse(wall("""{ "from": [1, 0, 0], "to": [1, 3, 0], "blocks": ["minecraft:spruce_planks"] }"""), "prueba.json")
+		assertEquals(listOf("minecraft:spruce_planks"), ok.gates.single().walls.single().replace!!.blocks)
+		assertTrue(problems(wall("""{ "from": [1, 0, 0], "to": [3, 3, 0], "blocks": ["minecraft:spruce_planks"] }""")).any { "dentro del tramo" in it })
+		assertTrue(problems(wall("""{ "from": [1, 0, 0], "to": [1, 3, 0], "blocks": [] }""")).any { "replace.blocks" in it })
+		assertTrue(problems(wall("""{ "from": [1, 0, 0], "to": [1, 3, 0], "blocks": ["Mal Bloque"] }""")).any { "no válido" in it })
 	}
 
 	@Test

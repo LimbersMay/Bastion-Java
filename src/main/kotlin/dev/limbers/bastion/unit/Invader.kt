@@ -4,6 +4,7 @@ import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.core.unit.WaterStuck
 import dev.limbers.bastion.unit.ai.AssaultGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
+import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.EntityType
 import net.minecraft.world.entity.EquipmentSlot
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
@@ -45,6 +46,12 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	var ladderFieldOffUntil = 0
 
 	val ladderFieldFailed: Boolean get() = tickCount < ladderFieldOffUntil
+
+	/**
+	 * El bloque que está picando o que va a picar el primero en su ruta (`AssaultGoal`). Los demás lo miran para no
+	 * amontonarse en el mismo bloque: quien llega y lo encuentra cogido abre otra columna del muro.
+	 */
+	var digClaim: BlockPos? = null
 
 	/** Contadores para las pruebas y el registro: lo que ha hecho él, no el juego. */
 	var laddersPlaced: Int = 0

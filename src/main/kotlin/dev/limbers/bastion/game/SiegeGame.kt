@@ -53,6 +53,7 @@ import net.minecraft.world.level.ChunkPos
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.phys.Vec3
 import java.util.UUID
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
@@ -547,27 +548,66 @@ class SiegeGame(
 	}
 
 	/**
-	 * Red de seguridad de la oleada (`WaveStall`, decisión de Limbers del 2026-12-06). Es una trampa de último recurso:
-	 * si todas las tandas han salido y los invasores que quedan llevan 45 s atrapados en el agua sin que pase nada en la
-	 * batalla, se retiran (sin botín ni baja) y se registra. Cualquier baja, daño o brecha vuelve a empezar la espera.
+	 * Red de seguridad de la oleada (`WaveStall`, decisiones de Limbers del 2026-12-06 y el 2026-12-08). Es una trampa de
+	 * último recurso: si todas las tandas han salido y los invasores que quedan llevan 45 s atrapados en el agua o 60 s
+	 * atascados en tierra (sin acercarse por su campo ni picar, poner escaleras o golpear), y en 45 s no ha pasado nada en
+	 * la batalla, se retiran (sin botín ni baja) y se registra. Cualquier baja, daño, brecha o bloque del muro roto vuelve
+	 * a empezar la espera.
 	 */
 	private fun watchStall() {
 		// Una vez por segundo: basta para una espera de 45 s. El daño llega aparte, al momento (`combat`).
 		if (ticks % 20 != 0L) return
-		val now = listOf(battle.invaders.size, battle.defenders.size, state.breached)
+		val now = listOf(battle.invaders.size, battle.defenders.size, state.breached, walls?.remaining())
 		if (now != lastBattleState) {
 			lastBattleState = now
 			stall.progress(ticks)
 		}
 		val left = battle.invaders.filter { it.isAlive && !it.isRemoved }
-		if (!stall.stranded(ticks, pending.isEmpty(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped) })) return
+		advances.keys.retainAll(left.mapTo(HashSet()) { it.id })
+		val stuck = left.associateWith { u ->
+			val work = u.blocksBroken.toLong() + u.laddersPlaced + u.lastHurtMobTimestamp
+			advances.getOrPut(u.id) { WaveStall.Advance() }.update(ticks, fieldDistance(u), work)
+		}
+		if (!stall.stranded(ticks, pending.isEmpty(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped, stuck[it] ?: 0) })) return
 		for (u in left) {
-			Bastion.LOGGER.warn("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, invasor ${u.id} (${u.unit.id}) atrapado en el agua en " +
-				"${u.blockPosition().toShortString()} desde hace ${u.water.waterTicks / 20} s y sin combate: se retira (trampa de último recurso)")
+			val where = if (u.trapped && u.water.waterTicks >= WaveStall.LIMIT) "atrapado en el agua desde hace ${u.water.waterTicks / 20} s"
+				else "atascado sin acercarse ni hacer nada desde hace ${(stuck[u] ?: 0) / 20} s"
+			Bastion.LOGGER.warn("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, invasor ${u.id} (${u.unit.id}) $where en " +
+				"${u.blockPosition().toShortString()}, y sin combate: se retira (trampa de último recurso)")
 			u.discard()
 			stranded++
 		}
 	}
+
+	/** Cuánto avanza cada invasor (por su id), para la red de seguridad. */
+	private val advances = HashMap<Int, WaveStall.Advance>()
+
+	/** La distancia a la meta del campo que sigue el invasor, en su casilla (o la de arriba o abajo); -1 si no llega. */
+	private fun fieldDistance(u: Invader): Int {
+		val flow = battle.flowFor(u)
+		val x = floor(u.x).toInt()
+		val z = floor(u.z).toInt()
+		val y = floor(u.y + 0.01).toInt()
+		return listOf(y, y - 1, y + 1).map { flow.distance(x, it, z) }.firstOrNull { it >= 0 } ?: -1
+	}
+
+	// --- Atajos de pruebas (`/bastion partida brecha|descanso|invasor`): no son del juego, ahorran esperar la oleada ---
+
+	/** Abre un paso en el muro de la puerta (`GateWalls.forceOpening`); la partida ve la brecha en el tick siguiente. */
+	fun forceBreach(): Int = walls?.forceOpening() ?: 0
+
+	/** Da por vencida la oleada en curso: retira a sus invasores y las tandas que faltan. -1 si no hay oleada. */
+	fun skipWave(): Int {
+		if (state.phase != Phase.WAVE) return -1
+		pending.clear()
+		val left = battle.invaders.filter { it.isAlive && !it.isRemoved }
+		left.forEach { it.discard() }
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: atajo de pruebas, oleada ${state.wave + 1} dada por vencida (${left.size} invasores retirados)")
+		return left.size
+	}
+
+	/** Hace nacer una unidad de la partida en `at` (un invasor donde se quiere ver un atasco, por ejemplo). */
+	fun spawnAt(unitId: String, at: Vec3): SiegeUnit? = spawn(unitId, Pos(at.x, at.y, at.z))
 
 	/** Daño de verdad en la batalla (a una unidad o a un jugador, `SiegeGames`): la red de seguridad vuelve a esperar. */
 	fun combat() = stall.progress(ticks)

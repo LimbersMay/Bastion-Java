@@ -1761,6 +1761,37 @@ class BastionGameTest {
 	}
 
 	/**
+	 * Red de seguridad en tierra: el único soldado de la oleada queda en un pozo de lecho de roca de 3 de alto, del que no
+	 * se sale ni saltando ni picando (como el de la cueva del risco de Stonehill, que replaneaba el mismo paso sin fin). A
+	 * los 60 s sin acercarse ni hacer nada y sin combate, la partida lo retira, lo registra y la oleada termina.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1500)
+	fun oleadaConAtascadoTermina(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (dx in -1..1) for (dz in -1..1) for (y in 1..3) if (dx != 0 || dz != 0) helper.level.setBlock(origin.offset(5 + dx, y, 5 + dz), Blocks.BEDROCK.defaultBlockState(), 2)
+		helper.level.setBlock(origin.offset(5, 0, 5), Blocks.BEDROCK.defaultBlockState(), 2)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var dropped = false
+		helper.onEachTick {
+			// Lo mete en el pozo la prueba, no la partida: así se prueba la red de seguridad sola.
+			val soldier = game.battle.invaders.firstOrNull()
+			if (!dropped && soldier != null) {
+				soldier.snapTo(origin.x + 5.5, origin.y + 1.0, origin.z + 5.5, 0f, 0f)
+				dropped = true
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(dropped, "no ha salido el soldado")
+			helper.assertTrue(game.finished && game.state.phase == Phase.VICTORY, "la partida sigue (${game.state.phase}, ${game.battle.invaders.size} invasores)")
+			helper.assertTrue(game.stranded == 1, "retirados: ${game.stranded}")
+			helper.assertTrue(game.ticks >= 20 + WaveStall.STUCK_LIMIT, "lo ha retirado antes de 60 s (tick ${game.ticks})")
+			report(helper, "oleadaConAtascadoTermina", "retirado y oleada vencida en el tick ${game.ticks} de la partida")
+		}
+	}
+
+	/**
 	 * Llano de piedra con los pies a y 4 y una zanja con agua en x 5..6, z 1..9 (agua en y 1..2, aire en y 3). Con
 	 * `step`, un escalón en x 7, z 8..9 con los pies a y 3: un bloque sobre el agua, de ahí se sale nadando.
 	 */

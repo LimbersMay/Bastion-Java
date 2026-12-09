@@ -24,10 +24,20 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
   2. **Bloque C de la Fase 4. Hecho (2026-12-08):** los aliados reparan el muro en el descanso y la puerta vuelve a
      cerrarse (abajo). Con él, la Fase 4 está completa a falta de que Limbers la juegue.
   3. **La Fase 5, todavía no** (Limbers, 2026-12-08).
-  - **Encontrado al probar el bloque C (2026-12-08), sin arreglar:** en las 6 partidas de Stonehill, 1 o 2 soldados
-    invasores se quedan en una cueva bajo la subida, fuera de la puerta (-275.5, 121, 202), rehaciendo una ruta de 3-4
-    pasos sin moverse; la oleada 1 no acaba hasta quitarlos (`/kill @e[type=bastion:invader_soldier]`). Es anterior al
-    bloque C. Lo siguiente a mirar.
+  - **Invasores atascados (2026-12-08): red de seguridad, no arreglo de cada trampa.** En las partidas de Stonehill, 1 o
+    2 soldados se quedaban en la cueva del risco de la subida (-275.5, 121, 202), por una escalera de otro invasor a la
+    que faltaban los tramos de arriba, y otro encima de la hoja de la puerta del castillo: replaneaban el mismo paso sin
+    fin y la oleada no acababa. **Decisión de Limbers:** la red de seguridad de la oleada (`WaveStall`, la del agua)
+    retira también a los atascados en tierra: con todas las tandas fuera, si los que quedan llevan 60 s sin acercarse por
+    su campo ni picar, poner escaleras o golpear, y en 45 s no ha pasado nada en la batalla (ni daño, ni bajas, ni muro
+    roto), se retiran sin botín ni baja y se registra. GameTest `oleadaConAtascadoTermina`. Además, el invasor que lleva
+    15 s sin acercarse por el campo pide releer la zona, planea su ruta y deja en el registro qué hacía («Sin acercarse
+    por el campo…»), para ver cada trampa nueva. Desde el mundo limpio la cueva no atrapa: el soldado puesto allí sube
+    a la puerta y la pica.
+  - **Atajos de pruebas (2026-12-08, Limbers: «llevamos horas»):** `/bastion partida brecha` (abre un paso en la
+    puerta), `/bastion partida descanso` (da la oleada por vencida) y `/bastion partida invasor <unidad> <x y z>`.
+    Probar la brecha y la reparación en Stonehill pasa de 8-10 min a 70 s con el servidor arrancando. **Forma de
+    trabajar:** cada fallo, a una GameTest pequeña o a estos atajos; la partida entera y las 5 pasadas, una vez al final.
   - **Sin fecha:** la medida de la puerta reforzada y del bloque C con el PC despejado. El equilibrio de la oleada 2 y guardar la
     partida, tras la Fase 4. Lo que Limbers vea al jugar los bloques A y B. Los arqueros y pirómanos del patio que no
     ven la pelea de fuera (Fase 5, o mover sus puestos si él lo pide). La medida del arreglo del arroyo en el PC de

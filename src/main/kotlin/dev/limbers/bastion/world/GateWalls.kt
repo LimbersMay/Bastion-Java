@@ -155,6 +155,27 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	}
 
 	/**
+	 * Atajo de pruebas (`/bastion partida brecha`): abre un paso de 1 de ancho y 2 de alto en el centro del primer tramo,
+	 * de cara a cara, como lo dejaría un mago. No es del juego: sirve para probar la brecha y el descanso sin esperar la
+	 * oleada. Devuelve cuántos bloques ha roto.
+	 */
+	fun forceOpening(): Int {
+		val s = sections.firstOrNull() ?: return 0
+		val alongZ = WallLogic.thicknessAxis(s.box) == dev.limbers.bastion.core.wall.WallAxis.Z
+		val a = if (alongZ) (s.box.minX + s.box.maxX) / 2 else (s.box.minZ + s.box.maxZ) / 2
+		val through = if (alongZ) s.box.minZ..s.box.maxZ else s.box.minX..s.box.maxX
+		var broken = 0
+		for (t in through) for (y in s.box.minY..s.box.minY + 1) {
+			val at = if (alongZ) BlockPos(a, y, t) else BlockPos(t, y, a)
+			if (!isWall(s, at.x, at.y, at.z) || !Debris.blast(level, at, null)) continue
+			broken++
+			onChange?.invoke(at)
+		}
+		if (broken > 0) changed = true
+		return broken
+	}
+
+	/**
 	 * Si algún proyectil ha roto muro, o algún aliado lo ha reparado, desde la última pregunta: la partida mira entonces
 	 * si ya hay brecha o si se ha cerrado.
 	 */

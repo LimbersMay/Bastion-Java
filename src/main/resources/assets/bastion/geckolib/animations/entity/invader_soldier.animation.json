@@ -578,6 +578,30 @@
 			},
 			"loop": true
 		},
+		"misc.repair": {
+			"animation_length": 1.0,
+			"bones": {
+				"weapon": {
+					"scale": {
+						"0.0": [
+							0,
+							0,
+							0
+						]
+					}
+				},
+				"left_arm": {
+					"rotation": {
+						"0.0": [
+							-15,
+							0,
+							-8
+						]
+					}
+				}
+			},
+			"loop": true
+		},
 		"misc.ladder_pack": {
 			"animation_length": 1.0,
 			"bones": {

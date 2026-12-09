@@ -68,10 +68,13 @@ object WallLogic {
 	}
 
 	/**
-	 * Busca un hueco por el que pueda pasar un soldado: una columna (x o z según el grosor) de al menos 2 bloques de
-	 * alto que esté libre a lo largo de TODO el grosor del muro. El borde inferior del hueco puede estar a lo sumo un
-	 * bloque sobre la base del muro (un escalón se sube; una ventana alta no). Devuelve el centro del hueco (el más
-	 * cercano al centro del muro) o nulo si el muro sigue cerrado.
+	 * Busca un hueco por el que pueda pasar un soldado: un paso de al menos 2 bloques de alto que atraviese TODO el grosor
+	 * del muro, recto o torciendo dentro de él (un paso de lado entre dos columnas abiertas también se anda), subiendo o
+	 * bajando un bloque como mucho en cada paso. El suelo del paso puede estar a lo sumo un bloque sobre la base del muro
+	 * (un escalón se sube; una ventana alta no). Y que tenga salida por las dos caras: la casilla de delante de cada boca,
+	 * libre para el cuerpo (o un escalón más arriba). Un túnel que da contra algo de detrás del muro (la hoja abierta de
+	 * la puerta del castillo, en Stonehill) no deja pasar a nadie. Devuelve el centro de la boca de fuera (la más cercana
+	 * al centro del muro) o nulo si el muro sigue cerrado.
 	 */
 	fun findOpening(box: BlockBox, isSolid: (Int, Int, Int) -> Boolean): Pos? {
 		val alongZ = thicknessAxis(box) == WallAxis.Z
@@ -79,26 +82,42 @@ object WallLogic {
 		val cz = (box.minZ + box.maxZ) / 2.0
 		val across = if (alongZ) box.minX..box.maxX else box.minZ..box.maxZ
 		val through = if (alongZ) box.minZ..box.maxZ else box.minX..box.maxX
-		var best: Pos? = null
-		var bestDist = Double.MAX_VALUE
-		for (a in across) {
-			for (y in box.minY..minOf(box.minY + 1, box.maxY - 1)) {
-				val free = through.all { t ->
-					val x = if (alongZ) a else t
-					val z = if (alongZ) t else a
-					!isSolid(x, y, z) && !isSolid(x, y + 1, z)
+		val levels = box.minY..minOf(box.minY + 1, box.maxY - 1)
+		fun free(t: Int, a: Int, y: Int): Boolean = if (alongZ) !isSolid(a, y, t) else !isSolid(t, y, a)
+		// Una casilla del paso: cabe el cuerpo (2 de alto).
+		fun cell(t: Int, a: Int, y: Int): Boolean = t in through && a in across && y in levels && free(t, a, y) && free(t, a, y + 1)
+		// La boca de cada cara: se sale andando (cuerpo libre) o subiendo un escalón (con sitio para la cabeza al subirlo).
+		fun exit(a: Int, mouth: Int, past: Int, y: Int): Boolean =
+			(free(past, a, y) && free(past, a, y + 1)) || (free(past, a, y + 1) && free(past, a, y + 2) && free(mouth, a, y + 2))
+		val centre = if (alongZ) cx else cz
+		val entries = across.flatMap { a -> levels.map { y -> a to y } }
+			.filter { (a, y) -> cell(through.first, a, y) && exit(a, through.first, through.first - 1, y) }
+			.sortedBy { (a, _) -> abs(a - centre) }
+		val seen = HashSet<Triple<Int, Int, Int>>()
+		for ((a0, y0) in entries) {
+			val start = Triple(through.first, a0, y0)
+			if (!seen.add(start)) continue
+			val queue = ArrayDeque(listOf(start))
+			while (queue.isNotEmpty()) {
+				val (t, a, y) = queue.removeFirst()
+				if (t == through.last && exit(a, through.last, through.last + 1, y)) {
+					return if (alongZ) Pos(a0 + 0.5, y0 + 1.0, cz + 0.5) else Pos(cx + 0.5, y0 + 1.0, a0 + 0.5)
 				}
-				if (!free) continue
-				val centre = if (alongZ) Pos(a + 0.5, y + 1.0, cz + 0.5) else Pos(cx + 0.5, y + 1.0, a + 0.5)
-				val dist = if (alongZ) abs(a - cx) else abs(a - cz)
-				if (dist < bestDist) {
-					best = centre
-					bestDist = dist
+				for ((dt, da) in STEPS) for (dy in -1..1) {
+					val n = Triple(t + dt, a + da, y + dy)
+					if (n in seen || !cell(n.first, n.second, n.third)) continue
+					// Subir un escalón: sitio para la cabeza encima de donde está.
+					if (dy == 1 && !free(t, a, y + 2)) continue
+					seen.add(n)
+					queue.addLast(n)
 				}
 			}
 		}
-		return best
+		return null
 	}
+
+	/** Los pasos del hueco: hacia el otro lado del muro y de lado, sin diagonales. */
+	private val STEPS = listOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
 
 	/** Porcentaje (0-100, redondeado) de muro que queda. Sin muro de partida cuenta como 0. */
 	fun integrityPercent(remaining: Int, total: Int): Int =

@@ -272,6 +272,20 @@ def shield(cube, face, x, y, w, h):
     return vary(P["cloth"], (cube, face, x, y), 0.06), None
 
 
+def plank(cube, face, x, y, w, h):
+    """Los tablones del haz para reparar el muro: abeto con las vetas a lo largo."""
+    c = (112, 80, 48) if (x + (2 if face in ("up", "down") else 0)) % 5 else (92, 64, 38)
+    if face in ("north", "south"):
+        c = (128, 94, 58)  # la testa
+    return vary(c, (cube, face, x, y), 0.06), None
+
+
+def hammer_head(cube, face, x, y, w, h):
+    if face in ("north", "south"):
+        return STEEL_LIGHT, None
+    return vary(IRON, (cube, face, x, y), 0.08), None
+
+
 def rail(cube, face, x, y, w, h):
     return vary(LADDER if (y // 3) % 2 else LADDER_DARK, (cube, face, x, y), 0.06), None
 
@@ -371,6 +385,17 @@ def skeleton(side):
         bones.append({"name": "shield", "parent": "left_arm", "pivot": [8.5, 15, 0], "cubes": [
             cube("shield", [8.2, 8, -4.5], [1, 13, 9], shield),
         ]})
+        # Para reparar el muro (docs/planes/reparar-muro.md): el martillo en la mano del arma y el haz de tablones bajo el
+        # brazo izquierdo. Solo se ven mientras repara (`misc.repair`).
+        bones.append({"name": "hammer", "parent": "right_arm", "pivot": [-6, 13, -1], "cubes": [
+            cube("hammer_handle", [-6.5, 12.5, -8], [1, 1, 10], haft),
+            cube("hammer_head", [-7.5, 11, -9.5], [3, 4, 2], hammer_head),
+        ]})
+        bones.append({"name": "planks", "parent": "left_arm", "pivot": [9, 13, 0], "cubes": [
+            cube("plank_a", [8.2, 11, -6], [3, 1, 12], plank),
+            cube("plank_b", [8.2, 12, -5.5], [3, 1, 12], plank),
+            cube("plank_c", [8.2, 13, -6.5], [3, 1, 12], plank),
+        ]})
     return bones
 
 
@@ -381,7 +406,7 @@ HIDDEN = {0.0: [0, 0, 0]}
 GUARD = {0.0: [-50, 0, 0]}
 SHOWN = {0.0: [1, 1, 1]}
 # Lo que solo se ve a ratos: oculto en las animaciones de base, mostrado por el controlador de equipo.
-HIDE = {"ladder_pack": {"scale": HIDDEN}, "ladder_held": {"scale": HIDDEN}}
+HIDE = {"ladder_pack": {"scale": HIDDEN}, "ladder_held": {"scale": HIDDEN}, "hammer": {"scale": HIDDEN}, "planks": {"scale": HIDDEN}}
 
 ANIMATIONS = {
     "misc.idle": {"length": 3.0, "loop": True, "bones": {
@@ -425,6 +450,14 @@ ANIMATIONS = {
         "weapon": {"scale": HIDDEN},
         "ladder_held": {"scale": SHOWN},
         "ladder_pack": {"scale": SHOWN},
+    }},
+    # Repara el muro: el martillo en vez de la espada y el haz de tablones bajo el brazo, sin el escudo.
+    "misc.repair": {"length": 1.0, "loop": True, "bones": {
+        "weapon": {"scale": HIDDEN},
+        "shield": {"scale": HIDDEN},
+        "hammer": {"scale": SHOWN, "rotation": {0.0: [-30, 0, 0]}},
+        "planks": {"scale": SHOWN},
+        "left_arm": {"rotation": {0.0: [-15, 0, -8]}},
     }},
     # Lleva el haz de escaleras a la espalda.
     "misc.ladder_pack": {"length": 1.0, "loop": True, "bones": {

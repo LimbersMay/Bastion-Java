@@ -79,6 +79,9 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 	/** Lleva escaleras de mano (a la espalda o en la mano): lo dibuja el modelo. Solo los invasores. */
 	open val carriesLadders: Boolean get() = false
 
+	/** Lleva el montón para reparar el muro: el haz de tablones y el martillo. Solo los defensores. */
+	open val carriesPlanks: Boolean get() = false
+
 	/** Carga sus disparos con `BoltCharge` (que marca `isAggressive` mientras carga): el modelo lo anima. */
 	protected open val chargesShots: Boolean get() = false
 
@@ -88,11 +91,13 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 		controllers.add(AnimationController<SiegeUnit>("base", 3) {
 			it.setAndContinue(if (onClimbable() && !onGround()) CLIMB else if (it.isMoving) WALK else IDLE)
 		})
-		// Las escaleras: en la mano al ponerlas (el juego manda al cliente lo que lleva en la mano) o a la espalda.
+		// El equipo que se ve a ratos: las escaleras (en la mano al ponerlas, el juego manda al cliente lo que lleva en la
+		// mano, o a la espalda) y el haz de tablones y el martillo de quien repara el muro.
 		controllers.add(AnimationController<SiegeUnit>("gear") {
 			when {
 				mainHandItem.`is`(Items.LADDER) -> it.setAndContinue(LADDER_HOLD)
 				carriesLadders -> it.setAndContinue(LADDER_PACK)
+				carriesPlanks -> it.setAndContinue(REPAIR)
 				else -> PlayState.STOP
 			}
 		})
@@ -166,6 +171,7 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 		private val CLIMB = RawAnimation.begin().thenLoop("move.climb")
 		private val LADDER_HOLD = RawAnimation.begin().thenLoop("misc.ladder_hold")
 		private val LADDER_PACK = RawAnimation.begin().thenLoop("misc.ladder_pack")
+		private val REPAIR = RawAnimation.begin().thenLoop("misc.repair")
 		private val SWING_ANIM = RawAnimation.begin().thenPlay("attack.swing")
 		private val DRAW = RawAnimation.begin().thenPlayAndHold("attack.draw")
 		private val CHARGE = RawAnimation.begin().thenPlayAndHold("attack.charge")

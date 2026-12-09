@@ -22,6 +22,7 @@ import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostAssignment
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
+import dev.limbers.bastion.core.morale.Layer
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wave.SpawnOrder
 import dev.limbers.bastion.core.wave.WavePlan
@@ -89,6 +90,13 @@ class SiegeGame(
 	/** La batalla de la partida: dura toda la partida, aunque entre oleadas no quede ningún invasor. */
 	lateinit var battle: Battle
 		private set
+
+	/** Las capas de la defensa: la moral y el repliegue de los soldados aliados (docs/planes/moral.md). */
+	lateinit var lines: DefenseLines
+		private set
+
+	/** Los campos de flujo llevan a la torre: la línea ha caído hasta ella en esta oleada. */
+	private var flowToKeep = false
 
 	/** Ticks desde que empezó la partida. */
 	var ticks = 0L
@@ -174,6 +182,7 @@ class SiegeGame(
 	fun start() {
 		val box = flowBox()
 		battle = Battle(level, FlowField.empty(box)).also { it.persistent = true }
+		lines = DefenseLines(level, map, battle, ::goodSpawn).also { it.onLineChanged = ::lineChanged }
 		keepLoaded(box)
 		preparing = true
 	}
@@ -267,6 +276,8 @@ class SiegeGame(
 			spawnDue()
 			reinforce()
 			watchStall()
+			// La moral, una vez por segundo (como en Bedrock).
+			if (ticks % 20 == 0L) lines.tick(ticks)
 			if (pending.isEmpty() && battle.invaders.isEmpty()) {
 				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${state.wave + 1} vencida")
 				apply(Siege.step(state, SiegeEvent.WaveCleared, config))
@@ -333,7 +344,11 @@ class SiegeGame(
 		}
 		// El descanso es el tiempo de reparar el muro: empieza al vencer la oleada y se acaba con la siguiente.
 		if (before != state.phase) {
-			if (state.phase == Phase.INTERMISSION) startRepairs() else if (before == Phase.INTERMISSION) endRepairs()
+			// Los replegados vuelven a su puesto antes de elegir a los reparadores.
+			if (state.phase == Phase.INTERMISSION) {
+				lines.recall()
+				startRepairs()
+			} else if (before == Phase.INTERMISSION) endRepairs()
 		}
 	}
 
@@ -626,8 +641,9 @@ class SiegeGame(
 			val defender = spawn(reinforcementUnits[i % reinforcementUnits.size], r.spawns[i % r.spawns.size]) as? Defender ?: return@repeat
 			reserve--
 			// Sale del patio y va andando a un puesto con sitio (ReturnToPostGoal): los arqueros, al alto más cercano; los
-			// demás, a la puerta. Sin sitio, espera en el patio.
-			defender.post = postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition()
+			// demás, a la puerta. Sin sitio, espera en el patio. Si los soldados se han replegado, se suma a ellos (al patio
+			// o a la torre) y va a ese puesto en el descanso.
+			lines.join(defender, postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition())
 			defender.postRadius = POST_RADIUS
 		}
 		if (count > 0) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $count refuerzos (quedan $reserve)")
@@ -824,8 +840,30 @@ class SiegeGame(
 		return FlowFieldBuilder(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE))).also { flowBuilder = it }
 	}
 
-	/** La meta de los campos de flujo: el patio (o la torre, si el mapa no tiene patio). */
-	private fun flowGoals(): List<Cell> = map.rallyPoints.ifEmpty { listOfNotNull(map.keep) }.map { Cell(it.blockX, it.blockY, it.blockZ) }
+	/**
+	 * La meta de los campos de flujo: el patio (o la torre, si el mapa no tiene patio); la torre, si la línea de la
+	 * defensa ha caído hasta ella (`lineChanged`).
+	 */
+	private fun flowGoals(): List<Cell> = (if (flowToKeep) listOfNotNull(map.keep) else map.rallyPoints.ifEmpty { listOfNotNull(map.keep) })
+		.map { Cell(it.blockX, it.blockY, it.blockZ) }
+
+	/**
+	 * La línea de la defensa ha cambiado (docs/planes/moral.md). Si ha caído a la torre, los campos de flujo (el de andar y
+	 * los de asalto) pasan a llevar a la torre: si no, los invasores se quedarían en el patio, a unos 25 bloques de los
+	 * aliados en Stonehill. En el descanso vuelven al patio. Se calculan por tandas, como tras la brecha; mientras, siguen
+	 * con los de antes.
+	 */
+	private fun lineChanged(layer: Layer) {
+		val toKeep = layer == Layer.KEEP && map.keep != null && map.rallyPoints.isNotEmpty()
+		if (toKeep == flowToKeep) return
+		flowToKeep = toKeep
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los campos de flujo pasan a llevar ${if (toKeep) "a la torre" else "al patio"}")
+		startFlow()
+		if (assaultFields.isNotEmpty()) {
+			assaultFields.clear()
+			startAssaultFlow()
+		}
+	}
 
 	/** La zona del campo de flujo: los puntos del mapa con margen, dentro del área del mapa. */
 	private fun flowBox(): Box {

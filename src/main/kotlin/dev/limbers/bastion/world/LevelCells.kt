@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.block.FenceBlock
 import net.minecraft.world.level.block.FenceGateBlock
 import net.minecraft.world.level.block.LadderBlock
@@ -36,6 +37,8 @@ class LevelCells(
 		if (!state.fluidState.isEmpty) return RouteCell.HAZARD
 		val block = state.block
 		if (block is LadderBlock || block is ScaffoldingBlock) return RouteCell.CLIMB
+		// Las puertas de madera, abiertas o cerradas, son paso: la unidad las abre ella misma (`SiegeUnit.openDoorAhead`).
+		if (block is DoorBlock && DoorBlock.isWoodenDoor(state)) return RouteCell.FREE
 		val shape = state.getCollisionShape(level, pos)
 		if (shape.isEmpty) return RouteCell.FREE
 

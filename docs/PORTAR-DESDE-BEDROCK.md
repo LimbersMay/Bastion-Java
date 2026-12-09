@@ -39,6 +39,9 @@ Ya portado:
 - **Fase 2:** `units/catalog.ts` (`core.unit.Units`, con la variación de `tools/units/generate.ts`) y
   `maps/types.ts` y `maps/validate.ts` (`core.map`), sin los campos de los parches. Stonehill, en
   `data/bastion/maps/stonehill.json`. `ally_wizard` pasa a llamarse `ally_pyromancer`.
+- **Fase 5, bloque A:** `moraleLogic` y la cuenta de `morale.ts` (`core.morale`, con sus 6 pruebas y 5 nuevas) y de
+  `squadLogic` solo `regroup` (`core.squad.Squads`, con sus 5 pruebas). El reparto de objetivos y la reserva, solo si
+  la medida del bloque D dice que hacen falta. Ver [planes/moral.md](planes/moral.md).
 - **Fase 4:** `wallLogic` (`core.wall.WallLogic`, con sus 20 pruebas). De `wall.ts` y `siegeManager.ts` se lee el
   orden (levantar el muro, punto de mira que salta cada 3 s, mordisco y brecha), que rehace `world.GateWalls`. Del
   mapa se quita `breachSpawns`: la tropa de brecha sube desde el valle (Limbers, 2026-12-06).
@@ -54,8 +57,8 @@ pruebas a JUnit, es lo más seguro: las pruebas dicen si la traducción es corre
 | `routeLogic.ts` (404) | Buscador de rutas para unidades de 2 de alto: caminar, saltar, caer, nadar, picar en la zona de asedio y escaleras de hasta 24 bloques. Lee el mundo con una función `cellAt`, así que se prueba sin juego | **Base del buscador de rutas con acciones** (ver [ARQUITECTURA.md](ARQUITECTURA.md)). Su lector de casillas, sobre `Level` |
 | `ladderLogic.ts` (66) | Dónde cabe una escalera y en qué se apoya (`holdsLadder`: bloque macizo y entero, no losas ni trampillas). Prefiere piedra a madera | Reglas para el `Goal` de colocar escalera |
 | `digLogic.ts` (72) | Qué bloque toca picar y cuánto aguanta | `Goal` de picar; la dureza real sale del juego |
-| `squadLogic.ts` (277) | Grupos de hasta 8 por cercanía, un enemigo distinto por grupo, como mucho 1,5 grupos por grupo enemigo y reserva de hasta 30 s. Se rinde con un objetivo si en 15 s no se acerca | Director de grupos, igual |
-| `moraleLogic.ts` (57) | Un grupo superado y castigado se repliega al patio y luego a la torre | Igual |
+| `squadLogic.ts` (277) | Grupos de hasta 8 por cercanía, un enemigo distinto por grupo, como mucho 1,5 grupos por grupo enemigo y reserva de hasta 30 s. Se rinde con un objetivo si en 15 s no se acerca | **`regroup` portado** (2026-12-09, `core.squad.Squads`) para la moral; el resto, en el bloque D de la Fase 5 si hace falta |
+| `moraleLogic.ts` (57) | Un grupo superado y castigado se repliega al patio y luego a la torre | **Portado** (2026-12-09): `core.morale` |
 | `stanceLogic.ts` (52) | Postura defensiva: con el doble de enemigos que aliados al lado, aguanta en su sitio | Igual |
 | `postLogic.ts` (58) | Puestos de defensa: cuerpo a cuerpo al frente o a los lados, tiradores en alto; sin sitio, al patio | Igual |
 | `rescueLogic.ts` (102) | Cuerno: si rodean al jugador, acuden aliados; escolta de 4 en la mano | Igual |

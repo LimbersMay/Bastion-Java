@@ -1,0 +1,90 @@
+package dev.limbers.bastion.unit.ai
+
+import dev.limbers.bastion.Bastion
+import dev.limbers.bastion.unit.Defender
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.entity.ai.goal.Goal
+import java.util.EnumSet
+
+/**
+ * El repliegue por la moral (docs/planes/moral.md): el aliado corre él mismo, por su camino, a su casilla del patio o de
+ * la torre (`Defender.fallBackTo`, que pone `game.DefenseLines`). No se para a pelear: al invasor que tenga al alcance del
+ * brazo y a la vista le da un tajo al pasar (en Bedrock respondía solo al enemigo a 5 bloques). Al llegar, defiende esa
+ * casilla como su puesto; si a los 45 s no ha llegado, se queda donde está y pelea (como en Bedrock).
+ */
+class FallBackGoal(private val guard: Defender) : Goal() {
+	private var repathIn = 0
+	private var attackIn = 0
+
+	init {
+		setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK))
+	}
+
+	override fun canUse(): Boolean = guard.fallBackTo != null
+
+	override fun canContinueToUse(): Boolean = canUse()
+
+	override fun requiresUpdateEveryTick(): Boolean = true
+
+	override fun start() {
+		repathIn = 0
+	}
+
+	override fun stop() {
+		guard.navigation.stop()
+	}
+
+	override fun tick() {
+		val spot = guard.fallBackTo ?: return
+		val x = spot.x + 0.5
+		val z = spot.z + 0.5
+		if (guard.distanceToSqr(x, spot.y.toDouble(), z) <= ARRIVED * ARRIVED) {
+			guard.fallBackTo = null
+			return
+		}
+		if (guard.tickCount - guard.fallBackStart >= MAX_TICKS) {
+			Bastion.LOGGER.info("[bastion] Moral: el aliado ${guard.id} no ha llegado a ${spot.toShortString()} en ${MAX_TICKS / 20} s; se queda en ${guard.blockPosition().toShortString()}")
+			guard.post = guard.blockPosition()
+			guard.fallBackTo = null
+			return
+		}
+		if (--repathIn <= 0) {
+			repathIn = REPATH_TICKS
+			guard.navigation.moveTo(x, spot.y.toDouble(), z, RUN_SPEED)
+		}
+		strikeInPassing()
+	}
+
+	/** Un tajo al invasor que tenga al alcance del brazo y a la vista, sin pararse: un golpe por segundo, como `MeleeAttackGoal`. */
+	private fun strikeInPassing() {
+		if (attackIn > 0) {
+			attackIn--
+			return
+		}
+		val level = guard.level() as? ServerLevel ?: return
+		val grid = guard.battle?.invaderGrid ?: return
+		val enemy = grid.nearest(guard.x, guard.z, REACH) { it.isAlive && guard.isWithinMeleeAttackRange(it) && guard.sensing.hasLineOfSight(it) } ?: return
+		guard.lookControl.setLookAt(enemy, 30f, 30f)
+		guard.swingForAttack(InteractionHand.MAIN_HAND)
+		guard.doHurtTarget(level, enemy)
+		attackIn = SortieGoal.ATTACK_TICKS
+	}
+
+	companion object {
+		/** A esta distancia de su casilla ya ha llegado (la de `ReturnToPostGoal`). */
+		const val ARRIVED = 1.5
+
+		/** Si a los 45 s no ha llegado, se queda donde está (Bedrock, `RETREAT_MAX_TICKS`). */
+		const val MAX_TICKS = 45 * 20
+
+		/** Corre: la velocidad de un jugador al correr, +30 % (el sprint del juego). */
+		const val RUN_SPEED = 1.3
+
+		/** Cada cuánto se vuelve a pedir ruta. */
+		const val REPATH_TICKS = 20
+
+		/** Dónde se buscan invasores para el tajo al pasar (en horizontal); el alcance lo decide el juego. */
+		const val REACH = 4.0
+	}
+}

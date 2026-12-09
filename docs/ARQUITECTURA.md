@@ -67,8 +67,8 @@ El mod se queda en la raíz y no en una carpeta `mod/`: así `run/`, las tareas 
 | `client` | Solo cliente: dibujo, modelos, texturas | `UnitRenderer`, `InvaderMageRenderer` |
 
 En `core`, un paquete por tema: hoy `route`, `flow`, `unit`, `map`, `game` (máquina de estados de la partida),
-`wave` (plan de oleadas y refuerzos) y `wall` (muros de puerta: mordisco, punto de mira y brecha); más adelante
-`squad`, `morale`...
+`wave` (plan de oleadas y refuerzos), `wall` (muros de puerta: mordisco, punto de mira y brecha), `squad` (agrupar
+por cercanía) y `morale` (la moral y las capas del repliegue).
 
 ### Datos
 
@@ -199,7 +199,7 @@ Hecho en la Fase 4, bloque A ([planes/muro-y-magos.md](planes/muro-y-magos.md)).
 |---|---|---|
 | Partida | Fases, oleadas, vidas, victoria y derrota | `siegeManager.ts`, `wavePlan.ts` |
 | Grupos | Grupos de hasta 8, un enemigo por grupo, reserva | `squadLogic.ts` |
-| Moral | Repliegue al patio y a la torre | `moraleLogic.ts` |
+| Moral | Repliegue al patio y a la torre. **Hecho (Fase 5, bloque A):** `game.DefenseLines` con `core.squad` y `core.morale`; ver [planes/moral.md](planes/moral.md) | `moraleLogic.ts` |
 | Postura | Aguantar en desventaja, defender el puesto | `stanceLogic.ts`, `postLogic.ts` |
 | Rescate | Cuerno: los aliados cercanos acuden al jugador rodeado; escolta | `rescueLogic.ts` |
 | Inalcanzables | Si nadie llega a una unidad: ruta, guía, bajar a pelear | `unreachableLogic.ts` (en Java debería hacer falta mucho menos) |

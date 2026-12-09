@@ -15,6 +15,7 @@ import dev.limbers.bastion.world.GateWalls
 import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.flow.SpatialGrid
 import dev.limbers.bastion.core.game.GuardSortie
+import dev.limbers.bastion.core.morale.Layer
 import dev.limbers.bastion.core.unit.ArcherAdvance
 import dev.limbers.bastion.core.unit.Role
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -381,7 +382,8 @@ object BattleDirector {
 		if (t % 10 != 0L) return
 		val shooterId = s.trigger(t) { id -> b.invaders.any { it.id == id && it.isAlive } } ?: return
 		val shooter = b.invaders.firstOrNull { it.id == shooterId && it.isAlive } ?: return
-		val available = b.defenders.filter { it.isAlive && it.unit.ranged == null && it.sallies && it.sortieTarget == null && b.atPost(it) }
+		// Los replegados (docs/planes/moral.md) no salen: ya no guardan la puerta.
+		val available = b.defenders.filter { it.isAlive && it.unit.ranged == null && it.sallies && it.sortieTarget == null && it.layer == Layer.FIELD && it.fallBackTo == null && b.atPost(it) }
 		val ids = s.choose(available.map { GuardSortie.Guard(it.id, it.distanceTo(shooter).toDouble()) })
 		if (ids.isEmpty()) return
 		for (id in ids) defender(id)?.sortieTarget = shooter
@@ -417,9 +419,9 @@ object BattleDirector {
 			} else {
 				val u = b.defenders[i - b.invaders.size]
 				val chase = u.sortieTarget
-				// El que vuelve de una salida no se para a pelear hasta llegar a su puesto.
+				// El que vuelve de una salida no se para a pelear hasta llegar a su puesto, ni el que corre a replegarse.
 				u.target = if (chase != null && chase.isAlive) chase
-				else if (u.id in b.sortie.returning) null
+				else if (u.id in b.sortie.returning || u.fallBackTo != null) null
 				else if (u.unit.ranged != null) archerTarget(b, u, b.invaderGrid, players = false)
 				else b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
 			}

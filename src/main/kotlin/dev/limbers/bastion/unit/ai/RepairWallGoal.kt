@@ -6,6 +6,7 @@ import dev.limbers.bastion.core.wall.WallRepair
 import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.world.GateWalls
 import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.core.Direction
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.LivingEntity
@@ -301,15 +302,19 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 	companion object {
 		/**
 		 * Si `guard` llega andando hasta `inside`: el camino del juego llega, o se acaba a menos de [NEAR_INSIDE] (le corta
-		 * su alcance de seguir, y al andar lo alarga). Nulo si ahora no se sabe: en el aire el juego no busca camino. Uno
-		 * de Stonehill tiene el puesto en el huerto vallado del pasaje, cerca del hueco pero sin salida.
+		 * su alcance de seguir, y al andar lo alarga). Nulo si ahora no se sabe: en el aire el juego no busca camino, y más
+		 * lejos que su alcance de seguir el camino se corta antes de llegar (el replegado a la torre de Stonehill, a unos 35
+		 * bloques: docs/planes/moral.md); vuelve andando a su puesto y lo mira al acercarse. Uno de Stonehill tiene el puesto
+		 * en el huerto vallado del pasaje, cerca del hueco pero sin salida.
 		 */
 		fun walksTo(guard: Defender, inside: BlockPos): Boolean? {
 			if (!guard.onGround()) return null
 			val path = guard.navigation.createPath(inside, 1) ?: return null
 			if (path.canReach()) return true
 			val end = path.endNode ?: return false
-			return end.asBlockPos().distSqr(inside) <= NEAR_INSIDE * NEAR_INSIDE
+			if (end.asBlockPos().distSqr(inside) <= NEAR_INSIDE * NEAR_INSIDE) return true
+			val range = guard.getAttributeValue(Attributes.FOLLOW_RANGE)
+			return if (guard.distanceToSqr(inside.x + 0.5, inside.y.toDouble(), inside.z + 0.5) > range * range) null else false
 		}
 
 		private const val NEAR_INSIDE = 4

@@ -1,6 +1,8 @@
 package dev.limbers.bastion.unit
 
+import dev.limbers.bastion.core.morale.Layer
 import dev.limbers.bastion.core.unit.UnitDef
+import dev.limbers.bastion.unit.ai.FallBackGoal
 import dev.limbers.bastion.unit.ai.GuardPostMeleeGoal
 import dev.limbers.bastion.unit.ai.RepairWallGoal
 import dev.limbers.bastion.unit.ai.WallRepairJob
@@ -50,6 +52,21 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	/** El bloque que va a poner: los demás no lo cogen. */
 	var repairClaim: BlockPos? = null
 
+	/**
+	 * Hasta dónde se ha replegado por la moral (docs/planes/moral.md): `FIELD` si sigue en su puesto. Lo pone y lo quita
+	 * la partida (`game.DefenseLines`).
+	 */
+	var layer = Layer.FIELD
+
+	/** Su puesto de antes de replegarse, al que vuelve en el descanso; nulo si no se ha replegado. */
+	var homePost: BlockPos? = null
+
+	/** La casilla del patio o de la torre a la que corre al replegarse (`FallBackGoal`); nula si no corre. */
+	var fallBackTo: BlockPos? = null
+
+	/** Cuándo empezó a correr (su `tickCount`). */
+	var fallBackStart = 0
+
 	/** Lleva el montón para reparar (el haz de tablones y el martillo del modelo). */
 	override val carriesPlanks: Boolean get() = entityData.get(CARRIES_PLANKS)
 
@@ -67,6 +84,8 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	override fun registerGoals() {
 		goalSelector.addGoal(0, FloatGoal(this))
 		goalSelector.addGoal(1, SortieGoal(this))
+		// El repliegue y la salida no coinciden: quien corre al patio no sale con la guardia.
+		goalSelector.addGoal(1, FallBackGoal(this))
 		// En el descanso no hay invasores: la salida y la reparación no coinciden.
 		goalSelector.addGoal(1, RepairWallGoal(this))
 		goalSelector.addGoal(2, GuardPostMeleeGoal(this, { post }) { postRadius })

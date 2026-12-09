@@ -377,6 +377,8 @@ def skeleton(side):
 # --- Animaciones (convención de mago.py: X negativa = el brazo sube hacia delante) -----------------------------------------
 
 HIDDEN = {0.0: [0, 0, 0]}
+# El arma en guardia: inclinada hacia arriba por delante, no apuntando al frente.
+GUARD = {0.0: [-50, 0, 0]}
 SHOWN = {0.0: [1, 1, 1]}
 # Lo que solo se ve a ratos: oculto en las animaciones de base, mostrado por el controlador de equipo.
 HIDE = {"ladder_pack": {"scale": HIDDEN}, "ladder_held": {"scale": HIDDEN}}
@@ -387,6 +389,7 @@ ANIMATIONS = {
         "head": {"rotation": {0.0: [0, 0, 0], 1.5: [2, 0, 0], 3.0: [0, 0, 0]}},
         "right_arm": {"rotation": {0.0: [-8, 0, 0], 1.5: [-10, 0, 2], 3.0: [-8, 0, 0]}},
         "left_arm": {"rotation": {0.0: [0, 0, -3], 1.5: [2, 0, -5], 3.0: [0, 0, -3]}},
+        "weapon": {"rotation": GUARD},
         **HIDE,
     }},
     "move.walk": {"length": 1.0, "loop": True, "bones": {
@@ -395,6 +398,7 @@ ANIMATIONS = {
         "right_arm": {"rotation": walk_swing(14, phase=0.5, base=(-10, 0, 0))},
         "left_arm": {"rotation": walk_swing(24, base=(0, 0, -3))},
         "tabard": {"rotation": walk_swing(6)},
+        "weapon": {"rotation": GUARD},
         "body": {"position": {0.0: [0, 0, 0], 0.25: [0, 0.5, 0], 0.5: [0, 0, 0], 0.75: [0, 0.5, 0], 1.0: [0, 0, 0]}},
         **HIDE,
     }},
@@ -410,7 +414,7 @@ ANIMATIONS = {
     # El golpe: alza el arma por encima del hombro y la baja de un tajo. Vale para pelear y para picar.
     "attack.swing": {"length": 0.5, "loop": False, "bones": {
         "right_arm": {"rotation": {0.0: [-10, 0, 0], 0.18: [-170, 0, 12], 0.32: [-35, 0, -4], 0.5: [-10, 0, 0]}},
-        "weapon": {"rotation": {0.0: [0, 0, 0], 0.18: [-40, 0, 0], 0.32: [25, 0, 0], 0.5: [0, 0, 0]}},
+        "weapon": {"rotation": {0.0: [-50, 0, 0], 0.18: [-40, 0, 0], 0.32: [25, 0, 0], 0.5: [-50, 0, 0]}},
         "body": {"rotation": {0.0: [0, 0, 0], 0.18: [-6, -14, 0], 0.32: [10, 12, 0], 0.5: [0, 0, 0]}},
         "left_arm": {"rotation": {0.0: [0, 0, -3], 0.18: [-30, 0, -15], 0.32: [10, 0, -5], 0.5: [0, 0, -3]}},
     }},
@@ -429,40 +433,48 @@ ANIMATIONS = {
 }
 
 
-def animations_for(bones):
-    """Las animaciones con solo los huesos que tiene el modelo (el aliado no lleva escaleras)."""
-    names = {b["name"] for b in bones}
-    return {k: {**a, "bones": {b: ch for b, ch in a["bones"].items() if b in names}} for k, a in ANIMATIONS.items()}
-
-
-def write_soldier(name, side, variants):
-    bones = skeleton(side)
+def write_unit(name, bones, animations, variants, side, glow=False):
+    """Escribe el modelo, las animaciones (solo con los huesos que tiene) y una textura por variante; con `glow`,
+    también su `<id>_<n>_glowmask.png` (lo que brilla en la oscuridad, como el cristal del mago)."""
     models = os.path.join(ASSETS, "geckolib", "models", "entity")
     anims = os.path.join(ASSETS, "geckolib", "animations", "entity")
     textures = os.path.join(ASSETS, "textures", "entity")
     for d in (models, anims, textures):
         os.makedirs(d, exist_ok=True)
+    names = {b["name"] for b in bones}
+    animations = {k: {**a, "bones": {b: ch for b, ch in a["bones"].items() if b in names}} for k, a in animations.items()}
     geo = None
     for i, v in enumerate(variants):
         P.clear()
         P.update(v, side=side)
-        geo, color, _ = build(bones, name, TEX, TEX)
+        geo, color, lights = build(bones, name, TEX, TEX)
         color.save(os.path.join(textures, f"{name}_{i}.png"))
+        if glow:
+            lights.save(os.path.join(textures, f"{name}_{i}_glowmask.png"))
     geo["minecraft:geometry"][0]["description"]["visible_bounds_height"] = 3
     with open(os.path.join(models, f"{name}.geo.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(geo, f, indent="\t")
         f.write("\n")
     with open(os.path.join(anims, f"{name}.animation.json"), "w", encoding="utf-8", newline="\n") as f:
-        json.dump(animation_file(animations_for(bones)), f, indent="\t")
+        json.dump(animation_file(animations), f, indent="\t")
         f.write("\n")
     print(f"{name}: {sum(len(b.get('cubes', [])) for b in bones)} cubos, {len(variants)} variantes")
 
 
+def write_soldier(name, side, variants):
+    write_unit(name, skeleton(side), ANIMATIONS, variants, side)
+
+
+def preview(animations, name):
+    """Los fotogramas de una animación para la herramienta `create_animation` de Blockbench (ver mago.py)."""
+    import mago
+    mago.ANIMATIONS = animations
+    return json.dumps(mago.blockbench_preview(name))
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "preview":
-        import mago
-        mago.ANIMATIONS = ANIMATIONS
-        print(json.dumps(mago.blockbench_preview(sys.argv[2])))
+        print(preview(ANIMATIONS, sys.argv[2]))
     else:
         write_soldier("invader_soldier", "invader", INVADER)
         write_soldier("ally_soldier", "ally", ALLY)

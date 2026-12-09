@@ -45,8 +45,9 @@ import net.minecraft.world.level.storage.ValueOutput
  *
  * Es un `PathfinderMob` y no un `Monster`: no arde al sol ni desaparece en pacífico.
  *
- * Las de modelo propio (GeckoLib, `tools/modelos`) se animan con los controladores de aquí: andar, trepar, el golpe
- * (con el arma o al picar) y, si las lleva, las escaleras. El mago tiene los suyos.
+ * Todas tienen modelo propio (GeckoLib, `tools/modelos`) y se animan con los controladores de aquí: andar, trepar,
+ * apuntar (el arco, la carga del pirómano), el golpe (con el arma, al picar, al soltar la bola) y, si las lleva, las
+ * escaleras. El mago tiene los suyos.
  */
 abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit: UnitDef) : PathfinderMob(type, level), GeoEntity {
 	private val animations: AnimatableInstanceCache = GeckoLibUtil.createInstanceCache(this)
@@ -78,6 +79,9 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 	/** Lleva escaleras de mano (a la espalda o en la mano): lo dibuja el modelo. Solo los invasores. */
 	open val carriesLadders: Boolean get() = false
 
+	/** Carga sus disparos con `BoltCharge` (que marca `isAggressive` mientras carga): el modelo lo anima. */
+	protected open val chargesShots: Boolean get() = false
+
 	override fun getAnimatableInstanceCache(): AnimatableInstanceCache = animations
 
 	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
@@ -89,6 +93,15 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 			when {
 				mainHandItem.`is`(Items.LADDER) -> it.setAndContinue(LADDER_HOLD)
 				carriesLadders -> it.setAndContinue(LADDER_PACK)
+				else -> PlayState.STOP
+			}
+		})
+		// Apuntar: tensar el arco (el juego manda al cliente que lo está usando) o cargar la bola. Los cuerpo a cuerpo
+		// también marcan `isAggressive` al pelear, por eso la carga solo cuenta en quien carga.
+		controllers.add(AnimationController<SiegeUnit>("aim") {
+			when {
+				isUsingItem -> it.setAndContinue(DRAW)
+				chargesShots && isAggressive -> it.setAndContinue(CHARGE)
 				else -> PlayState.STOP
 			}
 		})
@@ -154,6 +167,8 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 		private val LADDER_HOLD = RawAnimation.begin().thenLoop("misc.ladder_hold")
 		private val LADDER_PACK = RawAnimation.begin().thenLoop("misc.ladder_pack")
 		private val SWING_ANIM = RawAnimation.begin().thenPlay("attack.swing")
+		private val DRAW = RawAnimation.begin().thenPlayAndHold("attack.draw")
+		private val CHARGE = RawAnimation.begin().thenPlayAndHold("attack.charge")
 
 		/** El objeto del arma de la ficha. Un id que no existe es un error de la ficha: se dice cuál. */
 		fun weaponItem(unit: UnitDef): Item =

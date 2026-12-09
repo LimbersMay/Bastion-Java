@@ -115,7 +115,7 @@ object Units {
 		ranged = Ranged(2.0, 3.0, 16.0, 6.0, breachMinInterval = 3.0, breachMaxInterval = 5.0))
 
 	/** Cifras de Limbers (2026-11-06): flecha de 4, una cada 2-3 s, a 20 bloques. Nunca apunta al muro. */
-	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0 * HEALTH_SCALE, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 1, ranged = Ranged(2.0, 3.0, 20.0, 4.0))
+	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0 * HEALTH_SCALE, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 4, ranged = Ranged(2.0, 3.0, 20.0, 4.0))
 
 	val ALL: List<UnitDef> = listOf(ALLY_SOLDIER, ALLY_WARRIOR, ALLY_PYROMANCER, ALLY_ARCHER, INVADER_SOLDIER, INVADER_WIZARD, INVADER_ARCHER)
 

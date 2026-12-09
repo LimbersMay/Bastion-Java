@@ -64,7 +64,7 @@ El mod se queda en la raíz y no en una carpeta `mod/`: así `run/`, las tareas 
 | `map` | Cargar los mapas JSON y comprobarlos sobre el mundo | `BastionMaps` |
 | `command` | Órdenes `/bastion` | `BastionCommands` |
 | `debug` | Escenas de prueba, ver rutas y campos, medir | `AssaultScene`, `BattleScene`, `Bench`, `DebugView` |
-| `client` | Solo cliente: dibujo, modelos, texturas | `SiegeUnitRenderer` |
+| `client` | Solo cliente: dibujo, modelos, texturas | `UnitRenderer`, `InvaderMageRenderer` |
 
 En `core`, un paquete por tema: hoy `route`, `flow`, `unit`, `map`, `game` (máquina de estados de la partida),
 `wave` (plan de oleadas y refuerzos) y `wall` (muros de puerta: mordisco, punto de mira y brecha); más adelante

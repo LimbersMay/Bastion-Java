@@ -16,6 +16,11 @@ class SpawnCells(private val radius: Int = RADIUS) {
 	/** Nueva tanda: las casillas vuelven a estar libres (los de la anterior ya se han movido). */
 	fun clear() = taken.clear()
 
+	/** Da por cogida una casilla (la que ya tiene otro). */
+	fun reserve(cell: Cell) {
+		taken.add(cell)
+	}
+
 	/** Elige y reserva la casilla para un invasor que sale en `point`. `good`: seca, con suelo y sitio para el cuerpo. */
 	fun choose(point: Cell, good: (Cell) -> Boolean): Cell? {
 		val candidates = buildList {

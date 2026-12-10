@@ -5,14 +5,33 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-09. **Fase 5, bloque A hecho** (rama `feature/fase-5-moral`, sobre
-`feature/arte-soldados`): ver abajo «Fase 5, bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+*Última actualización: 2026-12-09. **Fase 5, bloques A y B hechos** (rama `feature/fase-5-moral`, sobre
+`feature/arte-soldados`): ver abajo «Fase 5, bloque B» y «Fase 5, bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 5, bloque B: el jugador manda (2026-12-09). Hecho, falta que Limbers lo juegue.** Plan, decisiones y
+  resultados en [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md).
+  - Tres objetos con marca propia, que se dan al empezar la partida (y con `/bastion partida objetos`): la **pluma**
+    (retirada: todos corren a su puesto sin pararse), la **vara de blaze** (al ataque: los cuerpo a cuerpo salen a por
+    el invasor más cercano al que se llegue andando; con el muro en pie esperan dentro de la puerta) y el **cuerno de
+    cabra** (escolta de 4 hasta el fin de la oleada, una vez por minuto; agachado, se despide). Si rodean a un jugador
+    (3 invasores a 5 bloques), acuden 6 solos.
+  - La postura (`stanceLogic`) no se porta: lo cubren los puestos.
+  - **En Stonehill:** con el muro en pie, los 8 de la salida esperan en el punto de salida; tras la brecha pelean en la
+    puerta y la moral los repliega al patio; la retirada y el descanso, bien. El cuerno, solo en GameTest (hace falta un
+    jugador).
+  - 62 GameTest (7 nuevas). Revisado con un workflow (14 agentes): 6 fallos reales, arreglados. En cada tanda de 5
+    pasadas falló una vez una prueba de los bloques anteriores que este cambio no toca: `muroSeRepara` (la reparación da
+    un bloque por inalcanzable) y `puertaDeMaderaSeAbre` (el invasor se queda tras matar al aliado). **Apuntadas para
+    investigarlas.**
+  - **Pendiente:** la medida con el PC despejado. **Para Limbers:** la salida es solo de los cuerpo a cuerpo (en
+    Bedrock salían también los tiradores), y la retirada lleva al puesto actual (el replegado, al patio o la torre).
+  - **Siguiente:** el bloque C (monstruos del juego en el castillo), probándolo primero.
 
 - **Fase 5, bloque A: la moral y el repliegue (2026-12-09). Hecho, falta que Limbers lo juegue.** Reparto de la fase
   en [planes/fase-5.md](planes/fase-5.md) (A moral, B órdenes y cuerno, C intrusos, D la bolita, solo si la medida lo
@@ -28,7 +47,6 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     arreglados. 55 GameTest, 5 de 5.
   - **Pendiente:** la medida con el PC despejado. **A mirar jugando:** si se repliegan demasiado pronto o tarde, y el
     aviso del chat. **Para Limbers:** en Java los aliados no se curan en el descanso (en Bedrock sí); decisión suya.
-  - **Siguiente:** el bloque B (órdenes con objetos en la mano y el cuerno), con su plan.
 
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
   y commit; los grandes (IA, rutas), con plan, pruebas y medida, y Astra una sola vez al final del bloque. Ver
@@ -670,9 +688,10 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 
 - [ ] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita».
 - [x] Moral: repliegue al patio y a la torre (`moraleLogic`). Bloque A, ver planes/moral.md. Falta que Limbers lo juegue.
-- [ ] Postura y puestos de defensa (`stanceLogic`, `postLogic`).
-- [ ] Órdenes al ejército con objetos en la mano: retirada, salida y defender.
-- [ ] Cuerno de rescate y escolta (`rescueLogic`).
+- [x] Postura y puestos de defensa (`stanceLogic`, `postLogic`): los puestos desde la Fase 3; la postura no hace falta
+      (bloque B, ver planes/ordenes-y-cuerno.md).
+- [x] Órdenes al ejército con objetos en la mano: retirada, salida y defender. Bloque B. Falta que Limbers lo juegue.
+- [x] Cuerno de rescate y escolta (`rescueLogic`). Bloque B. Falta que Limbers lo juegue.
 - [ ] Monstruos del juego dentro del castillo (`intruderLogic`).
 
 ### Fase 6: agua

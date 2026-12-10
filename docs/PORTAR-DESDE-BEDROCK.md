@@ -39,6 +39,10 @@ Ya portado:
 - **Fase 2:** `units/catalog.ts` (`core.unit.Units`, con la variación de `tools/units/generate.ts`) y
   `maps/types.ts` y `maps/validate.ts` (`core.map`), sin los campos de los parches. Stonehill, en
   `data/bastion/maps/stonehill.json`. `ally_wizard` pasa a llamarse `ally_pyromancer`.
+- **Fase 5, bloque B:** `rescueLogic` (`core.orders.Rescue`, con sus pruebas) y la cuenta de `rescue.ts`
+  (`core.orders.Escorts`, con 10 pruebas nuevas). De `orders.ts` se rehacen la retirada y la salida sobre los puestos y
+  el «correr» de la moral (`game.AllyOrders`). `stanceLogic` no se porta: no queda caso en Java. Ver
+  [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md).
 - **Fase 5, bloque A:** `moraleLogic` y la cuenta de `morale.ts` (`core.morale`, con sus 6 pruebas y 5 nuevas) y de
   `squadLogic` solo `regroup` (`core.squad.Squads`, con sus 5 pruebas). El reparto de objetivos y la reserva, solo si
   la medida del bloque D dice que hacen falta. Ver [planes/moral.md](planes/moral.md).
@@ -59,9 +63,9 @@ pruebas a JUnit, es lo más seguro: las pruebas dicen si la traducción es corre
 | `digLogic.ts` (72) | Qué bloque toca picar y cuánto aguanta | `Goal` de picar; la dureza real sale del juego |
 | `squadLogic.ts` (277) | Grupos de hasta 8 por cercanía, un enemigo distinto por grupo, como mucho 1,5 grupos por grupo enemigo y reserva de hasta 30 s. Se rinde con un objetivo si en 15 s no se acerca | **`regroup` portado** (2026-12-09, `core.squad.Squads`) para la moral; el resto, en el bloque D de la Fase 5 si hace falta |
 | `moraleLogic.ts` (57) | Un grupo superado y castigado se repliega al patio y luego a la torre | **Portado** (2026-12-09): `core.morale` |
-| `stanceLogic.ts` (52) | Postura defensiva: con el doble de enemigos que aliados al lado, aguanta en su sitio | Igual |
+| `stanceLogic.ts` (52) | Postura defensiva: con el doble de enemigos que aliados al lado, aguanta en su sitio | **No se porta** (2026-12-09): con la orden de defender lo hacen los puestos; con la salida y en la escolta, Bedrock no la aplicaba |
 | `postLogic.ts` (58) | Puestos de defensa: cuerpo a cuerpo al frente o a los lados, tiradores en alto; sin sitio, al patio | Igual |
-| `rescueLogic.ts` (102) | Cuerno: si rodean al jugador, acuden aliados; escolta de 4 en la mano | Igual |
+| `rescueLogic.ts` (102) | Cuerno: si rodean al jugador, acuden aliados; escolta de 4 en la mano | **Portado** (2026-12-09): `core.orders` |
 | `unreachableLogic.ts` (236) | Casos de unidades a las que nadie llega: ruta a pie, guía, bajar a pelear | Portarlo **solo si hace falta**: con rutas con acciones debería sobrar casi todo |
 | `huntLogic.ts` (80) | La caza: a quién perseguir y avance por un rastro | Parte del director de invasores |
 | `wallLogic.ts` (157) | Qué bloques forman el muro, qué se lleva cada proyectil y cuándo hay hueco (brecha) | **Portado** (2026-12-06): `core.wall.WallLogic` |

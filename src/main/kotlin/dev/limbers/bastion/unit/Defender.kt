@@ -1,6 +1,9 @@
 package dev.limbers.bastion.unit
 
 import dev.limbers.bastion.core.morale.Layer
+import dev.limbers.bastion.core.orders.EscortMode
+import dev.limbers.bastion.core.orders.Rescue
+import dev.limbers.bastion.unit.ai.EscortGoal
 import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.unit.ai.FallBackGoal
 import dev.limbers.bastion.unit.ai.GuardPostMeleeGoal
@@ -67,6 +70,36 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	/** Cuándo empezó a correr (su `tickCount`). */
 	var fallBackStart = 0
 
+	/**
+	 * Sale a la caza con la orden de ataque del jugador (docs/planes/ordenes-y-cuerno.md): va a por el invasor más cercano
+	 * al que se pueda llegar andando, esté donde esté. Lo pone y lo quita la partida (`game.AllyOrders`).
+	 */
+	var hunting = false
+
+	/** Dónde espera en la salida mientras no hay a quién llegar (junto a la puerta, por dentro); nulo: en su puesto. */
+	var huntSpot: BlockPos? = null
+
+	/**
+	 * El jugador al que escolta (el cuerno, docs/planes/ordenes-y-cuerno.md); nulo si no escolta. Lo pone y lo quita la
+	 * partida (`game.HornEscorts`). Mientras escolta no obedece las órdenes generales ni se repliega.
+	 */
+	var escort: Player? = null
+
+	/** Si va hacia su jugador o ya vigila a su lado (`Rescue.escortStep`). */
+	var escortMode = EscortMode.ESCORT
+
+	/**
+	 * Lo que defiende: el jugador al que escolta, nada si sale a la caza (pelea donde sea) o su puesto. Los objetivos de
+	 * los puestos (`GuardPostMeleeGoal`) pelean a [anchorRadius] de ahí.
+	 */
+	fun anchor(): BlockPos? = escort?.blockPosition() ?: if (hunting) null else post
+
+	/** El escolta pelea con quien esté a 10 bloques de su jugador (Bedrock, `GUARD_RANGE`); si no, a su radio. */
+	fun anchorRadius(): Double = if (escort != null) Rescue.GUARD_RANGE else postRadius
+
+	/** A dónde vuelve cuando no pelea: el escolta, a ningún sitio (le sigue `EscortGoal`); en la salida, a su espera. */
+	private fun home(): BlockPos? = if (escort != null) null else if (hunting) huntSpot ?: post else post
+
 	/** Lleva el montón para reparar (el haz de tablones y el martillo del modelo). */
 	override val carriesPlanks: Boolean get() = entityData.get(CARRIES_PLANKS)
 
@@ -88,8 +121,9 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 		goalSelector.addGoal(1, FallBackGoal(this))
 		// En el descanso no hay invasores: la salida y la reparación no coinciden.
 		goalSelector.addGoal(1, RepairWallGoal(this))
-		goalSelector.addGoal(2, GuardPostMeleeGoal(this, { post }) { postRadius })
-		goalSelector.addGoal(3, ReturnToPostGoal(this) { post })
+		goalSelector.addGoal(2, GuardPostMeleeGoal(this, { anchor() }) { anchorRadius() })
+		goalSelector.addGoal(3, ReturnToPostGoal(this) { home() })
+		goalSelector.addGoal(3, EscortGoal(this))
 		goalSelector.addGoal(7, LookAtPlayerGoal(this, Player::class.java, 8f))
 		goalSelector.addGoal(8, RandomLookAroundGoal(this))
 		targetSelector.addGoal(1, HurtByTargetGoal(this))

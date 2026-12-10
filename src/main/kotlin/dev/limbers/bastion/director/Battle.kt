@@ -16,6 +16,7 @@ import dev.limbers.bastion.core.flow.FlowField
 import dev.limbers.bastion.core.flow.SpatialGrid
 import dev.limbers.bastion.core.game.GuardSortie
 import dev.limbers.bastion.core.morale.Layer
+import dev.limbers.bastion.core.orders.Rescue
 import dev.limbers.bastion.core.unit.ArcherAdvance
 import dev.limbers.bastion.core.unit.Role
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
@@ -142,6 +143,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 		if (target is Defender && target.unit.ranged == null && atPost(target) && !nearPost(target, archer)) sortie.shotAt(archer.id, ticks)
 	}
 
+	/**
+	 * El invasor está a este lado del muro: sin muro, con la puerta abierta, o el campo de andar (que no cruza el muro)
+	 * llega hasta él. Los del otro lado del muro cerrado no amenazan a nadie de dentro (la moral, el cuerno).
+	 */
+	fun inside(e: LivingEntity): Boolean = walls == null || breached || (e is SiegeUnit && reaches(flow, e))
+
 	/** El defensor está en su puesto (a su radio o menos). */
 	internal fun atPost(d: Defender): Boolean = d.post != null && nearPost(d, d)
 
@@ -204,6 +211,12 @@ object BattleDirector {
 
 	/** Diferencia de altura máxima con un enemigo para ir a por él cuerpo a cuerpo (bloques). */
 	const val MELEE_HEIGHT = 4.0
+
+	/**
+	 * Hasta dónde busca enemigo quien sale a la caza (en horizontal). Bedrock, 256; la zona de Stonehill no pasa de 128
+	 * desde la puerta.
+	 */
+	const val HUNT_RADIUS = 128.0
 
 	/** Cada unidad revisa su objetivo una vez cada tantos ticks. */
 	const val RETARGET_TICKS = 10
@@ -346,6 +359,21 @@ object BattleDirector {
 			?: nearestPlayer(b.level.players(), u.x, u.z) { reachable(u, it) && u.sensing.hasLineOfSight(it) }
 
 	/**
+	 * Enemigo del escolta del cuerno (docs/planes/ordenes-y-cuerno.md): el invasor más cercano a su jugador, a 10 bloques
+	 * de él y a su altura. Sin ninguno, ninguno: el escolta sigue a su jugador.
+	 */
+	private fun escortTarget(b: Battle, player: Player): LivingEntity? =
+		b.invaderGrid.nearest(player.x, player.z, Rescue.GUARD_RANGE) { it.isAlive && abs(it.y - player.y) <= MELEE_HEIGHT && b.inside(it) }
+
+	/**
+	 * Enemigo del que sale a la caza con la orden de ataque (docs/planes/ordenes-y-cuerno.md): el invasor más cercano al que
+	 * se puede llegar andando, a [HUNT_RADIUS] o menos. Andando es que el campo de andar llega hasta él: ese campo no cruza
+	 * el muro, así que con la puerta cerrada no se va a por los de fuera. Sin ninguno, espera en su sitio de la salida.
+	 */
+	private fun huntTarget(b: Battle, u: Defender): LivingEntity? =
+		b.invaderGrid.nearest(u.x, u.z, HUNT_RADIUS) { it.isAlive && b.reaches(b.flow, it) }
+
+	/**
 	 * La salida de la guardia (`GuardSortie`): la pone en marcha cuando un tirador lo merece, la termina (tirador caído,
 	 * tiempo agotado, nadie guardando) y apunta quién ha vuelto a su puesto.
 	 */
@@ -377,13 +405,20 @@ object BattleDirector {
 		for (id in s.returning.toList()) {
 			val d = defender(id)
 			val p = d?.post
-			if (d == null || p == null || d.distanceToSqr(p.x + 0.5, p.y.toDouble(), p.z + 0.5) <= GuardSortie.BACK_DISTANCE * GuardSortie.BACK_DISTANCE) s.back(id, t)
+			// Quien caza con la orden de ataque o escolta a un jugador ya no vuelve a su puesto (docs/planes/ordenes-y-cuerno.md):
+			// si siguiera contando como de vuelta, se quedaría sin enemigo hasta 20 s y la guardia no podría volver a salir.
+			if (d == null || p == null || d.hunting || d.escort != null ||
+				d.distanceToSqr(p.x + 0.5, p.y.toDouble(), p.z + 0.5) <= GuardSortie.BACK_DISTANCE * GuardSortie.BACK_DISTANCE) s.back(id, t)
 		}
 		if (t % 10 != 0L) return
 		val shooterId = s.trigger(t) { id -> b.invaders.any { it.id == id && it.isAlive } } ?: return
 		val shooter = b.invaders.firstOrNull { it.id == shooterId && it.isAlive } ?: return
 		// Los replegados (docs/planes/moral.md) no salen: ya no guardan la puerta.
-		val available = b.defenders.filter { it.isAlive && it.unit.ranged == null && it.sallies && it.sortieTarget == null && it.layer == Layer.FIELD && it.fallBackTo == null && b.atPost(it) }
+		// Ni los que cazan con la orden de ataque ni los escoltas del cuerno (docs/planes/ordenes-y-cuerno.md): van a lo suyo.
+		val available = b.defenders.filter {
+			it.isAlive && it.unit.ranged == null && it.sallies && it.sortieTarget == null && it.layer == Layer.FIELD && it.fallBackTo == null &&
+				!it.hunting && it.escort == null && b.atPost(it)
+		}
 		val ids = s.choose(available.map { GuardSortie.Guard(it.id, it.distanceTo(shooter).toDouble()) })
 		if (ids.isEmpty()) return
 		for (id in ids) defender(id)?.sortieTarget = shooter
@@ -419,10 +454,13 @@ object BattleDirector {
 			} else {
 				val u = b.defenders[i - b.invaders.size]
 				val chase = u.sortieTarget
+				val escort = u.escort
 				// El que vuelve de una salida no se para a pelear hasta llegar a su puesto, ni el que corre a replegarse.
 				u.target = if (chase != null && chase.isAlive) chase
 				else if (u.id in b.sortie.returning || u.fallBackTo != null) null
 				else if (u.unit.ranged != null) archerTarget(b, u, b.invaderGrid, players = false)
+				else if (escort != null) escortTarget(b, escort)
+				else if (u.hunting) huntTarget(b, u)
 				else b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
 			}
 		}

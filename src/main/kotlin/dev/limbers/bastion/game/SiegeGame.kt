@@ -47,6 +47,9 @@ import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
 import net.minecraft.server.level.ServerBossEvent
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.BossEvent
+import net.minecraft.sounds.SoundEvents
+import net.minecraft.sounds.SoundSource
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.entity.EntitySpawnReason
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -93,6 +96,14 @@ class SiegeGame(
 
 	/** Las capas de la defensa: la moral y el repliegue de los soldados aliados (docs/planes/moral.md). */
 	lateinit var lines: DefenseLines
+		private set
+
+	/** Las órdenes del jugador a los aliados (docs/planes/ordenes-y-cuerno.md). */
+	lateinit var orders: AllyOrders
+		private set
+
+	/** El cuerno de rescate y las escoltas (docs/planes/ordenes-y-cuerno.md). */
+	lateinit var horns: HornEscorts
 		private set
 
 	/** Los campos de flujo llevan a la torre: la línea ha caído hasta ella en esta oleada. */
@@ -183,6 +194,8 @@ class SiegeGame(
 		val box = flowBox()
 		battle = Battle(level, FlowField.empty(box)).also { it.persistent = true }
 		lines = DefenseLines(level, map, battle, POST_RADIUS, ::goodSpawn).also { it.onLineChanged = ::lineChanged }
+		orders = AllyOrders(map, battle, ::goodSpawn)
+		horns = HornEscorts(level, map, battle, orders, lines)
 		keepLoaded(box)
 		preparing = true
 	}
@@ -236,6 +249,8 @@ class SiegeGame(
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: montada en ${ms(started, System.nanoTime())} ms (comprobar ${ms(started, tCheck)}, " +
 			"campo ${ms(tCheck, tFlow)}, retirar ${ms(tFlow, tClear)})")
 		spawnAllies()
+		// Los objetos de las órdenes, a quien esté en el mapa y no los lleve.
+		for (player in level.players()) if (map.area.contains(Pos(player.x, player.y, player.z))) OrderItems.give(player, level)
 	}
 
 	/** Aliados del mapa que faltan por nacer. */
@@ -276,8 +291,12 @@ class SiegeGame(
 			spawnDue()
 			reinforce()
 			watchStall()
-			// La moral, una vez por segundo (como en Bedrock).
-			if (ticks % 20 == 0L) lines.tick(ticks)
+			// La moral y el cuerno, una vez por segundo (como en Bedrock).
+			if (ticks % 20 == 0L) {
+				lines.tick(ticks)
+				horns.tick()
+			}
+			orders.report(ticks)
 			if (pending.isEmpty() && battle.invaders.isEmpty()) {
 				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${state.wave + 1} vencida")
 				apply(Siege.step(state, SiegeEvent.WaveCleared, config))
@@ -321,6 +340,9 @@ class SiegeGame(
 		battle.onUnreached = null
 		walls?.onChange = null
 		endRepairs()
+		// Sin escoltas ni cazadores: las unidades que se quedan en el mundo vuelven a lo suyo.
+		horns.dismissAll(tell = false)
+		orders.endWave()
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
 		if (discard) units.forEach { it.discard() }
@@ -344,8 +366,10 @@ class SiegeGame(
 		}
 		// El descanso es el tiempo de reparar el muro: empieza al vencer la oleada y se acaba con la siguiente.
 		if (before != state.phase) {
-			// Los replegados vuelven a su puesto antes de elegir a los reparadores.
+			// Los escoltas, los que cazaban y los replegados vuelven a su puesto antes de elegir a los reparadores.
 			if (state.phase == Phase.INTERMISSION) {
+				horns.dismissAll()
+				if (orders.endWave()) tellAll("§7No queda ningún invasor: los aliados vuelven al castillo.")
 				lines.recall()
 				startRepairs()
 			} else if (before == Phase.INTERMISSION) endRepairs()
@@ -606,6 +630,42 @@ class SiegeGame(
 		return listOf(y, y - 1, y + 1).map { flow.distance(x, it, z) }.firstOrNull { it >= 0 } ?: -1
 	}
 
+	// --- Las órdenes del jugador (docs/planes/ordenes-y-cuerno.md) ---
+
+	/**
+	 * Un jugador (o la consola, `by` nulo) da una orden con su objeto: la retirada o el ataque. Solo durante una oleada, y
+	 * una cada medio segundo como mucho. Se avisa a todos y suena el cuerno de la incursión. Devuelve si se ha dado.
+	 */
+	fun order(kind: OrderItems.Kind, by: Player?): Boolean {
+		if (state.phase != Phase.WAVE) {
+			by?.sendSystemMessage(Component.literal("§7Las órdenes solo funcionan durante una oleada."))
+			return false
+		}
+		if (!orders.ready(ticks)) return false
+		val text = when (kind) {
+			OrderItems.Kind.RETREAT -> orders.retreat().let { n -> "§e¡Retirada! $n ${if (n == 1) "aliado corre a su puesto" else "aliados corren a sus puestos"}." }
+			OrderItems.Kind.SORTIE -> orders.sortie().let { n -> "§c¡Al ataque! $n ${if (n == 1) "aliado sale" else "aliados salen"} a buscar al enemigo." }
+			OrderItems.Kind.HORN -> return false
+		}
+		tellAll(text)
+		for (player in level.players()) level.playSound(null, player.x, player.y, player.z, SoundEvents.RAID_HORN.value(), SoundSource.NEUTRAL, 1f, 1f)
+		return true
+	}
+
+	/** Un jugador toca el cuerno de rescate de la mano: solo durante una oleada. */
+	fun horn(player: Player) {
+		if (state.phase != Phase.WAVE) {
+			player.sendSystemMessage(Component.literal("§7El cuerno solo sirve durante una oleada."))
+			return
+		}
+		horns.call(player)
+	}
+
+	private fun tellAll(text: String) {
+		val message = Component.literal(text)
+		for (player in level.players()) player.sendSystemMessage(message)
+	}
+
 	// --- Atajos de pruebas (`/bastion partida brecha|descanso|invasor`): no son del juego, ahorran esperar la oleada ---
 
 	/** Abre un paso en el muro de la puerta (`GateWalls.forceOpening`); la partida ve la brecha en el tick siguiente. */
@@ -645,6 +705,8 @@ class SiegeGame(
 			// o a la torre) y va a ese puesto en el descanso.
 			defender.postRadius = POST_RADIUS
 			lines.join(defender, postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition())
+			// Con la orden de ataque, sale también.
+			orders.deploy(defender)
 		}
 		if (count > 0) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $count refuerzos (quedan $reserve)")
 	}

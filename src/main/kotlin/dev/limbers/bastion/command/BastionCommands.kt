@@ -13,6 +13,7 @@ import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.debug.BattleScene
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
+import dev.limbers.bastion.game.OrderItems
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -76,6 +77,17 @@ object BastionCommands {
 			.then(Commands.literal("parar").executes { stopGame(it) })
 			.then(Commands.literal("estado").executes { gameStatus(it) })
 			.then(Commands.literal("brecha").executes { shortcut(it) { g -> "Abierto un paso en la puerta: ${g.forceBreach()} bloques rotos." } })
+			.then(
+				Commands.literal("orden")
+					.then(Commands.literal("retirada").executes { shortcut(it) { g -> if (g.order(OrderItems.Kind.RETREAT, null)) "Orden de retirada dada." else "No se puede dar la orden ahora." } })
+					.then(Commands.literal("ataque").executes { shortcut(it) { g -> if (g.order(OrderItems.Kind.SORTIE, null)) "Orden de ataque dada." else "No se puede dar la orden ahora." } }),
+			)
+			.then(Commands.literal("objetos").executes { c ->
+				val player = c.source.playerOrException
+				val n = OrderItems.give(player, c.source.level)
+				c.source.sendSuccess({ Component.literal(if (n == 0) "Ya llevas los objetos de las órdenes." else "Recibes $n objetos de las órdenes.") }, false)
+				1
+			})
 			.then(Commands.literal("descanso").executes { shortcut(it) { g -> g.skipWave().let { n -> if (n < 0) "No hay oleada en curso." else "Oleada dada por vencida: $n invasores retirados." } } })
 			.then(
 				Commands.literal("invasor").then(

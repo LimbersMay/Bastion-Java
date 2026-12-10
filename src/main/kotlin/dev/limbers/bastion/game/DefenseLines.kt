@@ -89,21 +89,24 @@ class DefenseLines(
 
 	/**
 	 * Puede replegarse: soldado (cuerpo a cuerpo), vivo, sin salida de la guardia ni reparación en curso, sin estar ya
-	 * corriendo y sin estar en la última capa (ahí resiste).
+	 * corriendo, sin estar en la última capa (ahí resiste) y sin escoltar a un jugador (va con él, como en Bedrock).
 	 */
 	private fun canFallBack(d: Defender): Boolean =
-		d.isAlive && d.unit.ranged == null && d.sortieTarget == null && d.repair == null && d.fallBackTo == null && d.layer != last
+		d.isAlive && d.unit.ranged == null && d.sortieTarget == null && d.repair == null && d.fallBackTo == null && d.layer != last && d.escort == null
 
 	/**
 	 * Cuenta como amenaza: vivo y, con la puerta cerrada, ya dentro (el campo de andar, que no cruza el muro, llega hasta
 	 * él). Si no, los de la puerta se replegarían por la horda del otro lado del muro antes de la brecha.
 	 */
-	private fun threatens(e: Invader): Boolean = e.isAlive && (battle.walls == null || battle.breached || battle.reaches(battle.flow, e))
+	private fun threatens(e: Invader): Boolean = e.isAlive && battle.inside(e)
 
 	/** El aliado corre a su casilla de la capa `to` (`FallBackGoal`) y la defiende al llegar. */
 	private fun fallBack(d: Defender, to: Layer) {
 		if (d.homePost == null) d.homePost = d.post
 		val spot = spotIn(to)
+		// Quien cazaba con la orden de ataque deja de hacerlo: se repliega y defiende su casilla.
+		d.hunting = false
+		d.huntSpot = null
 		d.layer = to
 		d.post = spot
 		d.postRadius = RALLY_RADIUS
@@ -133,7 +136,8 @@ class DefenseLines(
 			d.post = post
 			return
 		}
-		d.homePost = post
+		// El puesto de antes ya guardado (una retirada que no llegó, un escolta que vuelve) no se pisa.
+		if (d.homePost == null) d.homePost = post
 		d.layer = line
 		d.post = spotIn(line)
 		d.postRadius = RALLY_RADIUS

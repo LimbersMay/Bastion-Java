@@ -5,6 +5,7 @@ import dev.limbers.bastion.debug.Bench
 import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.command.BastionCommands
 import dev.limbers.bastion.game.SiegeGames
+import dev.limbers.bastion.game.OrderItems
 import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.unit.Archery
 import dev.limbers.bastion.unit.BastionEntities
@@ -30,6 +31,7 @@ object Bastion : ModInitializer {
 		BastionCommands.register()
 		BattleDirector.register()
 		SiegeGames.register()
+		OrderItems.register()
 		Bench.register()
 		DebugView.register()
 		LOGGER.info("[bastion] Cargado")

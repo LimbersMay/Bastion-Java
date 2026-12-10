@@ -8,7 +8,8 @@ import net.minecraft.world.entity.ai.goal.Goal
 import java.util.EnumSet
 
 /**
- * El repliegue por la moral (docs/planes/moral.md): el aliado corre él mismo, por su camino, a su casilla del patio o de
+ * El repliegue por la moral (docs/planes/moral.md), y la orden de retirada del jugador (docs/planes/ordenes-y-cuerno.md):
+ * el aliado corre él mismo, por su camino, a su casilla del patio o de
  * la torre (`Defender.fallBackTo`, que pone `game.DefenseLines`). No se para a pelear: al invasor que tenga al alcance del
  * brazo y a la vista le da un tajo al pasar (en Bedrock respondía solo al enemigo a 5 bloques). Al llegar, defiende esa
  * casilla como su puesto; si a los 45 s no ha llegado, se queda donde está y pelea (como en Bedrock).
@@ -45,6 +46,8 @@ class FallBackGoal(private val guard: Defender) : Goal() {
 		}
 		if (guard.tickCount - guard.fallBackStart >= MAX_TICKS) {
 			Bastion.LOGGER.info("[bastion] Moral: el aliado ${guard.id} no ha llegado a ${spot.toShortString()} en ${MAX_TICKS / 20} s; se queda en ${guard.blockPosition().toShortString()}")
+			// Su puesto de antes, para volver a él en el descanso (`DefenseLines.recall`).
+			if (guard.homePost == null) guard.homePost = guard.post
 			guard.post = guard.blockPosition()
 			guard.fallBackTo = null
 			return

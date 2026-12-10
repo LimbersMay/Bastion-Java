@@ -5,8 +5,8 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-09. **Fase 5 empezada, en pausa a mitad del bloque A** (rama
-`feature/fase-5-moral`, sobre `feature/arte-soldados`): ver abajo «Fase 5, bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+*Última actualización: 2026-12-09. **Fase 5, bloque A hecho** (rama `feature/fase-5-moral`, sobre
+`feature/arte-soldados`): ver abajo «Fase 5, bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
@@ -14,14 +14,21 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
-- **Fase 5, bloque A: la moral y el repliegue (2026-12-09, EN PAUSA).** Reparto de la fase en bloques en
-  [planes/fase-5.md](planes/fase-5.md) (A moral, B órdenes y cuerno, C intrusos, D la bolita, solo si la medida lo pide).
-  Plan, lo hecho y **lo pendiente para retomar** en [planes/moral.md](planes/moral.md), «Resultados». En corto: los
-  soldados aliados superados y castigados se repliegan al patio y luego a la torre, corriendo ellos mismos; los
-  invasores van tras ellos; en el descanso vuelven a su puesto. Las unidades abren ya las puertas de madera (la torre
-  de Stonehill tiene una). 55 GameTest, 5 de 5. **Al retomar:** probarlo otra vez en Stonehill con las puertas, mirar
-  que el campo de andar siga sin llegar fuera con el muro en pie, la medida con el PC despejado y Astra. Para Limbers:
-  en Java los aliados no se curan en el descanso (en Bedrock sí); decisión suya.
+- **Fase 5, bloque A: la moral y el repliegue (2026-12-09). Hecho, falta que Limbers lo juegue.** Reparto de la fase
+  en [planes/fase-5.md](planes/fase-5.md) (A moral, B órdenes y cuerno, C intrusos, D la bolita, solo si la medida lo
+  pide). Plan, resultados y revisión en [planes/moral.md](planes/moral.md).
+  - Los soldados aliados superados (más del doble de vida enemiga cerca) y castigados (menos del 60 % de su mejor
+    momento) se repliegan al patio y luego a la torre, corriendo ellos mismos (+30 %, el sprint del juego). Allí pelean a
+    16 bloques (la «Defensa» de Bedrock). Los refuerzos se suman a la línea, los invasores van tras ellos (los campos
+    pasan a la torre) y en el descanso vuelven a su puesto. Un aviso en el chat con cada repliegue.
+  - **Las unidades abren ellas mismas las puertas de madera** (la torre de Stonehill tiene una); las de hierro no.
+  - **En Stonehill:** patio a los 21 s de la brecha, torre 30 s después, oleada vencida sin la red de seguridad,
+    reparación y puerta cerrada a los 15 s del descanso.
+  - Revisado con un workflow de varios agentes (Limbers: en la cuenta de Luz García se permiten): 5 fallos reales,
+    arreglados. 55 GameTest, 5 de 5.
+  - **Pendiente:** la medida con el PC despejado. **A mirar jugando:** si se repliegan demasiado pronto o tarde, y el
+    aviso del chat. **Para Limbers:** en Java los aliados no se curan en el descanso (en Bedrock sí); decisión suya.
+  - **Siguiente:** el bloque B (órdenes con objetos en la mano y el cuerno), con su plan.
 
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
   y commit; los grandes (IA, rutas), con plan, pruebas y medida, y Astra una sola vez al final del bloque. Ver
@@ -662,7 +669,7 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo si en Java hace falta.
 
 - [ ] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita».
-- [ ] Moral: repliegue al patio y a la torre (`moraleLogic`). En curso (bloque A, en pausa): ver planes/moral.md.
+- [x] Moral: repliegue al patio y a la torre (`moraleLogic`). Bloque A, ver planes/moral.md. Falta que Limbers lo juegue.
 - [ ] Postura y puestos de defensa (`stanceLogic`, `postLogic`).
 - [ ] Órdenes al ejército con objetos en la mano: retirada, salida y defender.
 - [ ] Cuerno de rescate y escolta (`rescueLogic`).

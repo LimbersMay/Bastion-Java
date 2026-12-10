@@ -182,7 +182,7 @@ class SiegeGame(
 	fun start() {
 		val box = flowBox()
 		battle = Battle(level, FlowField.empty(box)).also { it.persistent = true }
-		lines = DefenseLines(level, map, battle, ::goodSpawn).also { it.onLineChanged = ::lineChanged }
+		lines = DefenseLines(level, map, battle, POST_RADIUS, ::goodSpawn).also { it.onLineChanged = ::lineChanged }
 		keepLoaded(box)
 		preparing = true
 	}
@@ -643,8 +643,8 @@ class SiegeGame(
 			// Sale del patio y va andando a un puesto con sitio (ReturnToPostGoal): los arqueros, al alto más cercano; los
 			// demás, a la puerta. Sin sitio, espera en el patio. Si los soldados se han replegado, se suma a ellos (al patio
 			// o a la torre) y va a ese puesto en el descanso.
-			lines.join(defender, postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition())
 			defender.postRadius = POST_RADIUS
+			lines.join(defender, postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition())
 		}
 		if (count > 0) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $count refuerzos (quedan $reserve)")
 	}
@@ -652,7 +652,8 @@ class SiegeGame(
 	/** Puesto con plaza para un aliado nuevo (`PostAssignment`), contando a los aliados que ya lo tienen; nulo si no hay. */
 	private fun postFor(defender: Defender): BlockPos? {
 		val posts = map.defensePosts
-		val occupied = posts.map { p -> p.at.toBlockPos().let { pos -> battle.defenders.count { it !== defender && it.post == pos } } }
+		// Cada uno cuenta en el puesto al que vuelve: el replegado (y el refuerzo que se sumó a la línea), en el suyo de antes.
+		val occupied = posts.map { p -> p.at.toBlockPos().let { pos -> battle.defenders.count { it !== defender && (it.homePost ?: it.post) == pos } } }
 		val from = defender.position().let { Pos(it.x, it.y, it.z) }
 		return PostAssignment.choose(posts, occupied, defender.unit.ranged != null, from)?.let { posts[it].at.toBlockPos() }
 	}

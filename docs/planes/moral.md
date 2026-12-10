@@ -122,13 +122,36 @@ Lo hacen las unidades: corren ellas mismas, por su camino, sin teletransporte.
   - **En el descanso nadie reparaba el muro:** los replegados estaban a unos 35 bloques de la puerta y la ruta del
     juego se corta a 32 (su alcance de seguir), así que «sin camino». `RepairWallGoal.walksTo` dice ahora «no se sabe»
     más allá de ese alcance: vuelve andando a su puesto y lo comprueba al acercarse.
-- **Pendiente al retomar:**
-  1. **Probar de nuevo en Stonehill** con las puertas: que el campo hacia la torre llegue a los 4 puntos de salida, que
-     los aliados entren en la sala y los invasores vayan tras ellos, y que en el descanso reparen.
-  2. **Ojo, puertas por todo el castillo:** al contar las puertas de madera como paso, mirar en el registro que con el
-     muro en pie el campo de andar siga sin llegar fuera («llega a 0 de 4 puntos de salida» al empezar). Si llegara,
-     alguna puerta del castillo da al valle y hay que decidir con Limbers.
-  3. `noCierraConAliadoFuera` falló una vez (de 7 tandas): la puerta no se cerró a tiempo. No se vio relación con este
-     bloque; vigilarla.
-  4. La medida con el PC despejado (hoy había Chrome y Teams abiertos), la revisión de Astra al cerrar el bloque y que
-     Limbers lo juegue.
+- **Retomado el 2026-12-09 por la tarde.**
+  - **Con las puertas, en Stonehill** (una partida, brecha forzada): con el muro en pie el campo de andar sigue sin
+    llegar fuera (0 de 4 puntos de salida; las puertas abiertas solo amplían el interior, de 1.552 a 2.424 casillas).
+    Brecha; a los 21 s, 8 aliados al patio; 30 s después, 3 a la torre. El campo hacia la torre llega ya a los 4 puntos
+    (7.012 casillas; antes, 211) y nadie se queda en la puerta de la sala. Oleada vencida a los 3 min 53 s de la brecha,
+    sin la red de seguridad. En el descanso vuelven los 12, reparan 4 y la puerta se cierra a los 15 s.
+  - **Otro estancamiento visto antes del arreglo:** con los replegados del patio peleando solo a 6 bloques, los
+    arqueros y magos invasores que habían entrado tiraban desde unos 10 sin que nadie fuera a por ellos (más de 700
+    flechas). Arreglado con la cifra de Bedrock: en el patio y en la torre pelean a 16 bloques de su casilla (la
+    «Defensa» de `orders.ts`), y en el descanso vuelven a los 6 de su puesto (`DefenseLines.RALLY_RADIUS`).
+- **Revisión** (Limbers, 2026-12-09: en esta cuenta se permiten workflows). La hizo un workflow de Claude y no Astra:
+  5 revisores (moral, puertas, traducción de Bedrock, pruebas y reparación) y un verificador por hallazgo que intentaba
+  refutarlo. De 14 hallazgos se confirmaron 5, todos arreglados:
+  1. **`peak = own` sí cambiaba el juego.** Lo había quitado diciendo que en Bedrock no tenía efecto, y era un error mío:
+     al romperse, la mayor vida pasa a ser la vida máxima de los que quedan, y los caídos dejan de contar. Repuesta,
+     con su JUnit.
+  2. **Un grupo nuevo heredaba la mayor vida de otro** si cogía su número (en Java quien corre sale de los grupos y el
+     número queda libre): unos refuerzos enteros podían replegarse a la torre nada más llegar. `MoraleTracker` empieza
+     de cero cuando el número no comparte a nadie con el de antes. Con su JUnit.
+  3. **Los refuerzos sumados a la línea recibían todos el mismo puesto de la puerta** (el recuento de plazas miraba
+     `post`, que en los replegados es la casilla del patio) y tras el descanso se amontonaban en él. Ahora cuenta el
+     puesto al que vuelve cada uno (`homePost ?: post`).
+  4. **El reparador lejano perdía la orden al acercarse:** el juego corta la búsqueda por lo andado (no en línea
+     recta) y, mientras vuelve a su puesto, devuelve ese camino guardado. `walksTo` da «no se sabe» con un camino de
+     otro destino o cortado por el alcance (`walkedDistance`), y entonces espera un rato antes de volver a mirar.
+  5. **`moralAguantaEntero` no probaba lo que decía:** 3 enteros contra 6 no estaban superados. Ahora es 1 contra 6.
+  - Descartados con su razón (falta de prueba, no fallo; o un caso que no se da en el proyecto): la amenaza con la
+    puerta cerrada, refuerzos y vuelta del campo al patio sin GameTest propia, la invulnerabilidad de las pruebas, las
+    partidas que no se paran si una prueba falla, la hoja de una puerta suelta que tapa el paso de lado, y la búsqueda
+    de camino repetida del reparador (de todos modos se añadió la espera).
+- **55 GameTest, 5 de 5 pasadas.** JUnit de `core` en verde.
+- **Pendiente:** la medida con el PC despejado (seguían abiertos Chrome, Edge y Teams) y que Limbers lo juegue.
+  `noCierraConAliadoFuera`, que falló una vez antes de los arreglos, ha pasado las 10 pasadas siguientes.

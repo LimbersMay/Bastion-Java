@@ -43,6 +43,7 @@ import dev.limbers.bastion.core.map.UnitCount
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
 import dev.limbers.bastion.core.morale.Layer
+import dev.limbers.bastion.game.DefenseLines
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
 import net.fabricmc.fabric.api.gametest.v1.GameTest
@@ -1123,17 +1124,22 @@ class BastionGameTest {
 			val far = guards.map { distance(it, rally) }
 			helper.assertTrue(far.all { it <= 3.5 }, "lejos del patio: ${far.map { "%.1f".format(it) }}")
 			helper.assertTrue(game.lines.line == Layer.COURTYARD, "la línea está en ${game.lines.line}")
+			helper.assertTrue(guards.all { it.postRadius == DefenseLines.RALLY_RADIUS }, "radios: ${guards.map { it.postRadius }}")
 			game.stop(discard = true)
 			report(helper, "moralRepliegaAlPatio", "repliegue en el tick $routedAt; en el patio a ${far.joinToString { "%.1f".format(it) }}")
 		}
 	}
 
-	/** Lo mismo con la vida entera: superados, pero no castigados. Nadie se repliega en 7 s de oleada. */
+	/**
+	 * Un solo soldado con la vida entera contra los 6: superado (unos 120 de vida contra 480), pero no castigado. No se
+	 * repliega en 7 s de oleada.
+	 */
 	@GameTest(structure = ARENA, maxTicks = 400)
 	fun moralAguantaEntero(helper: GameTestHelper) {
 		val origin = flat(helper)
 		val game = moraleGame(helper, origin, at(origin, 20, 5), keep = null)
-		val guards = listOf(4, 5, 6).map { z -> moraleGuard(helper, origin.offset(9, 1, z), game.battle, 1f) }
+		val guards = listOf(moraleGuard(helper, origin.offset(9, 1, 5), game.battle, 1f))
+		helper.assertTrue(guards.single().maxHealth * 2 < 6 * 80 * 0.9f, "el soldado no estaría superado")
 		helper.onEachTick {
 			if (guards.any { it.layer != Layer.FIELD }) helper.fail("se han replegado con la vida entera: ${guards.map { it.layer }}")
 		}
@@ -1169,6 +1175,7 @@ class BastionGameTest {
 			helper.assertTrue(game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
 			helper.assertTrue(guards.all { it.layer == Layer.FIELD && it.homePost == null }, "siguen replegados: ${guards.map { it.layer }}")
 			helper.assertTrue(guards.zip(posts).all { (g, p) -> g.post == p }, "puestos: ${guards.map { it.post?.toShortString() }}")
+			helper.assertTrue(guards.all { it.postRadius == SiegeGame.POST_RADIUS }, "radios: ${guards.map { it.postRadius }}")
 			val away = guards.map { g -> g.post!!.let { sqrt(g.distanceToSqr(it.x + 0.5, it.y.toDouble(), it.z + 0.5)) } }
 			helper.assertTrue(away.all { it < 1.5 }, "aún no han vuelto: ${away.map { "%.1f".format(it) }}")
 			game.stop(discard = true)

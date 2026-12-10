@@ -81,6 +81,32 @@ class MoraleTest {
 	}
 
 	@Test
+	fun `al romperse empieza de cero y los caídos dejan de contar`() {
+		val tracker = MoraleTracker()
+		// 4 enteros: mayor vida 480.
+		tracker.check(0, listOf(SquadState(0, (1..4).map { member(it, 120.0) })), horde, true, true)
+		// Caen 2; los otros, con 75 cada uno (150 de 480): se rompen.
+		val survivors = listOf(member(1, 75.0), member(2, 75.0))
+		assertEquals(1, tracker.check(20, listOf(SquadState(0, survivors)), horde, true, true).size)
+		// Pasados los 30 s, en el patio y con la horda encima: 150 de 240 (62,5 %), no están castigados.
+		val there = survivors.map { it.copy(layer = Layer.COURTYARD) }
+		assertTrue(tracker.check(620, listOf(SquadState(0, there)), horde, true, true).isEmpty())
+	}
+
+	@Test
+	fun `un grupo nuevo con el número de otro no hereda su mayor vida`() {
+		val tracker = MoraleTracker()
+		// 8 invasores enteros: 640 de amenaza.
+		val big = (0 until 8).map { Fighter(5.0, it.toDouble(), 80.0) }
+		// El grupo 0, 8 soldados enteros (960): no están superados (960 > 320).
+		assertTrue(tracker.check(0, listOf(SquadState(0, (1..8).map { member(it, 120.0) })), big, true, true).isEmpty())
+		// Caen todos, y dos refuerzos enteros forman un grupo nuevo que coge el número 0. Superados (240 < 320), pero con su
+		// mayor vida (240) no están castigados: con la del grupo de antes (960) se habrían replegado con la vida entera.
+		val fresh = SquadState(0, listOf(member(10, 120.0), member(11, 120.0)))
+		assertTrue(tracker.check(20, listOf(fresh), big, true, true).isEmpty())
+	}
+
+	@Test
 	fun `olvidar la cuenta (el descanso) deja romperse otra vez enseguida`() {
 		val tracker = MoraleTracker()
 		val wounded = SquadState(0, listOf(member(1, 30.0), member(2, 30.0)))

@@ -77,17 +77,26 @@ class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
 	private val brokeAt = HashMap<Int, Long>()
 
 	/**
+	 * Los miembros de cada número de grupo en la comprobación anterior. `Squads` da a un grupo nuevo el número libre más
+	 * bajo, que puede ser el de uno que acaba de replegarse (en Java quien corre sale de los grupos, en Bedrock no): si
+	 * no comparte a nadie con el de antes, es otro grupo y su cuenta empieza de cero.
+	 */
+	private val lastMembers = HashMap<Int, Set<Int>>()
+
+	/**
 	 * Mira cada grupo y devuelve los repliegues: cada miembro, a la capa siguiente a la suya (los que ya están en la
 	 * última se quedan). Tras replegarse, cada aliado tiene [MoraleOptions.cooldownTicks] para llegar; pasado ese tiempo,
-	 * si sigue superado y castigado, se repliega otra vez. En Bedrock, el grupo roto «empezaba de cero» (`peak = own`),
-	 * pero la comprobación siguiente lo deshacía (la mayor vida vuelve a ser, como poco, la vida máxima de los que
-	 * quedan): lo que regía eran los 30 s. Se porta lo que se jugó, sin esa línea.
+	 * si sigue superado y castigado, se repliega otra vez. Al romperse, el grupo empieza de cero (`peak = own`, como en
+	 * Bedrock): en la comprobación siguiente su mayor vida pasa a ser la vida máxima de los que quedan, así que los caídos
+	 * dejan de contar y para romperse otra vez tiene que volver a sufrir.
 	 */
 	fun check(now: Long, squads: List<SquadState>, enemies: List<Fighter>, hasCourtyard: Boolean, hasKeep: Boolean): List<Rout> {
 		val live = HashSet<Int>()
 		val routs = ArrayList<Rout>()
 		for (squad in squads) {
 			live.add(squad.slot)
+			val ids = squad.members.mapTo(HashSet()) { it.id }
+			if (lastMembers.put(squad.slot, ids)?.none { it in ids } == true) peaks.remove(squad.slot)
 			if (squad.members.isEmpty()) continue
 			val own = squad.members.sumOf { it.health }
 			val full = squad.members.sumOf { it.maxHealth }
@@ -97,6 +106,7 @@ class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
 			val threat = MoraleLogic.threatAround(squad.members.map { Fighter(it.x, it.z, it.health) }, enemies, options.radius)
 			if (!MoraleLogic.isBroken(Strength(own, peak, threat), options)) continue
 
+			peaks[squad.slot] = own
 			val byLayer = LinkedHashMap<Layer, MutableList<Int>>()
 			for (m in squad.members) {
 				val to = MoraleLogic.nextLayer(m.layer, hasCourtyard, hasKeep) ?: continue
@@ -106,6 +116,7 @@ class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
 			for ((to, ids) in byLayer) routs.add(Rout(ids, to, own, peak, threat))
 		}
 		peaks.keys.retainAll(live)
+		lastMembers.keys.retainAll(live)
 		brokeAt.values.removeIf { now - it >= options.cooldownTicks }
 		return routs
 	}
@@ -113,5 +124,6 @@ class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
 	fun clear() {
 		peaks.clear()
 		brokeAt.clear()
+		lastMembers.clear()
 	}
 }

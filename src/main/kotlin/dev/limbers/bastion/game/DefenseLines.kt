@@ -28,6 +28,8 @@ class DefenseLines(
 	private val level: ServerLevel,
 	private val map: MapDef,
 	private val battle: Battle,
+	/** Hasta dónde de su puesto sale a pelear un aliado en la puerta (el radio de la partida); vuelve a él en el descanso. */
+	private val postRadius: Double,
 	/** Si en esa casilla cabe alguien de pie (seca, con suelo y sitio para el cuerpo). */
 	private val standable: (BlockPos) -> Boolean,
 ) {
@@ -104,6 +106,7 @@ class DefenseLines(
 		val spot = spotIn(to)
 		d.layer = to
 		d.post = spot
+		d.postRadius = RALLY_RADIUS
 		d.fallBackTo = spot
 		d.fallBackStart = d.tickCount
 		d.target = null
@@ -133,6 +136,7 @@ class DefenseLines(
 		d.homePost = post
 		d.layer = line
 		d.post = spotIn(line)
+		d.postRadius = RALLY_RADIUS
 	}
 
 	/**
@@ -145,6 +149,7 @@ class DefenseLines(
 			if (d.layer == Layer.FIELD && d.fallBackTo == null && d.homePost == null) continue
 			d.homePost?.let { d.post = it }
 			d.homePost = null
+			d.postRadius = postRadius
 			d.layer = Layer.FIELD
 			d.fallBackTo = null
 			count++
@@ -157,5 +162,14 @@ class DefenseLines(
 		if (count > 0) Bastion.LOGGER.info("[bastion] Moral: descanso; $count aliados replegados vuelven a su puesto")
 		if (was != Layer.FIELD) onLineChanged?.invoke(line)
 		return count
+	}
+
+	companion object {
+		/**
+		 * En el patio y en la torre, el replegado pelea con quien esté a 16 bloques de su casilla: la «Defensa» de Bedrock
+		 * (`orders.ts`, alcanzables a 16 del punto de reunión). Con los 6 de los puestos de la puerta, en Stonehill los
+		 * arqueros y magos invasores que ya habían entrado tiraban desde 10 bloques sin que nadie fuera a por ellos.
+		 */
+		const val RALLY_RADIUS = 16.0
 	}
 }

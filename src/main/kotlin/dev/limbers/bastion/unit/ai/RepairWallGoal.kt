@@ -75,7 +75,11 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 		if (checked !== job) {
 			// La partida lo eligió sin saberlo (estaba en el aire, saltando entre escombros): lo mira al pisar suelo.
 			when (walksTo(guard, job.inside)) {
-				null -> return false
+				null -> {
+					// No se sabe aún (en el aire, lejos o de camino a su puesto): vuelve a mirar dentro de un rato.
+					restUntil = guard.tickCount + IDLE_TICKS
+					return false
+				}
 				false -> {
 					Bastion.LOGGER.info("[bastion] Reparar: ${guard.id} no tiene camino hasta detrás del muro; no repara en este descanso")
 					guard.repair = null
@@ -302,22 +306,29 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 	companion object {
 		/**
 		 * Si `guard` llega andando hasta `inside`: el camino del juego llega, o se acaba a menos de [NEAR_INSIDE] (le corta
-		 * su alcance de seguir, y al andar lo alarga). Nulo si ahora no se sabe: en el aire el juego no busca camino, y más
-		 * lejos que su alcance de seguir el camino se corta antes de llegar (el replegado a la torre de Stonehill, a unos 35
-		 * bloques: docs/planes/moral.md); vuelve andando a su puesto y lo mira al acercarse. Uno de Stonehill tiene el puesto
-		 * en el huerto vallado del pasaje, cerca del hueco pero sin salida.
+		 * su alcance de seguir, y al andar lo alarga). Nulo si ahora no se sabe: en el aire el juego no busca camino; el
+		 * juego corta la búsqueda a su alcance de seguir contado por lo andado (el replegado a la torre de Stonehill, a unos
+		 * 35 bloques: docs/planes/moral.md), y mientras va a otro sitio le devuelve ese camino guardado y no uno nuevo. En
+		 * los dos casos vuelve andando a su puesto y lo mira al llegar. Uno de Stonehill tiene el puesto en el huerto vallado
+		 * del pasaje, cerca del hueco pero sin salida.
 		 */
 		fun walksTo(guard: Defender, inside: BlockPos): Boolean? {
 			if (!guard.onGround()) return null
 			val path = guard.navigation.createPath(inside, 1) ?: return null
+			// El camino guardado de otro destino (el de vuelta a su puesto): no dice nada de este.
+			if (path.target != inside) return null
 			if (path.canReach()) return true
 			val end = path.endNode ?: return false
 			if (end.asBlockPos().distSqr(inside) <= NEAR_INSIDE * NEAR_INSIDE) return true
+			// Cortado por el alcance, no por falta de paso.
 			val range = guard.getAttributeValue(Attributes.FOLLOW_RANGE)
-			return if (guard.distanceToSqr(inside.x + 0.5, inside.y.toDouble(), inside.z + 0.5) > range * range) null else false
+			return if (end.walkedDistance >= range - CUT_MARGIN) null else false
 		}
 
 		private const val NEAR_INSIDE = 4
+
+		/** Un camino que acaba a esto o menos de su alcance de seguir (contado por lo andado) se ha cortado por el alcance. */
+		private const val CUT_MARGIN = 2.0
 
 		/** Más cerca que esto de la casilla, un camino que no llega es que no hay camino (no que la corte el alcance). */
 		private const val NEAR_SPOT = 16.0

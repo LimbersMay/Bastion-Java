@@ -11,6 +11,7 @@ import dev.limbers.bastion.debug.Bench
 import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.debug.BattleScene
+import dev.limbers.bastion.debug.FieldScene
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
 import dev.limbers.bastion.game.OrderItems
@@ -43,6 +44,8 @@ import net.minecraft.resources.ResourceKey
  * - Atajos de pruebas, para no esperar a la oleada: `/bastion partida brecha` (abre un paso en la puerta),
  *   `/bastion partida descanso` (da por vencida la oleada: sus invasores se retiran) y
  *   `/bastion partida invasor <unidad> <x y z>` (hace nacer una unidad de la partida ahí).
+ * - `/bastion escena campo [aliados invasores]`: la pelea en campo abierto para medir la «bolita» (`FieldScene`), 30
+ *   contra 50 si no se dice otra cosa.
  * - `/bastion ver rutas|campo|nada`: enseña con partículas las rutas de los invasores o el campo de flujo (`DebugView`).
  */
 object BastionCommands {
@@ -62,6 +65,14 @@ object BastionCommands {
 					.then(Commands.argument("porBando", IntegerArgumentType.integer(1, 1000)).executes { buildBattle(it, IntegerArgumentType.getInteger(it, "porBando"), onTerrain) }),
 			)
 		}
+		escena.then(
+			Commands.literal("campo")
+				.executes { buildField(it, 30, 50) }
+				.then(Commands.argument("aliados", IntegerArgumentType.integer(1, 200))
+					.then(Commands.argument("invasores", IntegerArgumentType.integer(1, 200)).executes {
+						buildField(it, IntegerArgumentType.getInteger(it, "aliados"), IntegerArgumentType.getInteger(it, "invasores"))
+					})),
+		)
 		val medir = Commands.literal("medir")
 			.executes { measure(it, 120) }
 			.then(Commands.argument("segundos", IntegerArgumentType.integer(5, 1800)).executes { measure(it, IntegerArgumentType.getInteger(it, "segundos")) })
@@ -180,6 +191,19 @@ object BastionCommands {
 	 */
 	private fun placement(source: CommandSourceStack): Pair<BlockPos, Direction> =
 		BlockPos.containing(source.position) to Direction.fromYRot(source.rotation.y.toDouble())
+
+	private fun buildField(context: CommandContext<CommandSourceStack>, allies: Int, invaders: Int): Int {
+		val source = context.source
+		val (at, facing) = placement(source)
+		// El llano empieza 3 bloques por delante, centrado en quien lo pide a lo ancho.
+		val origin = at.relative(facing, 3).relative(facing.counterClockWise, 24).below()
+		val battle = FieldScene(source.level, origin, facing).build(allies, invaders)
+		source.sendSuccess({
+			Component.literal("Campo (la bolita): ${battle.defenders.size} aliados a la caza contra ${battle.invaders.size} invasores. " +
+				"Al acabar sale el informe en el chat y en el registro.")
+		}, true)
+		return 1
+	}
 
 	private fun buildBattle(context: CommandContext<CommandSourceStack>, perSide: Int, onTerrain: Boolean): Int {
 		val source = context.source

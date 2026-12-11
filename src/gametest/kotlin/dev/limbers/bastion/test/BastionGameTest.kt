@@ -1077,10 +1077,11 @@ class BastionGameTest {
 	 * Una partida de moral en el llano: 6 soldados invasores salen juntos de (2, 5) y van al patio; el patio, en `rally`, y
 	 * la torre, en `keep`. Con `waves` 2 y un descanso de 10 s, hay descanso entre las dos.
 	 */
-	private fun moraleGame(helper: GameTestHelper, origin: BlockPos, rally: Pos, keep: Pos?, waves: Int = 1): SiegeGame {
+	private fun moraleGame(helper: GameTestHelper, origin: BlockPos, rally: Pos, keep: List<Pos> = emptyList(), waves: Int = 1,
+		countdown: Double = 1.0): SiegeGame {
 		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 6)), batchSize = 6, batchIntervalTicks = 0)
 		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = rally, wave = wave, waves = List(waves) { wave },
-			intermission = 10.0, keep = keep)
+			intermission = 10.0, keep = keep, countdown = countdown)
 		return SiegeGames.start(SiegeGame(helper.level, map))
 	}
 
@@ -1117,7 +1118,7 @@ class BastionGameTest {
 	fun moralRepliegaAlPatio(helper: GameTestHelper) {
 		val origin = flat(helper)
 		val rally = at(origin, 20, 5)
-		val game = moraleGame(helper, origin, rally, keep = null)
+		val game = moraleGame(helper, origin, rally)
 		val guards = listOf(4, 5, 6).map { z -> moraleGuard(helper, origin.offset(9, 1, z), game.battle, 0.3f) }
 		watchNoTeleport(helper, guards)
 		var routedAt = -1L
@@ -1141,7 +1142,7 @@ class BastionGameTest {
 	@GameTest(structure = ARENA, maxTicks = 400)
 	fun moralAguantaEntero(helper: GameTestHelper) {
 		val origin = flat(helper)
-		val game = moraleGame(helper, origin, at(origin, 20, 5), keep = null)
+		val game = moraleGame(helper, origin, at(origin, 20, 5))
 		val guards = listOf(moraleGuard(helper, origin.offset(9, 1, 5), game.battle, 1f))
 		helper.assertTrue(guards.single().maxHealth * 2 < 6 * 80 * 0.9f, "el soldado no estaría superado")
 		helper.onEachTick {
@@ -1163,7 +1164,7 @@ class BastionGameTest {
 	fun repliegadosVuelvenEnElDescanso(helper: GameTestHelper) {
 		val origin = flat(helper)
 		val rally = at(origin, 20, 5)
-		val game = moraleGame(helper, origin, rally, keep = null, waves = 2)
+		val game = moraleGame(helper, origin, rally, waves = 2)
 		val posts = listOf(4, 5, 6).map { z -> origin.offset(9, 1, z) }
 		val guards = posts.map { moraleGuard(helper, it, game.battle, 0.3f) }
 		watchNoTeleport(helper, guards)
@@ -1196,7 +1197,7 @@ class BastionGameTest {
 		val origin = flat(helper)
 		val rally = at(origin, 18, 8)
 		val keep = at(origin, 20, 1)
-		val game = moraleGame(helper, origin, rally, keep = keep)
+		val game = moraleGame(helper, origin, rally, keep = listOf(keep))
 		val guards = listOf(5, 6, 7).map { z ->
 			moraleGuard(helper, origin.offset(15, 1, z), game.battle, 0.3f).also {
 				it.homePost = origin.offset(9, 1, z)
@@ -1214,6 +1215,81 @@ class BastionGameTest {
 			helper.assertTrue(flow.distance(rally.blockX, rally.blockY, rally.blockZ) > 0, "el patio sigue siendo meta")
 			game.stop(discard = true)
 			report(helper, "invasoresVanTrasLaTorre", "en la torre a ${far.joinToString { "%.1f".format(it) }}; el campo lleva a la torre")
+		}
+	}
+
+	/**
+	 * La torre por pisos (docs/planes/torre-por-pisos.md): el piso de abajo en el llano (x 12, z 8) y el de arriba en una
+	 * plataforma de piedra a 3 bloques (x 17..22, z 0..3, se está de pie a y 4), a la que se sube por tres escalones en
+	 * x 19. Los 4 aliados del patio se repliegan a la torre (con el atajo, en la cuenta atrás: sin invasores, que con el
+	 * radio de 16 de la torre se llevarían a los de arriba a pelear abajo): se reparten entre los dos pisos (2 arriba),
+	 * cada uno en su casilla y sin nadie pegado, y el campo de andar de los invasores lleva al piso de arriba.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun torrePorPisos(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val stone = Blocks.STONE.defaultBlockState()
+		for (x in 17..22) for (z in 0..3) helper.level.setBlock(origin.offset(x, 3, z), stone, 3)
+		// Escalones de un bloque, de z 6 (a ras de suelo) a la plataforma (z 3): los soldados saltan un bloque, como un jugador.
+		for ((z, top) in listOf(6 to 1, 5 to 2, 4 to 3)) for (y in 1..top) helper.level.setBlock(origin.offset(19, y, z), stone, 3)
+		val rally = at(origin, 15, 9)
+		val floors = listOf(at(origin, 12, 8), Pos(origin.x + 20.5, origin.y + 4.0, origin.z + 1.5))
+		val game = moraleGame(helper, origin, rally, keep = floors, countdown = 60.0)
+		val guards = listOf(7, 8, 9, 10).map { z -> moraleGuard(helper, origin.offset(14, 1, z), game.battle, 1f) }
+		watchNoTeleport(helper, guards)
+		var forced = 0
+		helper.onEachTick {
+			if (forced == 0) forced = game.lines.forceFallBack(Layer.KEEP)
+		}
+		helper.succeedWhen {
+			helper.assertTrue(forced == 4, "se han replegado $forced de 4")
+			helper.assertTrue(game.state.phase == Phase.COUNTDOWN, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.layer == Layer.KEEP && it.fallBackTo == null }, "capas: ${guards.map { it.layer }}, corren: ${guards.count { it.fallBackTo != null }}")
+			val up = guards.count { it.y >= origin.y + 3.9 }
+			helper.assertTrue(up == 2, "arriba hay $up de 4: ${guards.map { "%.1f".format(it.y - origin.y) }}")
+			val posts = guards.map { it.post!! }
+			for (a in posts) for (b in posts) if (a !== b && abs(a.x - b.x) < 2 && abs(a.z - b.z) < 2 && abs(a.y - b.y) <= 1) helper.fail("casillas pegadas: $a y $b")
+			val flow = game.battle.flow
+			val top = floors.last()
+			helper.assertTrue(flow.distance(top.blockX, top.blockY, top.blockZ) == 0, "el piso de arriba no es la meta del campo de andar")
+			helper.assertTrue(flow.distance(floors[0].blockX, floors[0].blockY, floors[0].blockZ) > 0, "el piso de abajo también es meta")
+			game.stop(discard = true)
+			report(helper, "torrePorPisos", "$up arriba y ${4 - up} abajo, sin nadie pegado; el campo lleva arriba")
+		}
+	}
+
+	/**
+	 * El replegado justo debajo de su casilla (docs/planes/torre-por-pisos.md): la torre es una plataforma a 3 bloques (x
+	 * 17..22, z 0..3) con escalones en x 19, z 6 a 4, y el soldado está debajo, en una sala cerrada por el oeste (x 16) y
+	 * el sur (z 4) cuya única salida es un hueco en (16, z 0). Como en la sala de abajo de la torre de Stonehill, el camino
+	 * del juego (con poco alcance, 6) se rinde dentro y lo deja debajo; con el campo de andar sale por el hueco, da la
+	 * vuelta y sube por los escalones, andando.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun repliegueSaleDeDebajo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val stone = Blocks.STONE.defaultBlockState()
+		for (x in 17..22) for (z in 0..3) helper.level.setBlock(origin.offset(x, 3, z), stone, 3)
+		for ((z, top) in listOf(6 to 1, 5 to 2, 4 to 3)) for (y in 1..top) helper.level.setBlock(origin.offset(19, y, z), stone, 3)
+		for (y in 1..2) {
+			for (z in 1..3) helper.level.setBlock(origin.offset(16, y, z), stone, 3)
+			for (x in 16..22) helper.level.setBlock(origin.offset(x, y, 4), stone, 3)
+		}
+		val top = Pos(origin.x + 20.5, origin.y + 4.0, origin.z + 1.5)
+		val game = moraleGame(helper, origin, at(origin, 12, 8), keep = listOf(top), countdown = 60.0)
+		val guard = moraleGuard(helper, origin.offset(21, 1, 2), game.battle, 1f).also {
+			it.getAttribute(Attributes.FOLLOW_RANGE)!!.baseValue = 6.0
+		}
+		watchNoTeleport(helper, listOf(guard))
+		var forced = false
+		helper.onEachTick {
+			if (!forced) forced = game.lines.forceFallBack(Layer.KEEP) == 1
+		}
+		helper.succeedWhen {
+			helper.assertTrue(forced, "no se ha replegado")
+			helper.assertTrue(guard.fallBackTo == null && guard.y >= origin.y + 3.9, "sigue en y ${"%.1f".format(guard.y - origin.y)}, x ${"%.1f".format(guard.x - origin.x)}, z ${"%.1f".format(guard.z - origin.z)}")
+			game.stop(discard = true)
+			report(helper, "repliegueSaleDeDebajo", "arriba en ${helper.tick} ticks, dando la vuelta andando")
 		}
 	}
 
@@ -2445,11 +2521,11 @@ class BastionGameTest {
 	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */
 	private fun testMap(origin: BlockPos, invaderSpawns: List<Pos>, rally: Pos, wave: Wave, reinforcements: Reinforcements? = null,
 		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList(), waves: List<Wave> = listOf(wave), intermission: Double = 1.0,
-		keep: Pos? = null, sortiePoint: Pos? = null) = MapDef(
+		keep: List<Pos> = emptyList(), sortiePoint: Pos? = null, countdown: Double = 1.0) = MapDef(
 		id = "prueba", name = "Prueba",
 		area = BlockBox(Pos(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble()), Pos(origin.x + 22.0, origin.y + 6.0, origin.z + 10.0)),
 		gates = gates, playerSpawns = listOf(rally), invaderSpawns = invaderSpawns, defensePosts = posts, rallyPoints = listOf(rally), keep = keep, sortiePoint = sortiePoint,
-		reinforcements = reinforcements, waves = waves, lives = 3, countdownSeconds = 1.0, intermissionSeconds = intermission,
+		reinforcements = reinforcements, waves = waves, lives = 3, countdownSeconds = countdown, intermissionSeconds = intermission,
 	)
 
 	/** El punto de pie en (x, z) del llano: centro de la casilla, encima del suelo. */

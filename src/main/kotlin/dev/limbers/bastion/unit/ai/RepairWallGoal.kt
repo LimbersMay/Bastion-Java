@@ -225,6 +225,9 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 			target = hole
 			spot = feet
 			guard.repairClaim = at
+			// Ya ha llegado al muro: el rodeo por el patio de quien bajaba de la torre (`Defender.via`) sobra, y si se
+			// quedara, al acabar volvería al patio a buscarlo.
+			guard.via = null
 			bestDistance = Double.MAX_VALUE
 			improvedAt = guard.tickCount
 			guard.navigation.moveTo(feet.x + 0.5, feet.y.toDouble(), feet.z + 0.5, 1.0)
@@ -345,7 +348,11 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 			if (end.asBlockPos().distSqr(inside) <= NEAR_INSIDE * NEAR_INSIDE) return true
 			// Cortado por el alcance, no por falta de paso.
 			val range = guard.getAttributeValue(Attributes.FOLLOW_RANGE)
-			return if (end.walkedDistance >= range - CUT_MARGIN) null else false
+			if (end.walkedDistance >= range - CUT_MARGIN) return null
+			// Lejos (en los pisos de la torre de Stonehill), el buscador se rinde antes de su alcance: se vuelve a mirar al
+			// bajar (docs/planes/torre-por-pisos.md). Cerca, un camino que no llega es que no hay paso.
+			val far = guard.distanceToSqr(inside.x + 0.5, inside.y.toDouble(), inside.z + 0.5) > NEAR_SPOT * NEAR_SPOT
+			return if (far) null else false
 		}
 
 		private const val NEAR_INSIDE = 4

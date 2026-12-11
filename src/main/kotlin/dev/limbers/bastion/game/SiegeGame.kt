@@ -375,10 +375,12 @@ class SiegeGame(
 		// El descanso es el tiempo de reparar el muro: empieza al vencer la oleada y se acaba con la siguiente.
 		if (before != state.phase) {
 			// Los escoltas, los que cazaban y los replegados vuelven a su puesto antes de elegir a los reparadores.
+			// Primero la línea vuelve al campo: si no, el escolta que se libera (`join`) quedaría apuntado en la torre, sin
+			// haber estado en ella, y bajaría al patio dando un rodeo.
 			if (state.phase == Phase.INTERMISSION) {
+				lines.recall()
 				horns.dismissAll()
 				if (orders.endWave()) tellAll("§7No queda ningún invasor: los aliados vuelven al castillo.")
-				lines.recall()
 				healAllies()
 				startRepairs()
 			} else if (before == Phase.INTERMISSION) endRepairs()
@@ -930,10 +932,13 @@ class SiegeGame(
 
 	/**
 	 * La meta de los campos de flujo: el patio (o la torre, si el mapa no tiene patio); la torre, si la línea de la
-	 * defensa ha caído hasta ella (`lineChanged`).
+	 * defensa ha caído hasta ella (`lineChanged`). De la torre, su último piso: los invasores suben por los de abajo y
+	 * pelean con los replegados de cada piso por el camino (docs/planes/torre-por-pisos.md).
 	 */
-	private fun flowGoals(): List<Cell> = (if (flowToKeep) listOfNotNull(map.keep) else map.rallyPoints.ifEmpty { listOfNotNull(map.keep) })
-		.map { Cell(it.blockX, it.blockY, it.blockZ) }
+	private fun flowGoals(): List<Cell> {
+		val keepTop = listOfNotNull(map.keep.lastOrNull())
+		return (if (flowToKeep) keepTop else map.rallyPoints.ifEmpty { keepTop }).map { Cell(it.blockX, it.blockY, it.blockZ) }
+	}
 
 	/**
 	 * La línea de la defensa ha cambiado (docs/planes/moral.md). Si ha caído a la torre, los campos de flujo (el de andar y
@@ -942,7 +947,7 @@ class SiegeGame(
 	 * con los de antes.
 	 */
 	private fun lineChanged(layer: Layer) {
-		val toKeep = layer == Layer.KEEP && map.keep != null && map.rallyPoints.isNotEmpty()
+		val toKeep = layer == Layer.KEEP && map.keep.isNotEmpty() && map.rallyPoints.isNotEmpty()
 		if (toKeep == flowToKeep) return
 		flowToKeep = toKeep
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los campos de flujo pasan a llevar ${if (toKeep) "a la torre" else "al patio"}")
@@ -955,7 +960,7 @@ class SiegeGame(
 
 	/** La zona del campo de flujo: los puntos del mapa con margen, dentro del área del mapa. */
 	private fun flowBox(): Box {
-		val points = map.invaderSpawns + map.rallyPoints + map.defensePosts.map { it.at } + listOfNotNull(map.keep) +
+		val points = map.invaderSpawns + map.rallyPoints + map.defensePosts.map { it.at } + map.keep +
 			map.gates.flatMap { listOf(it.outside, it.inside) }
 		val a = map.area
 		val box = Box(

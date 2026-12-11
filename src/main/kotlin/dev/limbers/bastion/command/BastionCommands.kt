@@ -11,6 +11,7 @@ import dev.limbers.bastion.debug.Bench
 import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.debug.BattleScene
+import dev.limbers.bastion.core.morale.Layer
 import dev.limbers.bastion.debug.FieldScene
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
@@ -42,6 +43,7 @@ import net.minecraft.resources.ResourceKey
  * - `/bastion partida parar`: termina la partida y retira sus unidades.
  * - `/bastion partida estado`: fase, oleada, tiempo, vidas y unidades de la partida.
  * - Atajos de pruebas, para no esperar a la oleada: `/bastion partida brecha` (abre un paso en la puerta),
+ *   `/bastion partida repliegue patio|torre` (los soldados se repliegan sin esperar a la moral),
  *   `/bastion partida descanso` (da por vencida la oleada: sus invasores se retiran) y
  *   `/bastion partida invasor <unidad> <x y z>` (hace nacer una unidad de la partida ahí).
  * - `/bastion escena campo [aliados invasores]`: la pelea en campo abierto para medir la «bolita» (`FieldScene`), 30
@@ -99,6 +101,9 @@ object BastionCommands {
 				c.source.sendSuccess({ Component.literal(if (n == 0) "Ya llevas los objetos de las órdenes." else "Recibes $n objetos de las órdenes.") }, false)
 				1
 			})
+			.then(Commands.literal("repliegue")
+				.then(Commands.literal("patio").executes { shortcut(it) { g -> "Se repliegan al patio: ${g.lines.forceFallBack(Layer.COURTYARD)} aliados." } })
+				.then(Commands.literal("torre").executes { shortcut(it) { g -> "Se repliegan a la torre: ${g.lines.forceFallBack(Layer.KEEP)} aliados." } }))
 			.then(Commands.literal("descanso").executes { shortcut(it) { g -> g.skipWave().let { n -> if (n < 0) "No hay oleada en curso." else "Oleada dada por vencida: $n invasores retirados." } } })
 			.then(
 				Commands.literal("invasor").then(

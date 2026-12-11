@@ -155,3 +155,9 @@ Lo hacen las unidades: corren ellas mismas, por su camino, sin teletransporte.
 - **55 GameTest, 5 de 5 pasadas.** JUnit de `core` en verde.
 - **Pendiente:** la medida con el PC despejado (seguían abiertos Chrome, Edge y Teams) y que Limbers lo juegue.
   `noCierraConAliadoFuera`, que falló una vez antes de los arreglos, ha pasado las 10 pasadas siguientes.
+
+## Después: la torre por pisos (2026-12-10)
+
+Jugando, Limbers vio que los replegados a la torre se amontonaban en la sala de abajo dando vueltas, sin subir. El
+punto de la torre de este plan estaba en esa sala, un callejón sin salida. Arreglado en
+[torre-por-pisos.md](torre-por-pisos.md).

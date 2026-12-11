@@ -49,6 +49,7 @@ class AllyOrders(
 		for (d in followers()) {
 			d.hunting = false
 			d.huntSpot = null
+			d.via = null
 			// Quien había salido con la guardia deja la salida y vuelve con los demás (la batalla lo apunta como de vuelta).
 			d.sortieTarget = null
 			count++
@@ -107,6 +108,7 @@ class AllyOrders(
 		d.sortieTarget = null
 		// Quien corría a replegarse o a su puesto deja de hacerlo: la orden del jugador manda (Bedrock, `give`).
 		d.fallBackTo = null
+		d.via = null
 		d.hunting = true
 		d.huntSpot = waitSpot(d)
 	}

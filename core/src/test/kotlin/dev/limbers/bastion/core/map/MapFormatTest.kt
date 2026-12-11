@@ -27,9 +27,10 @@ class RealMapsTest {
 		assertEquals(12, map.allies.size)
 		assertEquals(listOf(25, 46, 68), map.waves.map { w -> w.groups.sumOf { it.count } })
 		assertEquals(4, map.invaderSpawns.size)
-		// 2 de la puerta + 3 jugadores + 12 aliados + 4 invasores + 9 puestos + 3 patio + torre + salida + 4 refuerzos
-		// (los 2 puestos altos de la torre se quitaron el 2026-12-06: no ven el pie de la puerta)
-		assertEquals(39, map.standingPoints().size)
+		// 2 de la puerta + 3 jugadores + 12 aliados + 4 invasores + 9 puestos + 3 patio + 2 pisos de la torre + salida +
+		// 4 refuerzos (los 2 puestos altos de la torre se quitaron el 2026-12-06: no ven el pie de la puerta)
+		assertEquals(40, map.standingPoints().size)
+		assertEquals(listOf(136.0, 141.0), map.keep.map { it.y })
 		assertEquals(0, map.defensePosts.count { it.at.y >= 149.0 })
 		// La tropa de brecha sube desde el valle: ya no hay puntos de aparición dentro (Limbers, 2026-12-06).
 		assertEquals(12, gate.breachTroops.sumOf { it.count })
@@ -77,12 +78,12 @@ class MapFormatTest {
 
 	@Test
 	fun `un punto necesita 3 numeros`() {
-		assertTrue(problems(map(""""keep": [0, 0],""")).single().contains("3 números"))
+		assertTrue(problems(map(""""sortiePoint": [0, 0],""")).single().contains("3 números"))
 	}
 
 	@Test
 	fun `un punto fuera del area`() {
-		assertTrue(problems(map(""""keep": [50, 0, 0],""")).single().startsWith("keep:"))
+		assertTrue(problems(map(""""keep": [[0, 0, 0], [50, 0, 0]],""")).single().startsWith("keep[1]:"))
 	}
 
 	@Test

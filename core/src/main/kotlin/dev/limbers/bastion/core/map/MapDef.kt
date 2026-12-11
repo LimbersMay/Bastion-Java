@@ -44,8 +44,11 @@ data class MapDef(
 	val defensePosts: List<DefensePost> = emptyList(),
 	/** El patio: quien no cabe en un puesto espera aquí. */
 	val rallyPoints: List<Pos> = emptyList(),
-	/** La torre: el último reducto del repliegue. */
-	val keep: Pos? = null,
+	/**
+	 * La torre, el último reducto del repliegue: un punto por piso, del primero al último (docs/planes/torre-por-pisos.md).
+	 * Los replegados se reparten entre todos; los invasores van al último, así que suben piso a piso. Vacía: sin torre.
+	 */
+	val keep: List<Pos> = emptyList(),
 	/** Con la orden de ataque, adónde marchan los soldados si no alcanzan a nadie: junto a la puerta, por dentro. */
 	val sortiePoint: Pos? = null,
 	val reinforcements: Reinforcements? = null,
@@ -71,7 +74,7 @@ data class MapDef(
 		add("flankSpawns", flankSpawns)
 		defensePosts.forEachIndexed { i, p -> add("defensePosts[$i] (${p.kind.name.lowercase()})" to p.at) }
 		add("rallyPoints", rallyPoints)
-		keep?.let { add("keep" to it) }
+		add("keep", keep)
 		sortiePoint?.let { add("sortiePoint" to it) }
 		reinforcements?.let { add("reinforcements.spawns", it.spawns) }
 	}

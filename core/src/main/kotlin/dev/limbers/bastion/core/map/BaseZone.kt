@@ -25,7 +25,7 @@ data class BaseZone(val centerX: Double, val centerY: Double, val centerZ: Doubl
 		 * (en Bedrock, la meta de la puerta).
 		 */
 		fun points(map: MapDef): List<Pos> = map.allies.map { it.at } + map.defensePosts.map { it.at } + map.rallyPoints +
-			listOfNotNull(map.sortiePoint, map.keep) + map.gates.map { it.inside }
+			listOfNotNull(map.sortiePoint) + map.keep + map.gates.map { it.inside }
 
 		/** La zona del mapa; nula si no tiene ningún punto de castillo. */
 		fun of(map: MapDef): BaseZone? {

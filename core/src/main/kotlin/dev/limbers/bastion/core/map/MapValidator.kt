@@ -102,7 +102,7 @@ object MapValidator {
 			p.capacity?.let { count("defensePosts[$i].capacity", it, 1) }
 		}
 		points("rallyPoints", map.rallyPoints)
-		map.keep?.let { point("keep", it) }
+		points("keep", map.keep)
 		map.sortiePoint?.let { point("sortiePoint", it) }
 
 		map.reinforcements?.let { r ->

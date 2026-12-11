@@ -14,6 +14,16 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
+- **La torre por pisos (2026-12-10), lo primero que vio Limbers al jugar la Fase 5.** «Cuando se repliegan en la torre
+  se meten todos aquí a dar vueltas, ninguno sube.» El punto de la torre estaba en la sala de abajo, un callejón sin
+  salida, y el buscador de caminos del juego se rendía dentro. Ahora la torre del mapa son sus pisos (en Stonehill, el
+  2 y el 3, a los que se sube por la escalera de fuera), los replegados se reparten entre ellos sin nadie pegado, los
+  invasores suben al último y, si el camino del juego no llega, los aliados dan unos pasos por el campo de andar
+  (`WalkTo`). Plan y pruebas en [planes/torre-por-pisos.md](planes/torre-por-pisos.md). Comprobado en Stonehill con
+  el atajo nuevo `/bastion partida repliegue torre`: suben los 8, pelean en la escalera y vuelven en el descanso
+  (pasando por el patio). Dos revisiones con workflow: 3 fallos reales, arreglados. Falta medirlo con el PC despejado
+  y que Limbers lo juegue. El piso 4 no se usa: se sube por una escala de mano, y el buscador del juego no las usa.
+
 - **Fase 5, bloques C y D, y lo que quedaba (2026-12-10). Hecho, falta que Limbers lo juegue.**
   - **C, los monstruos del juego en el castillo** ([planes/intrusos.md](planes/intrusos.md)). Probado antes en
     Stonehill de noche: entraban creepers y los aliados los miraban. Ahora el monstruo que entra en la zona del castillo,
@@ -91,7 +101,8 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     por el campo…»), para ver cada trampa nueva. Desde el mundo limpio la cueva no atrapa: el soldado puesto allí sube
     a la puerta y la pica.
   - **Atajos de pruebas (2026-12-08, Limbers: «llevamos horas»):** `/bastion partida brecha` (abre un paso en la
-    puerta), `/bastion partida descanso` (da la oleada por vencida) y `/bastion partida invasor <unidad> <x y z>`.
+    puerta), `/bastion partida descanso` (da la oleada por vencida), `/bastion partida invasor <unidad> <x y z>` y,
+    desde el 2026-12-10, `/bastion partida repliegue patio|torre`.
     Probar la brecha y la reparación en Stonehill pasa de 8-10 min a 70 s con el servidor arrancando. **Forma de
     trabajar:** cada fallo, a una GameTest pequeña o a estos atajos; la partida entera y las 5 pasadas, una vez al final.
   - **Sin fecha:** la medida de la puerta reforzada y del bloque C con el PC despejado. El equilibrio de la oleada 2 y guardar la

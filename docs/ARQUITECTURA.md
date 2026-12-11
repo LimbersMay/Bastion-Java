@@ -201,7 +201,7 @@ Hecho en la Fase 4, bloque A ([planes/muro-y-magos.md](planes/muro-y-magos.md)).
 |---|---|---|
 | Partida | Fases, oleadas, vidas, victoria y derrota | `siegeManager.ts`, `wavePlan.ts` |
 | Grupos | Grupos de hasta 8, un enemigo por grupo, reserva. **Solo el agrupar (para la moral):** el reparto y la reserva no hacen falta, medido en campo abierto (Fase 5, bloque D, `debug.FieldScene`); ver [planes/bolita.md](planes/bolita.md) | `squadLogic.ts` |
-| Moral | Repliegue al patio y a la torre. **Hecho (Fase 5, bloque A):** `game.DefenseLines` con `core.squad` y `core.morale`; ver [planes/moral.md](planes/moral.md) | `moraleLogic.ts` |
+| Moral | Repliegue al patio y a la torre. **Hecho (Fase 5, bloque A):** `game.DefenseLines` con `core.squad` y `core.morale`; ver [planes/moral.md](planes/moral.md). La torre es una lista de pisos, y si el camino del juego no llega, el aliado da pasos por el campo de andar (`unit.ai.WalkTo`); ver [planes/torre-por-pisos.md](planes/torre-por-pisos.md) | `moraleLogic.ts` |
 | Postura | Aguantar en desventaja, defender el puesto. **No hace falta (Fase 5, bloque B):** lo cubren los puestos; en Bedrock no se aplicaba con la salida ni a la escolta | `stanceLogic.ts`, `postLogic.ts` |
 | Órdenes | Retirada y al ataque con objetos en la mano. **Hecho (Fase 5, bloque B):** `game.AllyOrders`, `game.OrderItems`; ver [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md) | `orders.ts` |
 | Rescate | Cuerno: los aliados cercanos acuden al jugador rodeado; escolta. **Hecho (Fase 5, bloque B):** `game.HornEscorts` con `core.orders` | `rescueLogic.ts` |

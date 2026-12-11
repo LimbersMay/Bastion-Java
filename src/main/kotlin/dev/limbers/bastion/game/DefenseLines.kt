@@ -36,7 +36,7 @@ class DefenseLines(
 	private val tracker = MoraleTracker()
 	private var squads: List<Squad> = emptyList()
 	private val hasCourtyard = map.rallyPoints.isNotEmpty()
-	private val hasKeep = map.keep != null
+	private val hasKeep = map.keep.isNotEmpty()
 
 	/** La última capa del mapa: quien ya está en ella resiste allí. */
 	private val last = MoraleLogic.lastLayer(hasCourtyard, hasKeep)
@@ -55,8 +55,7 @@ class DefenseLines(
 	var routed = 0
 		private set
 
-	/** Las casillas ya dadas en cada capa: cada replegado, la suya. */
-	private val spots = HashMap<Layer, SpawnCells>()
+	/** A qué punto de la capa (piso de la torre, punto del patio) va el siguiente: por turnos. */
 	private var spotCursor = 0
 
 	/** Una vez por segundo de oleada: agrupa a los soldados aliados, mira su moral y aplica los repliegues. */
@@ -100,11 +99,30 @@ class DefenseLines(
 	 */
 	private fun threatens(e: Invader): Boolean = e.isAlive && battle.inside(e)
 
+	/**
+	 * Atajo de pruebas (`/bastion partida repliegue patio|torre`): todos los que pueden replegarse corren a la capa `to`,
+	 * sin esperar a que la moral se rompa. Devuelve cuántos. No es del juego: ahorra esperar dos repliegues en Stonehill.
+	 */
+	fun forceFallBack(to: Layer): Int {
+		if (to == Layer.KEEP && !hasKeep || to == Layer.COURTYARD && !hasCourtyard) return 0
+		val who = battle.defenders.filter { canFallBack(it) && it.layer.ordinal < to.ordinal }
+		for (d in who) fallBack(d, to)
+		routed += who.size
+		Bastion.LOGGER.info("[bastion] Moral: atajo de pruebas, ${who.size} aliados se repliegan a ${if (to == Layer.KEEP) "la torre" else "el patio"}: " +
+			who.joinToString { "${it.id} → ${it.fallBackTo?.toShortString()}" })
+		if (who.isNotEmpty() && to.ordinal > line.ordinal) {
+			line = to
+			onLineChanged?.invoke(line)
+		}
+		return who.size
+	}
+
 	/** El aliado corre a su casilla de la capa `to` (`FallBackGoal`) y la defiende al llegar. */
 	private fun fallBack(d: Defender, to: Layer) {
 		if (d.homePost == null) d.homePost = d.post
-		val spot = spotIn(to)
+		val spot = spotIn(to, d)
 		// Quien cazaba con la orden de ataque deja de hacerlo: se repliega y defiende su casilla.
+		d.via = null
 		d.hunting = false
 		d.huntSpot = null
 		d.layer = to
@@ -116,16 +134,32 @@ class DefenseLines(
 	}
 
 	/**
-	 * Una casilla libre para un aliado en la capa: en el patio, repartidos entre sus puntos del mapa; en la torre, junto a
-	 * su punto. La de cada uno, en el 5x5 alrededor del punto (`SpawnCells`): si no, todos querrían el mismo bloque.
+	 * Una casilla libre para `who` en la capa, repartidos entre los puntos del mapa: en el patio, sus puntos; en la torre,
+	 * sus pisos (uno a cada piso por turnos; si el suyo está lleno, otro). La de cada uno, alrededor del punto
+	 * (`SpawnCells`): si no, todos querrían el mismo bloque. En la torre, en un 9x9 y sin nadie pegado: en la sala de
+	 * Stonehill, amontonados en un 5x5, se empujaban y daban vueltas sin parar (Limbers, 2026-12-10).
+	 *
+	 * Ocupadas, solo las de los vivos que siguen en la capa: las de los caídos se vuelven a dar. Si no queda ninguna
+	 * separada, una pegada a otra; y si ni eso, el punto del piso (docs/planes/torre-por-pisos.md).
 	 */
-	private fun spotIn(layer: Layer): BlockPos {
-		val points = if (layer == Layer.KEEP) listOfNotNull(map.keep) else map.rallyPoints
-		val point = points[spotCursor++ % points.size]
-		val center = Cell(point.blockX, point.blockY, point.blockZ)
-		val cell = spots.getOrPut(layer) { SpawnCells() }.choose(center) { standable(BlockPos(it.x, it.y, it.z)) } ?: center
+	private fun spotIn(layer: Layer, who: Defender): BlockPos {
+		val points = if (layer == Layer.KEEP) map.keep else map.rallyPoints
+		val first = spotCursor++
+		val taken = battle.defenders.filter { it !== who && it.isAlive && it.layer == layer }.mapNotNull { it.post }.map { Cell(it.x, it.y, it.z) }
+		val radius = if (layer == Layer.KEEP) KEEP_RADIUS else SpawnCells.RADIUS
+		val spacing = if (layer == Layer.KEEP) KEEP_SPACING else 1
+		fun choose(point: Cell, spacing: Int) =
+			SpawnCells(radius, spacing).also { cells -> taken.forEach(cells::reserve) }.choose(point) { standable(BlockPos(it.x, it.y, it.z)) }
+		val centers = points.indices.map { i -> points[(first + i) % points.size].let { Cell(it.blockX, it.blockY, it.blockZ) } }
+		val cell = centers.firstNotNullOfOrNull { choose(it, spacing) }
+			?: (if (spacing > 1) centers.firstNotNullOfOrNull { choose(it, 1) } else null)
+			?: centers.first()
 		return BlockPos(cell.x, cell.y, cell.z)
 	}
+
+	/** El punto del patio más cercano a `d`; nulo si el mapa no tiene patio. */
+	private fun nearestRally(d: Defender): BlockPos? =
+		map.rallyPoints.minByOrNull { d.distanceToSqr(it.x, it.y, it.z) }?.let { BlockPos(it.blockX, it.blockY, it.blockZ) }
 
 	/**
 	 * Un refuerzo nuevo se suma a la línea: a `post` (su puesto de siempre) si la línea sigue en la puerta; si no, a una
@@ -139,7 +173,7 @@ class DefenseLines(
 		// El puesto de antes ya guardado (una retirada que no llegó, un escolta que vuelve) no se pisa.
 		if (d.homePost == null) d.homePost = post
 		d.layer = line
-		d.post = spotIn(line)
+		d.post = spotIn(line, d)
 		d.postRadius = RALLY_RADIUS
 	}
 
@@ -151,6 +185,9 @@ class DefenseLines(
 		var count = 0
 		for (d in battle.defenders) {
 			if (d.layer == Layer.FIELD && d.fallBackTo == null && d.homePost == null) continue
+			// De la torre se baja primero al patio, y de ahí a la puerta: los dos tramos, cortos, los hace bien el buscador
+			// del juego; de un tirón, desde los pisos de Stonehill, acababa en el camino de ronda sin salida.
+			d.via = if (d.layer == Layer.KEEP) nearestRally(d) else null
 			d.homePost?.let { d.post = it }
 			d.homePost = null
 			d.postRadius = postRadius
@@ -160,7 +197,6 @@ class DefenseLines(
 		}
 		tracker.clear()
 		squads = emptyList()
-		spots.clear()
 		val was = line
 		line = Layer.FIELD
 		if (count > 0) Bastion.LOGGER.info("[bastion] Moral: descanso; $count aliados replegados vuelven a su puesto")
@@ -169,6 +205,12 @@ class DefenseLines(
 	}
 
 	companion object {
+		/** En la torre, cada replegado espera en el 9x9 alrededor del punto de su piso (hasta 25 por piso)... */
+		const val KEEP_RADIUS = 4
+
+		/** ...y sin nadie en las casillas de al lado. */
+		const val KEEP_SPACING = 2
+
 		/**
 		 * En el patio y en la torre, el replegado pelea con quien esté a 16 bloques de su casilla: la «Defensa» de Bedrock
 		 * (`orders.ts`, alcanzables a 16 del punto de reunión). Con los 6 de los puestos de la puerta, en Stonehill los

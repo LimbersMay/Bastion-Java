@@ -110,8 +110,26 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	 */
 	fun intruderRadius(): Double = if (escort != null) Rescue.GUARD_RANGE else maxOf(postRadius, INTRUDER_RADIUS)
 
-	/** A dónde vuelve cuando no pelea: el escolta, a ningún sitio (le sigue `EscortGoal`); en la salida, a su espera. */
-	private fun home(): BlockPos? = if (escort != null) null else if (hunting) huntSpot ?: post else post
+	/**
+	 * Un punto de paso antes de volver a su puesto; nulo si no hay. El replegado de la torre baja primero al patio en el
+	 * descanso (`DefenseLines.recall`): desde los pisos de Stonehill, el buscador del juego tiraba por el camino de ronda
+	 * hacia la puerta y acababa en un callejón sin salida sobre el pasaje (docs/planes/torre-por-pisos.md). Se borra al
+	 * llegar, y también cuando otra tarea se lo lleva: el repliegue, la reparación del muro, la retirada o la caza.
+	 */
+	var via: BlockPos? = null
+
+	/**
+	 * A dónde vuelve cuando no pelea: el escolta, a ningún sitio (le sigue `EscortGoal`); con punto de paso, a él hasta
+	 * llegar; en la salida, a su espera.
+	 */
+	private fun home(): BlockPos? {
+		if (escort != null) return null
+		via?.let { v ->
+			if (distanceToSqr(v.x + 0.5, v.y.toDouble(), v.z + 0.5) > VIA_ARRIVED * VIA_ARRIVED) return v
+			via = null
+		}
+		return if (hunting) huntSpot ?: post else post
+	}
 
 	/** Lleva el montón para reparar (el haz de tablones y el martillo del modelo). */
 	override val carriesPlanks: Boolean get() = entityData.get(CARRIES_PLANKS)
@@ -151,6 +169,9 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 
 		/** Hasta dónde de su puesto va a por un monstruo del juego dentro del castillo (docs/planes/intrusos.md). */
 		const val INTRUDER_RADIUS = 16.0
+
+		/** A esta distancia del punto de paso ya ha pasado por él. */
+		const val VIA_ARRIVED = 2.5
 
 		/** Pelea con quien esté a 3 bloques o menos de su puesto. */
 		const val POST_RADIUS = 3.0

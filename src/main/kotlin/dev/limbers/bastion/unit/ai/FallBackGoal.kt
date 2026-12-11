@@ -18,6 +18,10 @@ class FallBackGoal(private val guard: Defender) : Goal() {
 	private var repathIn = 0
 	private var attackIn = 0
 
+	/** Lo más cerca que ha estado de su casilla y cuándo se acercó por última vez: para ver si se ha atascado. */
+	private var bestDistance = Double.MAX_VALUE
+	private var improvedAt = 0
+
 	init {
 		setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK))
 	}
@@ -30,6 +34,8 @@ class FallBackGoal(private val guard: Defender) : Goal() {
 
 	override fun start() {
 		repathIn = 0
+		bestDistance = Double.MAX_VALUE
+		improvedAt = guard.tickCount
 	}
 
 	override fun stop() {
@@ -52,9 +58,19 @@ class FallBackGoal(private val guard: Defender) : Goal() {
 			guard.fallBackTo = null
 			return
 		}
+		val distance = guard.distanceToSqr(x, spot.y.toDouble(), z)
+		if (distance < bestDistance - 1.0) {
+			bestDistance = distance
+			improvedAt = guard.tickCount
+		}
+		// Sin acercarse en 3 s, el camino del juego le hace empujar contra algo: unos pasos por el campo de andar. En la
+		// torre de Stonehill, la barandilla de trampillas abiertas de la escalera del piso 3, que el buscador cree que se
+		// puede cruzar (docs/planes/torre-por-pisos.md).
+		val stuck = guard.tickCount - improvedAt >= STUCK_TICKS
 		if (--repathIn <= 0) {
 			repathIn = REPATH_TICKS
-			guard.navigation.moveTo(x, spot.y.toDouble(), z, RUN_SPEED)
+			// Con el campo de andar si el camino del juego no llega (la torre de Stonehill, `WalkTo`).
+			if (WalkTo.start(guard, spot, RUN_SPEED, preferFlow = stuck) && stuck) improvedAt = guard.tickCount - STUCK_TICKS / 2
 		}
 		strikeInPassing()
 	}
@@ -86,6 +102,9 @@ class FallBackGoal(private val guard: Defender) : Goal() {
 
 		/** Cada cuánto se vuelve a pedir ruta. */
 		const val REPATH_TICKS = 20
+
+		/** Sin acercarse a su casilla en tanto tiempo (3 s), está atascado. */
+		const val STUCK_TICKS = 60
 
 		/** Dónde se buscan invasores para el tajo al pasar (en horizontal); el alcance lo decide el juego. */
 		const val REACH = 4.0

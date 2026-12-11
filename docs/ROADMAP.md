@@ -14,6 +14,15 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
+- **Los replegados defienden todo el castillo (2026-12-11).** «¿Por qué hay soldados que no pelean aún cuando los
+  enemigos ya invadieron el castillo?» Los replegados solo peleaban a 16 bloques de su casilla, como en Bedrock.
+  Limbers eligió que vayan a por cualquier invasor de dentro del castillo al que lleguen andando. Lo de dentro es el
+  campo de andar con la puerta cerrada, y además tiene que llegar el de ahora. Con 8 invasores o menos, el registro dice
+  dónde está cada uno. Plan y pruebas en
+  [planes/replegados-defienden-el-castillo.md](planes/replegados-defienden-el-castillo.md). Comprobado en Stonehill: de
+  36 invasores queda 1 en un minuto, y la puerta se repara en el descanso. Quedan dos cosas apuntadas: la caja del campo
+  no cubre el oeste del patio de Stonehill, y un invasor se atasca en la ladera junto a las escaleras de mano.
+
 - **La torre por pisos (2026-12-10), lo primero que vio Limbers al jugar la Fase 5.** «Cuando se repliegan en la torre
   se meten todos aquí a dar vueltas, ninguno sube.» El punto de la torre estaba en la sala de abajo, un callejón sin
   salida, y el buscador de caminos del juego se rendía dentro. Ahora la torre del mapa son sus pisos (en Stonehill, el

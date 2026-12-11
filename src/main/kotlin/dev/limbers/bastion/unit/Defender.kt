@@ -95,13 +95,24 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	fun anchor(): BlockPos? = escort?.blockPosition() ?: if (hunting) null else post
 
 	/**
-	 * El escolta pelea con quien esté a 10 bloques de su jugador (Bedrock, `GUARD_RANGE`); si no, a su radio, o a
-	 * [intruderRadius] si su objetivo es un monstruo del juego (docs/planes/intrusos.md).
+	 * El escolta pelea con quien esté a 10 bloques de su jugador (Bedrock, `GUARD_RANGE`); el replegado, con el invasor
+	 * que esté dentro del castillo, donde sea; si no, a su radio, o a [intruderRadius] si su objetivo es un monstruo del
+	 * juego (docs/planes/intrusos.md).
 	 */
 	fun anchorRadius(): Double = when {
 		escort != null -> Rescue.GUARD_RANGE
+		chasesInCastle() -> Double.MAX_VALUE
 		target.let { it != null && it !is SiegeUnit } -> intruderRadius()
 		else -> postRadius
+	}
+
+	/**
+	 * El replegado va a por un invasor que está dentro del castillo: lo sigue esté donde esté, mientras siga dentro
+	 * (docs/planes/replegados-defienden-el-castillo.md). Si sale del castillo, vuelve el radio de su puesto.
+	 */
+	private fun chasesInCastle(): Boolean {
+		val t = target as? Invader ?: return false
+		return layer != Layer.FIELD && battle?.inCastle(t) == true
 	}
 
 	/**

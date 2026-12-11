@@ -917,6 +917,9 @@ class SiegeGame(
 		battle.flow = flow
 		val b = builder.box
 		val reached = map.invaderSpawns.count { flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
+		// Con la puerta cerrada, el campo de andar es el interior del castillo: se guarda para los replegados, que van a
+		// por los invasores de dentro (`Battle.castle`). El de después de la brecha llega al valle y no sirve.
+		if (walls != null && reached == 0 && map.invaderSpawns.isNotEmpty()) battle.castle = flow
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo de flujo de ${flow.reachable} casillas (caja ${b.sizeX}x${b.sizeY}x${b.sizeZ}) " +
 			"en ${flowNanos / 1_000_000} ms repartidos en $flowTicks ticks; llega a $reached de ${map.invaderSpawns.size} puntos de salida")
 	}

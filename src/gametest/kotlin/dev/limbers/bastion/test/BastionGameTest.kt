@@ -1219,6 +1219,47 @@ class BastionGameTest {
 	}
 
 	/**
+	 * Los replegados defienden todo el castillo (docs/planes/replegados-defienden-el-castillo.md). El muro de la puerta
+	 * está en x 8: un invasor quieto fuera (x 6) y otro dentro, en la otra punta (x 21, z 9). Los 3 soldados se repliegan
+	 * al patio (x 12, junto al muro) con un radio de 3. El más cercano es el de fuera, al que no se llega; el de dentro les
+	 * queda a unos 9: van a por él igual, lo derriban y vuelven a su casilla. Al de fuera no van.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun repliegadosVanAPorLosDeDentro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val wall = Wall(Pos(origin.x + 8.0, origin.y + 1.0, origin.z + 0.0), Pos(origin.x + 8.0, origin.y + 4.0, origin.z + 10.0), "minecraft:stone")
+		val gate = Gate("puerta", outside = at(origin, 6, 5), inside = at(origin, 10, 5), walls = listOf(wall))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 6, 5)), rally = at(origin, 12, 5), wave = wave, gates = listOf(gate), intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		var inside: SiegeUnit? = null
+		var outside: SiegeUnit? = null
+		helper.onEachTick {
+			if (inside == null && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty() && game.battle.castle != null) {
+				outside = game.battle.invaders.first()
+				val forced = game.lines.forceFallBack(Layer.COURTYARD)
+				if (forced != 3) helper.fail("se han replegado $forced de 3")
+				guards.forEach { it.postRadius = 3.0 }
+				inside = game.spawnAt("invader_soldier", Vec3(origin.x + 21.5, origin.y + 1.0, origin.z + 9.5))
+			}
+			if (guards.any { it.x < origin.x + 9.0 }) helper.fail("un soldado ha cruzado el muro: ${guards.map { "%.1f".format(it.x - origin.x) }}")
+		}
+		helper.succeedWhen {
+			val i = inside
+			helper.assertTrue(i != null, "aún no hay invasor dentro")
+			helper.assertTrue(game.battle.inCastle(outside!!).not(), "el de fuera cuenta como de dentro")
+			helper.assertTrue(!i!!.isAlive, "el de dentro sigue en pie; objetivos ${guards.map { it.target?.id }}, a ${guards.map { "%.1f".format(sqrt(it.distanceToSqr(i))) }}")
+			helper.assertTrue(i.lastHurtByMob is Defender, "no lo han derribado los aliados: ${i.lastHurtByMob}")
+			helper.assertTrue(outside!!.isAlive, "el de fuera ha caído")
+			helper.assertTrue(guards.all { it.fallBackTo == null && awayFromPost(it) <= 2.0 }, "no han vuelto a su casilla: ${guards.map { "%.1f".format(awayFromPost(it)) }}")
+			game.stop(discard = true)
+			report(helper, "repliegadosVanAPorLosDeDentro", "derriban al de dentro y vuelven; el de fuera, intacto")
+		}
+	}
+
+	/**
 	 * La torre por pisos (docs/planes/torre-por-pisos.md): el piso de abajo en el llano (x 12, z 8) y el de arriba en una
 	 * plataforma de piedra a 3 bloques (x 17..22, z 0..3, se está de pie a y 4), a la que se sube por tres escalones en
 	 * x 19. Los 4 aliados del patio se repliegan a la torre (con el atajo, en la cuenta atrás: sin invasores, que con el

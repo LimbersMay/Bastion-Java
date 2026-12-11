@@ -58,6 +58,21 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 */
 	var approachFlow: FlowField? = null
 
+	/**
+	 * El interior del castillo (docs/planes/replegados-defienden-el-castillo.md): el campo de andar calculado con la puerta
+	 * cerrada, que no llega a ningún punto de salida de los invasores. Lo pone la partida y no cambia con la brecha. Nulo:
+	 * el mapa no tiene muro de puerta, o aún no se ha calculado.
+	 */
+	var castle: FlowField? = null
+
+	/**
+	 * La unidad está dentro del castillo: su interior llega hasta ella, y el campo de andar de ahora también. Lo segundo
+	 * deja fuera las cornisas y lo que queda fuera de la caja del campo: quien persigue hasta allí ya no sabe volver
+	 * (`WalkTo` necesita el campo), y en Stonehill dos soldados se quedaron en una cornisa sin reparar la puerta. Sin
+	 * interior conocido, nunca.
+	 */
+	fun inCastle(unit: SiegeUnit): Boolean = castle?.let { reaches(it, unit) } == true && reaches(flow, unit)
+
 	/** Quién se entera de que ha cambiado un bloque (la partida, para poner al día sus campos por zonas). */
 	var onBlockChanged: ((BlockPos) -> Unit)? = null
 
@@ -249,6 +264,9 @@ object BattleDirector {
 	/** Intrusos más cercanos a los que se busca ruta por aliado y segundo, como mucho: cada ruta cuesta. */
 	const val INTRUDER_PATH_CHECKS = 2
 
+	/** Con estos invasores o menos, el registro de la batalla dice dónde está cada uno. */
+	const val LOG_FEW_INVADERS = 8
+
 	fun start(battle: Battle) {
 		battles.add(battle)
 		Bastion.LOGGER.info("[bastion] Batalla: empieza con ${battle.invaders.size} invasores y ${battle.defenders.size} defensores")
@@ -394,7 +412,19 @@ object BattleDirector {
 	private fun meleeDefenderTarget(b: Battle, u: Defender): LivingEntity? {
 		val invader = b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
 		if (invader != null && b.nearPost(u, invader)) return invader
+		if (u.layer != Layer.FIELD) castleTarget(b, u)?.let { return it }
 		return intruderTarget(b, u) ?: invader
+	}
+
+	/**
+	 * Enemigo del replegado (en el patio o en la torre) que no tiene a nadie en su zona: el invasor más cercano que esté
+	 * dentro del castillo (`Battle.inCastle`), esté donde esté. Se llega a él andando: el interior es lo que se recorre a
+	 * pie desde el patio con la puerta cerrada. Los de fuera del muro no, aunque la puerta esté abierta: de esos se
+	 * encargan los tiradores. Decisión de Limbers del 2026-12-11 (docs/planes/replegados-defienden-el-castillo.md).
+	 */
+	private fun castleTarget(b: Battle, u: Defender): LivingEntity? {
+		if (b.castle == null) return null
+		return b.invaderGrid.nearest(u.x, u.z, HUNT_RADIUS) { it.isAlive && b.inCastle(it) }
 	}
 
 	/**
@@ -529,7 +559,12 @@ object BattleDirector {
 		}
 
 		if (b.ticks % 200 == 0L) {
-			Bastion.LOGGER.info("[bastion] Batalla: ${b.invaders.size} invasores y ${b.defenders.size} defensores en pie")
+			// Con pocos invasores, dónde está cada uno y si está dentro del castillo: para saber por qué una oleada no acaba o
+			// por qué los aliados esperan (docs/planes/replegados-defienden-el-castillo.md).
+			val where = if (b.invaders.size in 1..LOG_FEW_INVADERS) b.invaders.joinToString(prefix = ": ") {
+				"${it.unit.id} ${it.id} en ${it.blockPosition().toShortString()}${if (b.castle == null) "" else if (b.inCastle(it)) " (dentro)" else " (fuera)"}"
+			} else ""
+			Bastion.LOGGER.info("[bastion] Batalla: ${b.invaders.size} invasores y ${b.defenders.size} defensores en pie$where")
 			// Sueltas de cada arquero aliado (con su altura) y de los invasores en total: para ver si los puestos tienen tiro.
 			val allies = b.defenders.filterIsInstance<AllyArcher>()
 			val pyromancers = b.defenders.filterIsInstance<AllyPyromancer>()

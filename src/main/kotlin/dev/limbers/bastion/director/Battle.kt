@@ -374,10 +374,15 @@ object BattleDirector {
 	 * cercano (irá hacia él siguiendo el campo, que le lleva a picar o a rodear lo que haya en medio); sin defensores,
 	 * el jugador. Si no, con uno tapado a dos bloques pasaría de largo junto a otro con el que sí puede pelear.
 	 */
-	private fun meleeTarget(b: Battle, u: Invader): LivingEntity? =
-		b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) && u.sensing.hasLineOfSight(it) }
+	private fun meleeTarget(b: Battle, u: Invader): LivingEntity? {
+		val ally = b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) && u.sensing.hasLineOfSight(it) }
 			?: b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
-			?: nearestPlayer(b, u)
+		val player = nearestPlayer(b, u) ?: return ally
+		// El más cercano de los dos, como en Bedrock (`nearest_attackable_target` con aliados y jugadores en los mismos
+		// filtros). Antes el jugador solo contaba sin ningún aliado a 16 bloques, y los invasores ni lo miraban.
+		if (ally == null || hypot(player.x - u.x, player.z - u.z) < hypot(ally.x - u.x, ally.z - u.z)) return player
+		return ally
+	}
 
 	/**
 	 * El arquero invasor según `ArcherAdvance`: apoya desde fuera con el arco; sin escolta y con fuego ineficaz entra

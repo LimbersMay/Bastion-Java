@@ -52,6 +52,19 @@ object OrderItems {
 		return Kind.entries.firstOrNull { it.tag == tag }
 	}
 
+	/**
+	 * Le quita al jugador los objetos de las órdenes (al morir, antes de que se caigan al suelo: al reaparecer se le dan
+	 * otra vez, `SiegeGames`). Devuelve cuántos.
+	 */
+	fun strip(player: Player): Int {
+		var removed = 0
+		for (i in 0 until player.inventory.containerSize) if (kindOf(player.inventory.getItem(i)) != null) {
+			player.inventory.setItem(i, ItemStack.EMPTY)
+			removed++
+		}
+		return removed
+	}
+
 	/** Da al jugador los objetos que aún no lleva, sin tocar el resto del inventario. Devuelve cuántos. */
 	fun give(player: Player, level: ServerLevel): Int {
 		val carried = HashSet<Kind>()

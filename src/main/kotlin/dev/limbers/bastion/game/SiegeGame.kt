@@ -254,8 +254,9 @@ class SiegeGame(
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: montada en ${ms(started, System.nanoTime())} ms (comprobar ${ms(started, tCheck)}, " +
 			"campo ${ms(tCheck, tFlow)}, retirar ${ms(tFlow, tClear)})")
 		spawnAllies()
-		// Los objetos de las órdenes, a quien esté en el mapa y no los lleve.
-		for (player in level.players()) if (map.area.contains(Pos(player.x, player.y, player.z))) OrderItems.give(player, level)
+		// Los objetos de las órdenes, a todos los del mundo que no los lleven: el que empieza la partida desde fuera del mapa
+		// también los quiere a mano (Limbers, 2026-12-11). Al reaparecer o al entrar se dan otra vez (`SiegeGames`).
+		for (player in level.players()) OrderItems.give(player, level)
 	}
 
 	/** Aliados del mapa que faltan por nacer. */

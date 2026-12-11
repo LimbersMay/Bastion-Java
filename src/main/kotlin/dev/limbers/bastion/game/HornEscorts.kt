@@ -65,6 +65,16 @@ class HornEscorts(
 		}
 		.map { RescueCandidate(it.id, point(it)) }
 
+	/**
+	 * Aliados que acuden al cuerno de la mano: los cuerpo a cuerpo vivos que no escoltan ya a nadie, aunque estén
+	 * peleando o se hayan replegado. Es una orden del jugador y dejan lo que hacen (Limbers, 2026-12-11: con la regla de
+	 * Bedrock, en Stonehill nunca acudía nadie). Salvo quien repara, quien corre a replegarse y quien está en el agua. Al
+	 * despedirlos vuelven a la línea de la moral (`release`). El cuerno automático sigue con la regla de Bedrock.
+	 */
+	private fun hornCandidates(): List<RescueCandidate> = battle.defenders
+		.filter { it.isAlive && it.unit.ranged == null && it.escort == null && it.repair == null && it.fallBackTo == null && !it.isInWater }
+		.map { RescueCandidate(it.id, point(it)) }
+
 	/** Revisión de cada segundo de oleada: el cuerno automático y los que se van. */
 	fun tick() {
 		// Quien ha muerto y reaparecido es otra entidad: sus escoltas pasan a la nueva (si no, defenderían el sitio donde cayó).
@@ -90,7 +100,7 @@ class HornEscorts(
 
 	/** El jugador toca el cuerno de la mano: llama a su escolta, la completa o, agachado, la despide. */
 	fun call(player: Player) {
-		when (val r = escorts.call(player.uuid, point(player), player.isShiftKeyDown, candidates(), ::alive)) {
+		when (val r = escorts.call(player.uuid, point(player), player.isShiftKeyDown, hornCandidates(), ::alive)) {
 			is Escorts.Call.Dismissed -> {
 				r.ids.forEach(::release)
 				tell(player, "§7Despides a tu escolta: vuelve a su puesto.")
@@ -100,8 +110,8 @@ class HornEscorts(
 			Escorts.Call.Full -> tell(player, "§7Tu escolta está completa.")
 			is Escorts.Call.Cooldown -> tell(player, "§7El cuerno aún no está listo: faltan ${r.seconds} s.")
 			Escorts.Call.Nobody -> {
-				tell(player, "§7Suena el cuerno, pero no hay aliados libres: todos están peleando.")
-				Bastion.LOGGER.info("[bastion] Cuerno de ${player.name.string}: ningún aliado libre puede acudir")
+				tell(player, "§7Suena el cuerno, pero no queda ningún aliado cuerpo a cuerpo que pueda acudir.")
+				Bastion.LOGGER.info("[bastion] Cuerno de ${player.name.string}: ningún aliado puede acudir")
 			}
 			is Escorts.Call.Called -> {
 				for (id in r.ids) defender(id)?.let { enlist(it, player) }

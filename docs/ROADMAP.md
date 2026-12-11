@@ -14,6 +14,12 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
+- **El cuerno, los objetos y a quién atacan los invasores (2026-12-11), al jugarlo Limbers.** Los objetos de las
+  órdenes se dan a todos al empezar, no se pierden al morir y vuelven al reaparecer. Al cuerno de la mano acuden los 4
+  cuerpo a cuerpo más cercanos aunque estén peleando o replegados (decisión de Limbers). Los invasores van a por el
+  más cercano, sea aliado o jugador, como en Bedrock. Detalle en [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md),
+  «Después».
+
 - **Los replegados defienden todo el castillo (2026-12-11).** «¿Por qué hay soldados que no pelean aún cuando los
   enemigos ya invadieron el castillo?» Los replegados solo peleaban a 16 bloques de su casilla, como en Bedrock.
   Limbers eligió que vayan a por cualquier invasor de dentro del castillo al que lleguen andando. Lo de dentro es el

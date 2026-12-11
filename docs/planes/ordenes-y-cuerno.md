@@ -189,3 +189,26 @@ hallazgos se confirmaron, y eran 6 fallos distintos. Todos arreglados:
    derecha ya lleva uno.
 
 Astra no ha revisado esta vez.
+
+## Después: lo que vio Limbers al jugarlo (2026-12-11)
+
+Limbers: «Nunca hay aliados disponibles y durante el descanso ya ni se puede usar, aunque solo queden 2 enemigos, nunca
+viene nadie por mí y los enemigos ni me atacan». Y que los objetos estén siempre a mano al empezar.
+
+- **Los objetos no le llegaron.** Solo se daban a quien estaba dentro del mapa al empezar la partida, y él la empezó
+  desde fuera. Ahora:
+  - al empezar, se dan a todos los jugadores del mundo;
+  - al morir con una partida en marcha se quitan antes de que caigan al suelo (`OrderItems.strip`);
+  - al reaparecer o al entrar en el servidor se dan otra vez (`SiegeGames`).
+- **El cuerno no traía a nadie.** Acudían solo los cuerpo a cuerpo sin un invasor a 6 bloques y sin replegar: la regla
+  de Bedrock (`ENGAGED`, solo los del campo). En Stonehill los de la puerta siempre están peleando, y los demás acaban
+  replegados. **Decisión de Limbers:** al cuerno de la mano acuden los 4 cuerpo a cuerpo más cercanos aunque estén
+  peleando o replegados (`HornEscorts.hornCandidates`). Solo se quedan los que reparan, los que corren a replegarse y
+  los que están en el agua. Al despedirlos vuelven a la línea de la moral. El cuerno automático sigue con la regla de
+  Bedrock. Prueba nueva: `cuernoSacaDeLaPelea`.
+- **Los invasores no le atacaban.** El jugador solo contaba si no tenían ningún aliado a 16 bloques. En Bedrock, aliados y
+  jugadores van en los mismos filtros de `nearest_attackable_target` (`invader_soldier.json`), y se ataca al más cercano.
+  Ahora es igual (`BattleDirector.meleeTarget`). No tiene GameTest: el jugador simulado de las pruebas siempre dice
+  estar en creativo, y a ese no se le ataca.
+- **En el descanso el cuerno no sirve**, a propósito: la escolta dura hasta el fin de la oleada, y en el descanso no
+  quedan invasores. Así se le explicó.

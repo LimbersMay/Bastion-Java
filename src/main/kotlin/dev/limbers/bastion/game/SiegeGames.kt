@@ -1,6 +1,8 @@
 package dev.limbers.bastion.game
 
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import dev.limbers.bastion.Bastion
@@ -61,6 +63,19 @@ object SiegeGames {
 		}
 		ServerLivingEntityEvents.AFTER_DEATH.register { entity, _ ->
 			if (entity is ServerPlayer) games.filter { it.level === entity.level() }.forEach { it.playerDied(entity.blockPosition()) }
+		}
+		// Los objetos de las órdenes siempre a mano mientras haya partida (Limbers, 2026-12-11): al morir no se caen al
+		// suelo (se quitan antes), y al reaparecer o al entrar en el servidor se dan otra vez.
+		ServerLivingEntityEvents.ALLOW_DEATH.register { entity, _, _ ->
+			if (entity is ServerPlayer && inLevel(entity.level()) != null) OrderItems.strip(entity)
+			true
+		}
+		ServerPlayerEvents.AFTER_RESPAWN.register { _, player, _ ->
+			inLevel(player.level())?.let { OrderItems.give(player, player.level()) }
+		}
+		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
+			val player = handler.player
+			inLevel(player.level())?.let { OrderItems.give(player, player.level()) }
 		}
 		// Al cerrar el servidor las partidas no se guardan: se terminan (las unidades quedan en el mundo).
 		ServerLifecycleEvents.SERVER_STOPPING.register { _ ->

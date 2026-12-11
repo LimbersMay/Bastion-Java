@@ -1536,6 +1536,38 @@ class BastionGameTest {
 	}
 
 	/**
+	 * El cuerno de la mano saca de su pelea y de su repliegue (decisión de Limbers del 2026-12-11). 4 soldados replegados al
+	 * patio (x 20), con un invasor quieto pegado a ellos (x 21, a menos de 6 bloques: con la regla de Bedrock no acudiría
+	 * ninguno). Al tocar el cuerno acuden los 4 y llegan al lado del jugador (12, 1.5).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 700, maxAttempts = 5, requiredSuccesses = 5)
+	fun cuernoSacaDeLaPelea(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (2..5).map { z -> guard(helper, origin.offset(20, 1, z), game.battle).also { it.setPermanentlyInvulnerable(true) } }
+		val player = hornPlayer(helper, game, origin, 12.5, 1.5)
+		var called = -1
+		helper.onEachTick {
+			if (called >= 0 || game.state.phase != Phase.WAVE || game.battle.invaders.isEmpty()) return@onEachTick
+			if (game.lines.forceFallBack(Layer.COURTYARD) != 4) helper.fail("no se han replegado los 4")
+			guards.forEach { it.fallBackTo = null }
+			game.spawnAt("invader_soldier", Vec3(origin.x + 21.5, origin.y + 1.0, origin.z + 3.5))?.isNoAi = true
+			game.horn(player)
+			called = guards.count { it.escort === player }
+			if (called != 4) helper.fail("acuden $called de 4; capas ${guards.map { it.layer }}")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(called == 4, "aún no ha sonado el cuerno")
+			helper.assertTrue(guards.all { it.escort === player && it.escortMode == EscortMode.GUARD },
+				"no han llegado: a ${guards.map { "%.1f".format(it.distanceTo(player)) }}")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "cuernoSacaDeLaPelea", "4 replegados y con un invasor al lado acuden al cuerno")
+		}
+	}
+
+	/**
 	 * Un jugador en (12, 1.5) con 5 soldados en sus puestos (x 20). Al tocar el cuerno llegan 4 a su lado y pasan a
 	 * vigilar; el quinto se queda. Otro toque no llama a nadie más (completa). Agachado, los despide y vuelven a su puesto.
 	 */

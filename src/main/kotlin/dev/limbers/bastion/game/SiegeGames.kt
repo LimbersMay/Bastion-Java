@@ -10,6 +10,8 @@ import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.TicketType
 import net.minecraft.server.level.ServerPlayer
+import net.minecraft.world.entity.Mob
+import dev.limbers.bastion.core.map.Pos
 
 /**
  * Las partidas en marcha: las hace avanzar al final de cada tick de su nivel y les avisa cuando muere un jugador de
@@ -47,6 +49,12 @@ object SiegeGames {
 		// combate, y la red de seguridad de la oleada vuelve a esperar (`SiegeGame.watchStall`).
 		ServerLivingEntityEvents.AFTER_DAMAGE.register { victim, source, _, taken, _ ->
 			if (taken <= 0f) return@register
+			// Un monstruo del juego que hiere a un jugador pasa a ser intruso (docs/planes/intrusos.md).
+			val attacker = source.entity
+			if (victim is ServerPlayer && attacker is Mob && Intruders.isMonster(attacker)) {
+				games.filter { it.level === victim.level() && it.map.area.contains(Pos(victim.x, victim.y, victim.z)) }
+					.forEach { it.intruders.hurtPlayer(attacker, it.ticks) }
+			}
 			val battles = listOfNotNull((victim as? SiegeUnit)?.battle, (source.entity as? SiegeUnit)?.battle)
 			if (battles.isEmpty()) return@register
 			games.filter { it.battle in battles }.forEach { it.combat() }

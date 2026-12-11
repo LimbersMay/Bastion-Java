@@ -5,14 +5,36 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-09. **Fase 5, bloques A y B hechos** (rama `feature/fase-5-moral`, sobre
-`feature/arte-soldados`): ver abajo «Fase 5, bloque B» y «Fase 5, bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+*Última actualización: 2026-12-10. **La Fase 5 está terminada, falta que Limbers la juegue** (rama
+`feature/fase-5-moral`, sobre `feature/arte-soldados`): ver abajo «Fase 5, bloques C y D», «bloque B» y «bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 5, bloques C y D, y lo que quedaba (2026-12-10). Hecho, falta que Limbers lo juegue.**
+  - **C, los monstruos del juego en el castillo** ([planes/intrusos.md](planes/intrusos.md)). Probado antes en
+    Stonehill de noche: entraban creepers y los aliados los miraban. Ahora el monstruo que entra en la zona del castillo,
+    o que hiere a un jugador, es un intruso. El aliado va a por él (a 16 bloques de su puesto) cuando no tiene invasor
+    al que atacar; los tiradores le disparan.
+  - **D, la «bolita»** ([planes/bolita.md](planes/bolita.md)). Medida con la prueba de campo de Bedrock
+    (`/bastion escena campo`): 30 contra 50, cuatro peleas. 5,6 a 6,4 vecinos y 9 a 14 % con 5 o más enemigos encima,
+    lo mismo que Bedrock conseguía con la reserva de 1,5. **No se porta nada.**
+  - **Los aliados vivos se curan del todo al empezar el descanso**, como en Bedrock (`restoreAllies`). Los caídos no se
+    reponen: lo hacen los refuerzos.
+  - **Las dos pruebas frágiles, arregladas** (las investigó un workflow). `muroSeRepara` era un fallo del juego: con dos
+    reparadores, el que iba por delante ponía el bloque de dentro tapando el de fuera que el otro aún no había puesto, y
+    ese quedaba emparedado. Ahora se respeta «de fuera hacia dentro» también entre soldados (`WallRepair.behind`).
+    `puertaDeMaderaSeAbre` era de la prueba: el aliado y el invasor iban en la misma batalla y se mataban en la puerta.
+  - Revisado con un workflow (8 agentes): 3 fallos reales, arreglados. El más serio: un monstruo pegado al muro por
+    fuera contaba como intruso, y el soldado de la puerta se quedaba aplastado contra el muro. Ahora solo va a por los
+    intrusos a los que llega andando.
+  - 67 GameTest (5 nuevas). 5 de 5 pasadas en verde, sin las dos frágiles.
+  - **Pendiente:** la medida de rendimiento con el PC despejado (de los bloques A a C; hoy había Chrome, Edge y Teams
+    abiertos). **Para Limbers:** jugar la Fase 5 entera; el cuerno solo se ha probado en GameTest.
+  - **Siguiente:** lo que Limbers vea al jugarla. Después, la Fase 6 (agua) u otra cosa, cuando él lo decida.
 
 - **Fase 5, bloque B: el jugador manda (2026-12-09). Hecho, falta que Limbers lo juegue.** Plan, decisiones y
   resultados en [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md).
@@ -26,12 +48,10 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     puerta y la moral los repliega al patio; la retirada y el descanso, bien. El cuerno, solo en GameTest (hace falta un
     jugador).
   - 62 GameTest (7 nuevas). Revisado con un workflow (14 agentes): 6 fallos reales, arreglados. En cada tanda de 5
-    pasadas falló una vez una prueba de los bloques anteriores que este cambio no toca: `muroSeRepara` (la reparación da
-    un bloque por inalcanzable) y `puertaDeMaderaSeAbre` (el invasor se queda tras matar al aliado). **Apuntadas para
-    investigarlas.**
+    pasadas falló una vez una prueba de los bloques anteriores que este cambio no toca: `muroSeRepara` y
+    `puertaDeMaderaSeAbre`. **Arregladas el 2026-12-10** (arriba).
   - **Pendiente:** la medida con el PC despejado. **Para Limbers:** la salida es solo de los cuerpo a cuerpo (en
     Bedrock salían también los tiradores), y la retirada lleva al puesto actual (el replegado, al patio o la torre).
-  - **Siguiente:** el bloque C (monstruos del juego en el castillo), probándolo primero.
 
 - **Fase 5, bloque A: la moral y el repliegue (2026-12-09). Hecho, falta que Limbers lo juegue.** Reparto de la fase
   en [planes/fase-5.md](planes/fase-5.md) (A moral, B órdenes y cuerno, C intrusos, D la bolita, solo si la medida lo
@@ -46,7 +66,7 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
   - Revisado con un workflow de varios agentes (Limbers: en la cuenta de Luz García se permiten): 5 fallos reales,
     arreglados. 55 GameTest, 5 de 5.
   - **Pendiente:** la medida con el PC despejado. **A mirar jugando:** si se repliegan demasiado pronto o tarde, y el
-    aviso del chat. **Para Limbers:** en Java los aliados no se curan en el descanso (en Bedrock sí); decisión suya.
+    aviso del chat. La cura en el descanso, hecha el 2026-12-10 (arriba).
 
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
   y commit; los grandes (IA, rutas), con plan, pruebas y medida, y Astra una sola vez al final del bloque. Ver
@@ -686,13 +706,16 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 
 Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo si en Java hace falta.
 
-- [ ] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita».
+- [x] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita»: medido, no hace falta (bloque D,
+      ver planes/bolita.md).
 - [x] Moral: repliegue al patio y a la torre (`moraleLogic`). Bloque A, ver planes/moral.md. Falta que Limbers lo juegue.
 - [x] Postura y puestos de defensa (`stanceLogic`, `postLogic`): los puestos desde la Fase 3; la postura no hace falta
       (bloque B, ver planes/ordenes-y-cuerno.md).
 - [x] Órdenes al ejército con objetos en la mano: retirada, salida y defender. Bloque B. Falta que Limbers lo juegue.
 - [x] Cuerno de rescate y escolta (`rescueLogic`). Bloque B. Falta que Limbers lo juegue.
-- [ ] Monstruos del juego dentro del castillo (`intruderLogic`).
+- [x] Monstruos del juego dentro del castillo (`intruderLogic`). Bloque C, ver planes/intrusos.md. Falta que Limbers
+      lo juegue.
+- [x] Los aliados se curan en el descanso (`restoreAllies` de Bedrock, sin reponer a los caídos).
 
 ### Fase 6: agua
 

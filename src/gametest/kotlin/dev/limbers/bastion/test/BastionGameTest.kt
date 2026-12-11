@@ -1220,7 +1220,9 @@ class BastionGameTest {
 	/**
 	 * Las puertas de madera se abren (docs/planes/moral.md: la torre de Stonehill tiene una). Un muro de piedra de lado a
 	 * lado en x 12 con una puerta de roble cerrada en z 5. El campo de flujo pasa por ella; un invasor que lo sigue y un
-	 * aliado que va andando a su puesto (con el buscador del juego) la cruzan abriéndola ellos, sin romper nada.
+	 * aliado que va andando a su puesto (con el buscador del juego) la cruzan abriéndola ellos, sin romper nada. Van en
+	 * batallas separadas a propósito: en la misma, el director los emparejaba y el aliado mataba al invasor en la puerta
+	 * (fallaba 1 de cada 5 pasadas con «el invasor está en x 13.3», la x de su cuerpo).
 	 */
 	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
 	fun puertaDeMaderaSeAbre(helper: GameTestHelper) {
@@ -1234,13 +1236,16 @@ class BastionGameTest {
 		val invader = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
 		BattleDirector.start(battle)
 		// El aliado nace delante del muro con el puesto detrás: va a él con el buscador de caminos del juego.
+		val allyBattle = flatBattle(helper, origin)
 		val ally = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(4, 1, 3), EntitySpawnReason.COMMAND)!!.also {
 			it.post = origin.offset(18, 1, 8)
 			it.postRadius = 6.0
-			battle.add(it)
+			allyBattle.add(it)
 		}
+		BattleDirector.start(allyBattle)
 		watchNoTeleport(helper, invader)
 		helper.succeedWhen {
+			helper.assertTrue(invader.isAlive && ally.isAlive, "ha caído uno: invasor vivo ${invader.isAlive}, aliado vivo ${ally.isAlive}")
 			helper.assertTrue(invader.x - origin.x > 15.0, "el invasor está en x ${"%.1f".format(invader.x - origin.x)}")
 			helper.assertTrue(ally.x - origin.x > 15.0, "el aliado está en x ${"%.1f".format(ally.x - origin.x)}")
 			helper.assertTrue(helper.level.getBlockState(origin.offset(12, 1, 5)).`is`(Blocks.OAK_DOOR), "la puerta ya no está")
@@ -1248,6 +1253,7 @@ class BastionGameTest {
 			helper.assertTrue(walls == 31, "se ha roto el muro: quedan $walls de 31")
 			helper.assertTrue(invader.blocksBroken == 0, "el invasor ha picado ${invader.blocksBroken} bloques")
 			BattleDirector.stop(battle)
+			BattleDirector.stop(allyBattle)
 			invader.discard()
 			ally.discard()
 			report(helper, "puertaDeMaderaSeAbre", "los dos al otro lado; puerta abierta por ellos, muro intacto")
@@ -1352,6 +1358,30 @@ class BastionGameTest {
 			helper.assertTrue(guards.none { it.hunting } && game.orders.order == dev.limbers.bastion.core.orders.Order.DEFEND, "siguen a la caza: ${guards.count { it.hunting }}")
 			game.stop(discard = true)
 			report(helper, "salidaVaAPorElInvasor", "invasor derribado a los ${helper.tick - waveAt - 40} ticks de la orden")
+		}
+	}
+
+	/**
+	 * Al vencer la oleada, los aliados vivos se curan del todo (`restoreAllies` de Bedrock): un soldado herido a un tercio
+	 * de su vida empieza el descanso con la vida entera.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun aliadosSeCuranEnElDescanso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = listOf(4, 6).map { z -> guard(helper, origin.offset(16, 1, z), game.battle) }
+		var skipped = false
+		helper.onEachTick {
+			if (skipped || game.state.phase != Phase.WAVE || game.battle.invaders.isEmpty()) return@onEachTick
+			guards.forEach { it.health = it.maxHealth / 3f }
+			skipped = game.skipWave() > 0
+		}
+		helper.succeedWhen {
+			helper.assertTrue(skipped && game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.isAlive && it.health >= it.maxHealth }, "sin curar: ${guards.map { "%.0f/%.0f".format(it.health, it.maxHealth) }}")
+			game.stop(discard = true)
+			report(helper, "aliadosSeCuranEnElDescanso", "los ${guards.size} heridos, con la vida entera en el descanso")
 		}
 	}
 
@@ -1535,6 +1565,133 @@ class BastionGameTest {
 			game.stop(discard = true)
 			player.discard()
 			report(helper, "escoltaNoObedeceOrdenes", "la escolta no sale; al despedirla, sale")
+		}
+	}
+
+	// --- Los monstruos del juego en el castillo (docs/planes/intrusos.md) ---
+
+	/**
+	 * Un monstruo quieto y que no se retira (un husk: no arde al sol) en (x, z) del llano. La zona del castillo de `ordersGame` es el círculo
+	 * de 8 bloques alrededor del patio (20, 5).
+	 */
+	private fun stillMonster(helper: GameTestHelper, origin: BlockPos, x: Int, z: Int) =
+		EntityTypes.HUSK.spawn(helper.level, origin.offset(x, 1, z), EntitySpawnReason.COMMAND)!!.also {
+			it.isNoAi = true
+			// Sin esto el juego lo retira si el jugador más cercano (el simulado de otra prueba) está a más de 128 bloques.
+			it.setPersistenceRequired()
+		}
+
+	/** Un husk dentro del castillo, a 8 bloques de los puestos (x 21): más que su radio con los invasores (6). Lo derriban. */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun intrusoEnElCastillo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(21, 1, z), game.battle) }
+		val husk = stillMonster(helper, origin, 13, 5)
+		helper.succeedWhen {
+			helper.assertTrue(!husk.isAlive, "el intruso sigue en pie; intrusos ${game.battle.intruders.size}, objetivos ${guards.map { it.target?.type?.toShortString() }}")
+			helper.assertTrue(husk.lastHurtByMob is Defender, "no lo han derribado los aliados: ${husk.lastHurtByMob}")
+			helper.assertTrue(husk.id in game.intruders.seen, "no constaba como intruso")
+			game.stop(discard = true)
+			report(helper, "intrusoEnElCastillo", "derribado por los aliados")
+		}
+	}
+
+	/**
+	 * El mismo husk dentro de la zona, pero tras un muro de piedra sin paso (x 16, de lado a lado): es intruso, pero no se
+	 * llega a él andando. Los soldados no dejan su puesto para quedarse pegados al muro (revisión del bloque C).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun intrusoTrasElMuroNoSaca(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(16, y, z), Blocks.STONE.defaultBlockState(), 3)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(21, 1, z), game.battle) }
+		val husk = stillMonster(helper, origin, 13, 5)
+		var seenAt = -1L
+		helper.onEachTick {
+			if (seenAt < 0 && husk in game.battle.intruders) seenAt = helper.tick
+			if (guards.any { awayFromPost(it) > 2.5 }) helper.fail("han dejado el puesto: ${guards.map { "%.1f".format(awayFromPost(it)) }}")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(seenAt >= 0 && helper.tick - seenAt >= 100, "intruso visto en el tick $seenAt")
+			helper.assertTrue(husk.isAlive && guards.none { it.target === husk }, "van a por él: ${guards.map { it.target?.type?.toShortString() }}")
+			game.stop(discard = true)
+			report(helper, "intrusoTrasElMuroNoSaca", "intruso tras el muro 5 s sin que nadie deje su puesto")
+		}
+	}
+
+	/** Un invasor y un husk junto a los puestos: los soldados van antes a por el invasor (Bedrock: después de los invasores). */
+	@GameTest(structure = ARENA, maxTicks = 800, maxAttempts = 5, requiredSuccesses = 5)
+	fun intrusoDespuesDeInvasores(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(21, 1, z), game.battle) }
+		var husk: Mob? = null
+		var invader: SiegeUnit? = null
+		var invaderDiedAt = -1L
+		var huskDiedAt = -1L
+		helper.onEachTick {
+			// Los dos a la vez, ya en la oleada: el husk antes estaría solo y sería lo lógico ir a por él.
+			if (invader == null && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty()) {
+				invader = game.spawnAt("invader_soldier", Vec3(origin.x + 17.5, origin.y + 1.0, origin.z + 3.5))?.also { it.isNoAi = true }
+				husk = stillMonster(helper, origin, 17, 7)
+			}
+			val i = invader ?: return@onEachTick
+			val husk = husk!!
+			if (invaderDiedAt < 0 && !i.isAlive) invaderDiedAt = helper.tick
+			if (huskDiedAt < 0 && !husk.isAlive) huskDiedAt = helper.tick
+			if (i.isAlive && guards.any { it.target === husk }) helper.fail("van a por el intruso con un invasor al lado")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(invaderDiedAt >= 0 && huskDiedAt >= 0, "invasor caído en $invaderDiedAt, intruso en $huskDiedAt")
+			helper.assertTrue(huskDiedAt >= invaderDiedAt, "el intruso cayó antes que el invasor")
+			game.stop(discard = true)
+			report(helper, "intrusoDespuesDeInvasores", "invasor en el tick $invaderDiedAt, intruso en el $huskDiedAt")
+		}
+	}
+
+	/**
+	 * Un husk fuera del castillo (11, 1), a 8 bloques de los puestos (x 18), sin herir a nadie: no es intruso y nadie va a por
+	 * él en 4 s. Cuando hiere al jugador, pasa a serlo y lo derriban.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 700, maxAttempts = 5, requiredSuccesses = 5)
+	fun monstruoQueHiereEsIntruso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		val husk = stillMonster(helper, origin, 11, 1)
+		val zone = dev.limbers.bastion.core.map.BaseZone.of(game.map)!!
+		helper.assertTrue(!zone.inside(husk.x, husk.y, husk.z), "el husk está dentro de la zona")
+		val player = helper.makeMockServerPlayerInLevel().also {
+			it.connection.handleAcceptPlayerLoad(ServerboundPlayerLoadedPacket())
+			it.setPos(origin.x + 10.5, origin.y + 1.0, origin.z + 1.5)
+			// El jugador simulado está en creativo: sin esto, el golpe no le haría nada y no contaría.
+			it.abilities.invulnerable = false
+		}
+		var hurtAt = -1L
+		helper.onEachTick {
+			if (hurtAt < 0) {
+				if (guards.any { it.target === husk }) helper.fail("van a por un monstruo de fuera que no ha herido a nadie")
+				if (helper.tick >= 80) {
+					helper.assertTrue(game.battle.intruders.isEmpty(), "intrusos: ${game.battle.intruders.size}")
+					val before = player.health
+					player.hurtServer(helper.level, helper.level.damageSources().mobAttack(husk), 1f)
+					helper.assertTrue(player.health < before, "el golpe no ha herido al jugador")
+					hurtAt = helper.tick
+				}
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(hurtAt >= 0, "aún no ha herido al jugador")
+			helper.assertTrue(!husk.isAlive && husk.lastHurtByMob is Defender, "sigue en pie (intrusos ${game.battle.intruders.size})")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "monstruoQueHiereEsIntruso", "ignorado hasta herir al jugador; derribado ${helper.tick - hurtAt} ticks después")
 		}
 	}
 

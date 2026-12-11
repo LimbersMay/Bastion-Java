@@ -39,6 +39,18 @@ final de cada bloque. Al final de cada uno, Limbers lo juega.
 - **En Java los aliados no se curan en el descanso.** En Bedrock, el descanso curaba a los vivos y reponía a los
   caídos del mapa (`siegeManager.restoreAllies`). Aquí no se hace ni lo uno ni lo otro, y los refuerzos son lo único
   que repone. Con la moral se nota más: un grupo que acaba la oleada 1 herido empieza la 2 ya «castigado». Es una
-  decisión suya (cambia cómo se juega); de momento no se toca.
+  decisión suya (cambia cómo se juega); de momento no se toca. **Hecho el 2026-12-10** (Limbers: «aplica tus
+  recomendaciones»): los vivos se curan del todo al empezar el descanso, como en Bedrock; los caídos no se reponen,
+  porque ya lo hacen los refuerzos (`SiegeGame.healAllies`, GameTest `aliadosSeCuranEnElDescanso`).
 - **El último reducto de los tiradores** (Bedrock: si solo quedan arqueros y pirómanos en lo alto y nadie llega, bajan
   al patio) no se porta: en Java la red de seguridad de la oleada (`WaveStall`) ya retira a los invasores atascados.
+
+## Cómo quedó (2026-12-10)
+
+- **A, la moral:** hecho ([moral.md](moral.md)).
+- **B, las órdenes y el cuerno:** hecho ([ordenes-y-cuerno.md](ordenes-y-cuerno.md)).
+- **C, los intrusos:** hecho tras comprobar en Stonehill que hacía falta ([intrusos.md](intrusos.md)).
+- **D, la bolita:** medida y **no hizo falta**. Java, sin grupos, ya pelea como Bedrock con la reserva
+  ([bolita.md](bolita.md)).
+- La revisión de cada bloque la hizo un workflow de varios agentes, no Astra.
+- Queda la medida de rendimiento con el PC despejado y que Limbers lo juegue todo.

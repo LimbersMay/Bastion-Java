@@ -94,8 +94,21 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	 */
 	fun anchor(): BlockPos? = escort?.blockPosition() ?: if (hunting) null else post
 
-	/** El escolta pelea con quien esté a 10 bloques de su jugador (Bedrock, `GUARD_RANGE`); si no, a su radio. */
-	fun anchorRadius(): Double = if (escort != null) Rescue.GUARD_RANGE else postRadius
+	/**
+	 * El escolta pelea con quien esté a 10 bloques de su jugador (Bedrock, `GUARD_RANGE`); si no, a su radio, o a
+	 * [intruderRadius] si su objetivo es un monstruo del juego (docs/planes/intrusos.md).
+	 */
+	fun anchorRadius(): Double = when {
+		escort != null -> Rescue.GUARD_RANGE
+		target.let { it != null && it !is SiegeUnit } -> intruderRadius()
+		else -> postRadius
+	}
+
+	/**
+	 * Hasta dónde de lo que defiende va a por un monstruo del juego dentro del castillo: 16 bloques de su puesto, la
+	 * «Defensa» de Bedrock (con los invasores, su radio). El escolta, a 10 de su jugador.
+	 */
+	fun intruderRadius(): Double = if (escort != null) Rescue.GUARD_RANGE else maxOf(postRadius, INTRUDER_RADIUS)
 
 	/** A dónde vuelve cuando no pelea: el escolta, a ningún sitio (le sigue `EscortGoal`); en la salida, a su espera. */
 	private fun home(): BlockPos? = if (escort != null) null else if (hunting) huntSpot ?: post else post
@@ -135,6 +148,9 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 
 	companion object {
 		private val CARRIES_PLANKS: EntityDataAccessor<Boolean> = SynchedEntityData.defineId(Defender::class.java, EntityDataSerializers.BOOLEAN)
+
+		/** Hasta dónde de su puesto va a por un monstruo del juego dentro del castillo (docs/planes/intrusos.md). */
+		const val INTRUDER_RADIUS = 16.0
 
 		/** Pelea con quien esté a 3 bloques o menos de su puesto. */
 		const val POST_RADIUS = 3.0

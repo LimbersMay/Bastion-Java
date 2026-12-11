@@ -106,6 +106,10 @@ class SiegeGame(
 	lateinit var horns: HornEscorts
 		private set
 
+	/** Los monstruos del juego en el castillo (docs/planes/intrusos.md). */
+	lateinit var intruders: Intruders
+		private set
+
 	/** Los campos de flujo llevan a la torre: la línea ha caído hasta ella en esta oleada. */
 	private var flowToKeep = false
 
@@ -196,6 +200,7 @@ class SiegeGame(
 		lines = DefenseLines(level, map, battle, POST_RADIUS, ::goodSpawn).also { it.onLineChanged = ::lineChanged }
 		orders = AllyOrders(map, battle, ::goodSpawn)
 		horns = HornEscorts(level, map, battle, orders, lines)
+		intruders = Intruders(level, map, battle)
 		keepLoaded(box)
 		preparing = true
 	}
@@ -286,6 +291,8 @@ class SiegeGame(
 		ticks++
 		spawnAllies()
 		advanceFlow()
+		// Los monstruos no esperan a la oleada: se miran una vez por segundo en toda la partida.
+		if (ticks % 20 == 0L) intruders.tick(ticks)
 		apply(Siege.step(state, SiegeEvent.Tick(1), config))
 		if (state.phase == Phase.WAVE) {
 			spawnDue()
@@ -343,6 +350,7 @@ class SiegeGame(
 		// Sin escoltas ni cazadores: las unidades que se quedan en el mundo vuelven a lo suyo.
 		horns.dismissAll(tell = false)
 		orders.endWave()
+		intruders.clear()
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
 		if (discard) units.forEach { it.discard() }
@@ -371,9 +379,26 @@ class SiegeGame(
 				horns.dismissAll()
 				if (orders.endWave()) tellAll("§7No queda ningún invasor: los aliados vuelven al castillo.")
 				lines.recall()
+				healAllies()
 				startRepairs()
 			} else if (before == Phase.INTERMISSION) endRepairs()
 		}
+	}
+
+	/**
+	 * Al empezar el descanso, los aliados vivos se curan del todo: el `restoreAllies` de Bedrock (`siegeManager.ts`,
+	 * `healAlly` pone la vida al máximo). Los caídos no se reponen aquí, como sí hacía Bedrock: en Java ya los cubren
+	 * los refuerzos (`reinforce`). Sin esto, los heridos de una oleada empezaban la siguiente cerca de replegarse.
+	 */
+	private fun healAllies(): Int {
+		var healed = 0
+		for (d in battle.defenders) {
+			if (!d.isAlive || d.health >= d.maxHealth) continue
+			d.health = d.maxHealth
+			healed++
+		}
+		if (healed > 0) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: descanso; se curan $healed aliados")
+		return healed
 	}
 
 	private fun startWave(index: Int) {

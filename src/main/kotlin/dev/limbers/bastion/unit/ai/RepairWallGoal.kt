@@ -124,6 +124,12 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 				if (guard.tickCount % WAIT_CHECK_TICKS == 0) choose(job, except = at, skipClosing = !job.canClose())
 				return
 			}
+			// El de fuera puede haber ganado apoyo (o salido de los inalcanzables) desde que se eligió este: otro bloque.
+			if (outerPending(job, hole, claimedByOthers())) {
+				release()
+				if (!pick(except = at)) restUntil = guard.tickCount + IDLE_TICKS
+				return
+			}
 			if (!job.walls.mend(at, guard)) return
 			// El bloque nuevo es una cara más a la que pegar sus vecinos: los que no se veían, se vuelven a mirar.
 			for (d in Direction.entries) job.unreachable.remove(at.relative(d))
@@ -205,11 +211,12 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 	}
 
 	private fun choose(job: WallRepairJob, except: BlockPos?, skipClosing: Boolean): Boolean {
-		val taken = guard.battle?.defenders?.mapNotNullTo(HashSet()) { d -> d.repairClaim.takeIf { d !== guard } }.orEmpty()
+		val taken = claimedByOthers()
 		for (hole in job.walls.holes()) {
 			val at = hole.at
 			if (at == except || at in job.unreachable || at in taken || !supported(at)) continue
 			if (skipClosing && job.walls.wouldClose(at)) continue
+			if (outerPending(job, hole, taken)) continue
 			val feet = standFor(hole, job.badSpots)
 			if (feet == null) {
 				job.unreachable.add(at)
@@ -225,6 +232,22 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 		}
 		return false
 	}
+
+	/**
+	 * De fuera hacia dentro también entre soldados: el bloque de fuera de la columna de `hole` (`WallRepair.behind`)
+	 * falta aún y alguien podrá ponerlo, así que poner `hole` ahora lo emparedaría. Podrá ponerlo si tiene a qué pegarse
+	 * o lo tendrá (un vecino que otro ya tiene cogido), y no consta como inalcanzable. Si nunca podrá, no se espera por
+	 * él: la puerta se quedaría abierta.
+	 */
+	private fun outerPending(job: WallRepairJob, hole: GateWalls.Hole, taken: Set<BlockPos>): Boolean {
+		val back = WallRepair.behind(Cell(hole.at.x, hole.at.y, hole.at.z), hole.box, WallRepair.insideHigh(hole.box, hole.gate.outside))
+			?.let { BlockPos(it.x, it.y, it.z) } ?: return false
+		if (back in job.unreachable || !job.walls.stillMissing(GateWalls.Hole(hole.gate, hole.box, back))) return false
+		return supported(back) || Direction.entries.any { back.relative(it) in taken }
+	}
+
+	private fun claimedByOthers(): Set<BlockPos> =
+		guard.battle?.defenders?.mapNotNullTo(HashSet()) { d -> d.repairClaim.takeIf { d !== guard } }.orEmpty()
 
 	/** La casilla de pie desde la que se pone ese bloque (`WallRepair.standSpots`): con suelo, sitio y el bloque a la vista. */
 	private fun standFor(hole: GateWalls.Hole, badSpots: Set<BlockPos>): BlockPos? {

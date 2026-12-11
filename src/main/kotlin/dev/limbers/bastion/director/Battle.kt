@@ -23,6 +23,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents
 import net.minecraft.core.BlockPos
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.player.Player
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -105,6 +106,30 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 
 	val invaders = ArrayList<Invader>()
 	val defenders = ArrayList<Defender>()
+
+	/**
+	 * Los monstruos del juego que los aliados deben ir a buscar (docs/planes/intrusos.md): los de dentro del castillo y los
+	 * que han herido a un jugador. Los pone la partida (`game.Intruders`) una vez por segundo; siempre después de los
+	 * invasores. Al cambiar la lista se olvida a qué intrusos se llegaba andando: se vuelve a mirar cada segundo.
+	 */
+	var intruders: List<Mob> = emptyList()
+		set(value) {
+			field = value
+			intruderWalks.clear()
+		}
+
+	/**
+	 * Si el aliado llega andando al intruso, por par (aliado, intruso), hasta que cambie la lista. Un monstruo al otro lado
+	 * del muro está en la zona del castillo pero no se llega a él: sin esto, el soldado dejaba su puesto y se quedaba
+	 * pegado al muro (revisión del bloque C).
+	 */
+	private val intruderWalks = HashMap<Long, Boolean>()
+
+	/** El aliado llega andando hasta el intruso: una ruta completa del buscador del juego, como la salida de la guardia. */
+	internal fun walksTo(u: Defender, intruder: Mob): Boolean =
+		intruderWalks.getOrPut((u.id.toLong() shl 32) or (intruder.id.toLong() and 0xffffffffL)) {
+			u.navigation.createPath(intruder, 0)?.canReach() == true
+		}
 
 	internal val invaderGrid = SpatialGrid<Invader>(GRID_CELL)
 	internal val defenderGrid = SpatialGrid<Defender>(GRID_CELL)
@@ -220,6 +245,9 @@ object BattleDirector {
 
 	/** Cada unidad revisa su objetivo una vez cada tantos ticks. */
 	const val RETARGET_TICKS = 10
+
+	/** Intrusos más cercanos a los que se busca ruta por aliado y segundo, como mucho: cada ruta cuesta. */
+	const val INTRUDER_PATH_CHECKS = 2
 
 	fun start(battle: Battle) {
 		battles.add(battle)
@@ -359,6 +387,41 @@ object BattleDirector {
 			?: nearestPlayer(b.level.players(), u.x, u.z) { reachable(u, it) && u.sensing.hasLineOfSight(it) }
 
 	/**
+	 * Enemigo de un aliado cuerpo a cuerpo en su puesto: el invasor más cercano a [ENGAGE_RADIUS] y a su altura. Si ese
+	 * invasor está fuera del radio de su puesto (no puede pelear con él desde allí), antes el intruso al que sí llega
+	 * (docs/planes/intrusos.md); si no hay ninguno, el invasor, como siempre (lo espera en su puesto).
+	 */
+	private fun meleeDefenderTarget(b: Battle, u: Defender): LivingEntity? {
+		val invader = b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
+		if (invader != null && b.nearPost(u, invader)) return invader
+		return intruderTarget(b, u) ?: invader
+	}
+
+	/**
+	 * Intruso para un aliado cuerpo a cuerpo sin invasor (docs/planes/intrusos.md): el más cercano a [ENGAGE_RADIUS], a su
+	 * altura, a [Defender.intruderRadius] de lo que defiende (su puesto, o su jugador si escolta) y al que llega andando
+	 * (`Battle.walksTo`; se miran los [INTRUDER_PATH_CHECKS] más cercanos). Sin ninguno, nadie.
+	 */
+	private fun intruderTarget(b: Battle, u: Defender): LivingEntity? {
+		if (b.intruders.isEmpty()) return null
+		val anchor = u.anchor()
+		val r = u.intruderRadius()
+		return b.intruders.asSequence()
+			.filter { it.isAlive && reachable(u, it) && hypot(it.x - u.x, it.z - u.z) <= ENGAGE_RADIUS }
+			.filter { anchor == null || it.distanceToSqr(anchor.x + 0.5, anchor.y.toDouble(), anchor.z + 0.5) <= r * r }
+			.sortedBy { u.distanceToSqr(it) }
+			.take(INTRUDER_PATH_CHECKS)
+			.firstOrNull { b.walksTo(u, it) }
+	}
+
+	/** Intruso para un tirador sin invasor: el más cercano con tiro limpio a su alcance. */
+	private fun intruderShot(b: Battle, u: SiegeUnit): LivingEntity? {
+		if (b.intruders.isEmpty()) return null
+		val radius = u.unit.ranged!!.radius(b.breached)
+		return b.intruders.filter { clearShot(u, it, radius) }.minByOrNull { u.distanceToSqr(it) }
+	}
+
+	/**
 	 * Enemigo del escolta del cuerno (docs/planes/ordenes-y-cuerno.md): el invasor más cercano a su jugador, a 10 bloques
 	 * de él y a su altura. Sin ninguno, ninguno: el escolta sigue a su jugador.
 	 */
@@ -458,10 +521,10 @@ object BattleDirector {
 				// El que vuelve de una salida no se para a pelear hasta llegar a su puesto, ni el que corre a replegarse.
 				u.target = if (chase != null && chase.isAlive) chase
 				else if (u.id in b.sortie.returning || u.fallBackTo != null) null
-				else if (u.unit.ranged != null) archerTarget(b, u, b.invaderGrid, players = false)
-				else if (escort != null) escortTarget(b, escort)
-				else if (u.hunting) huntTarget(b, u)
-				else b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
+				else if (u.unit.ranged != null) archerTarget(b, u, b.invaderGrid, players = false) ?: intruderShot(b, u)
+				else if (escort != null) escortTarget(b, escort) ?: intruderTarget(b, u)
+				else if (u.hunting) huntTarget(b, u) ?: intruderTarget(b, u)
+				else meleeDefenderTarget(b, u)
 			}
 		}
 

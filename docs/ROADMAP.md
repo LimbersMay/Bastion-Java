@@ -5,14 +5,23 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-10. **La Fase 5 está terminada, falta que Limbers la juegue** (rama
-`feature/fase-5-moral`, sobre `feature/arte-soldados`): ver abajo «Fase 5, bloques C y D», «bloque B» y «bloque A». Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+*Última actualización: 2026-12-11. **La Fase 5 está cerrada** (rama `feature/fase-5-moral`, sobre
+`feature/arte-soldados`, sin push): Limbers la jugó y se arregló lo que vio, con la revisión de cierre. **Pendiente:** la
+medida de rendimiento con el PC despejado (toda la Fase 5 sin medir: siempre había Chrome, Edge y Teams abiertos), y
+el push, el PR y la fusión cuando Limbers lo pida. **Siguiente:** la Fase 6 (agua) u otra cosa, cuando él lo decida.
+Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Cierre de la Fase 5 (2026-12-11).** Revisión de cierre con un workflow de 13 agentes (unos 860.000 tokens) sobre
+  todo lo de hoy: 6 fallos confirmados y arreglados, 1 descartado (detalle en los dos planes de abajo). También: la
+  reconexión del cliente de desarrollo (`client/DevReconnect.kt`): tras cada cambio se reinicia solo el servidor y el
+  cliente vuelve a entrar solo (regla nueva en AGENTS.md). 71 GameTests, 5 pasadas en verde. Sin medir: el PC no
+  estaba despejado.
 
 - **El cuerno, los objetos y a quién atacan los invasores (2026-12-11), al jugarlo Limbers.** Los objetos de las
   órdenes se dan a todos al empezar, no se pierden al morir y vuelven al reaparecer. Al cuerno de la mano acuden los 4
@@ -734,14 +743,19 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 
 - [x] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita»: medido, no hace falta (bloque D,
       ver planes/bolita.md).
-- [x] Moral: repliegue al patio y a la torre (`moraleLogic`). Bloque A, ver planes/moral.md. Falta que Limbers lo juegue.
+- [x] Moral: repliegue al patio y a la torre (`moraleLogic`). Bloque A, ver planes/moral.md. Jugado: la torre por pisos y
+      los replegados contra los de dentro del castillo (planes/torre-por-pisos.md, planes/replegados-defienden-el-castillo.md).
 - [x] Postura y puestos de defensa (`stanceLogic`, `postLogic`): los puestos desde la Fase 3; la postura no hace falta
       (bloque B, ver planes/ordenes-y-cuerno.md).
-- [x] Órdenes al ejército con objetos en la mano: retirada, salida y defender. Bloque B. Falta que Limbers lo juegue.
-- [x] Cuerno de rescate y escolta (`rescueLogic`). Bloque B. Falta que Limbers lo juegue.
-- [x] Monstruos del juego dentro del castillo (`intruderLogic`). Bloque C, ver planes/intrusos.md. Falta que Limbers
-      lo juegue.
+- [x] Órdenes al ejército con objetos en la mano: retirada, salida y defender. Bloque B. Jugado: los objetos, siempre a
+      mano.
+- [x] Cuerno de rescate y escolta (`rescueLogic`). Bloque B. Jugado: al cuerno de la mano acuden los 4 más cercanos
+      (decisión de Limbers del 2026-12-11).
+- [x] Monstruos del juego dentro del castillo (`intruderLogic`). Bloque C, ver planes/intrusos.md.
 - [x] Los aliados se curan en el descanso (`restoreAllies` de Bedrock, sin reponer a los caídos).
+
+**Cerrada el 2026-12-11.** Falta medirla con el PC despejado. Apuntado para después: la caja del campo de andar no cubre
+el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del muro, junto a las escaleras de mano.
 
 ### Fase 6: agua
 

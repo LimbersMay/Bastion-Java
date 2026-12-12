@@ -100,6 +100,12 @@ class HornEscorts(
 
 	/** El jugador toca el cuerno de la mano: llama a su escolta, la completa o, agachado, la despide. */
 	fun call(player: Player) {
+		// Como el cuerno automático: solo para quien puede recibir ayuda. Si no, sacaba a 4 de su pelea y el siguiente
+		// repaso (en un segundo) los soltaba (revisión de cierre de la Fase 5).
+		if (!eligible(player)) {
+			tell(player, "§7El cuerno solo llama a tu escolta si estás en el mapa y en supervivencia o aventura.")
+			return
+		}
 		when (val r = escorts.call(player.uuid, point(player), player.isShiftKeyDown, hornCandidates(), ::alive)) {
 			is Escorts.Call.Dismissed -> {
 				r.ids.forEach(::release)

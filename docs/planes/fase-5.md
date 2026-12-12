@@ -2,6 +2,9 @@
 
 *2026-12-09. Plan de la fase entera; cada bloque tiene su plan detallado aparte cuando empieza.*
 
+**Cerrada el 2026-12-11**, tras jugarla Limbers: torre-por-pisos.md, replegados-defienden-el-castillo.md y la sección
+«Después» de ordenes-y-cuerno.md. Falta la medida de rendimiento con el PC despejado.
+
 La Fase 5 del [ROADMAP](../ROADMAP.md) son seis puntos que en Bedrock eran su Fase 3. La regla de
 [PORTAR-DESDE-BEDROCK.md](../PORTAR-DESDE-BEDROCK.md) es **probar antes de portar**: cada punto, solo si en Java hace
 falta. Leído el código de Java y de Bedrock, los seis no están en la misma situación:

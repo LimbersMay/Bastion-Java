@@ -73,6 +73,14 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 */
 	fun inCastle(unit: SiegeUnit): Boolean = castle?.let { reaches(it, unit) } == true && reaches(flow, unit)
 
+	/**
+	 * En el hueco de un tramo del muro de la puerta (la brecha) y al alcance del campo de andar. El interior del castillo
+	 * se calculó con el muro en pie, así que el hueco no cuenta como dentro: quien persigue a uno de dentro no lo suelta
+	 * ahí (si no, con cada golpe que lo devolvía al hueco, el replegado se daba la vuelta y recibía sin responder).
+	 */
+	fun inBreach(unit: SiegeUnit): Boolean =
+		walls?.contains(floor(unit.x).toInt(), floor(unit.y + 0.01).toInt(), floor(unit.z).toInt()) == true && reaches(flow, unit)
+
 	/** Quién se entera de que ha cambiado un bloque (la partida, para poner al día sus campos por zonas). */
 	var onBlockChanged: ((BlockPos) -> Unit)? = null
 
@@ -378,10 +386,15 @@ object BattleDirector {
 		val ally = b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) && u.sensing.hasLineOfSight(it) }
 			?: b.defenderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
 		val player = nearestPlayer(b, u) ?: return ally
+		if (ally == null) return player
 		// El más cercano de los dos, como en Bedrock (`nearest_attackable_target` con aliados y jugadores en los mismos
-		// filtros). Antes el jugador solo contaba sin ningún aliado a 16 bloques, y los invasores ni lo miraban.
-		if (ally == null || hypot(player.x - u.x, player.z - u.z) < hypot(ally.x - u.x, ally.z - u.z)) return player
-		return ally
+		// filtros). Antes el jugador solo contaba sin ningún aliado a 16 bloques, y los invasores ni lo miraban. Pero el
+		// que se ve va antes que el tapado, como entre aliados: si no, un jugador tras el muro le quitaba la pelea que
+		// tenía delante (revisión de cierre de la Fase 5).
+		val allySeen = u.sensing.hasLineOfSight(ally)
+		val playerSeen = u.sensing.hasLineOfSight(player)
+		if (allySeen != playerSeen) return if (allySeen) ally else player
+		return if (hypot(player.x - u.x, player.z - u.z) < hypot(ally.x - u.x, ally.z - u.z)) player else ally
 	}
 
 	/**

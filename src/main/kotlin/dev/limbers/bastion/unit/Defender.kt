@@ -112,7 +112,9 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	 */
 	private fun chasesInCastle(): Boolean {
 		val t = target as? Invader ?: return false
-		return layer != Layer.FIELD && battle?.inCastle(t) == true
+		val b = battle ?: return false
+		// En el hueco de la brecha también: no se suelta al que un golpe devuelve al muro (`Battle.inBreach`).
+		return layer != Layer.FIELD && (b.inCastle(t) || b.inBreach(t))
 	}
 
 	/**

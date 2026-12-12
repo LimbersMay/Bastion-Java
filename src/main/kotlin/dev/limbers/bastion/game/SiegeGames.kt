@@ -22,6 +22,9 @@ import dev.limbers.bastion.core.map.Pos
 object SiegeGames {
 	private val games = ArrayList<SiegeGame>()
 
+	/** Jugadores a los que se les quitaron los objetos de las órdenes al recibir un golpe mortal (ver `register`). */
+	private val stripped = HashSet<java.util.UUID>()
+
 	/**
 	 * Ticket de carga de las partidas: mantiene cargados sus chunks con las criaturas en marcha (como `/forceload`),
 	 * pero no se guarda con el mundo.
@@ -45,6 +48,10 @@ object SiegeGames {
 			TicketType(0L, TicketType.FLAG_LOADING or TicketType.FLAG_SIMULATION or TicketType.FLAG_KEEP_DIMENSION_ACTIVE))
 		ServerTickEvents.END_LEVEL_TICK.register { level ->
 			for (game in games.toList()) if (game.level === level) game.tick()
+			if (stripped.isNotEmpty()) for (p in level.players()) if (p.uuid in stripped && p.isAlive && !p.isDeadOrDying) {
+				stripped.remove(p.uuid)
+				OrderItems.give(p, level)
+			}
 			games.removeIf { it.finished }
 		}
 		// Daño de verdad entre los de una partida (o de uno de ellos a un jugador, o de un jugador a uno de ellos): es
@@ -65,13 +72,16 @@ object SiegeGames {
 			if (entity is ServerPlayer) games.filter { it.level === entity.level() }.forEach { it.playerDied(entity.blockPosition()) }
 		}
 		// Los objetos de las órdenes siempre a mano mientras haya partida (Limbers, 2026-12-11): al morir no se caen al
-		// suelo (se quitan antes), y al reaparecer o al entrar en el servidor se dan otra vez.
+		// suelo (se quitan antes), y al reaparecer o al entrar en el servidor se dan otra vez. ALLOW_DEATH llega antes
+		// del tótem de la inmortalidad: a quien se le quitan se le apunta, y si al final del tick sigue vivo (el tótem lo
+		// ha salvado) se le devuelven (revisión de cierre de la Fase 5).
 		ServerLivingEntityEvents.ALLOW_DEATH.register { entity, _, _ ->
-			if (entity is ServerPlayer && inLevel(entity.level()) != null) OrderItems.strip(entity)
+			if (entity is ServerPlayer && games.isNotEmpty() && OrderItems.strip(entity) > 0) stripped.add(entity.uuid)
 			true
 		}
 		ServerPlayerEvents.AFTER_RESPAWN.register { _, player, _ ->
-			inLevel(player.level())?.let { OrderItems.give(player, player.level()) }
+			// También si reaparece en otra dimensión (un ancla de reaparición): se le quitaron al morir en la partida.
+			if (stripped.remove(player.uuid) || inLevel(player.level()) != null) OrderItems.give(player, player.level())
 		}
 		ServerPlayConnectionEvents.JOIN.register { handler, _, _ ->
 			val player = handler.player

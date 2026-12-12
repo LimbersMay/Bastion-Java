@@ -212,3 +212,19 @@ viene nadie por mí y los enemigos ni me atacan». Y que los objetos estén siem
   estar en creativo, y a ese no se le ataca.
 - **En el descanso el cuerno no sirve**, a propósito: la escolta dura hasta el fin de la oleada, y en el descanso no
   quedan invasores. Así se le explicó.
+
+**Revisión de cierre de la Fase 5** (workflow de 13 agentes; ver también replegados-defienden-el-castillo.md). Fallos
+confirmados y arreglados de esta parte:
+
+1. **Un jugador tapado le ganaba a un aliado a la vista.** El invasor elegía al jugador más cercano aunque estuviera
+   tras el muro, y dejaba la pelea que tenía delante. Ahora el que se ve va antes, y entre dos iguales, el más cercano.
+2. **El tótem de la inmortalidad.** Los objetos se quitan en `ALLOW_DEATH`, que llega antes del tótem. Si el tótem lo
+   salvaba, se quedaba sin ellos. Ahora se apunta a quién se le quitaron y, si al final del tick sigue vivo, se le
+   devuelven. También se le dan al reaparecer en otra dimensión.
+3. **El cuerno desde fuera del mapa o en creativo** sacaba a 4 de su pelea, y el repaso del segundo siguiente los
+   soltaba. Ahora el cuerno de la mano pide lo mismo que el automático: estar en el mapa y en supervivencia o aventura.
+4. **La reconexión de desarrollo** (`client/DevReconnect.kt`) tenía dos fallos.
+   - Con dos clientes con el mismo nombre se echaban uno a otro sin fin. Ahora se rinde si lo echan 5 veces seguidas
+     nada más entrar.
+   - Al salir a mano no olvidaba el servidor, y una conexión fallida a otro te devolvía a localhost. Ahora lo olvida al
+     volver al menú o a la lista de servidores.

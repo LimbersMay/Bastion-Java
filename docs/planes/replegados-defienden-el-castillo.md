@@ -73,6 +73,20 @@ Lo de la puerta no cambia: los que siguen en su puesto de la puerta pelean a su 
     la red de seguridad lo retira. En el descanso se reparan los 6 bloques y la puerta se cierra a los 14 s. Los 9
     cuerpo a cuerpo vuelven a la puerta, sin avisos de «Andar».
 
+## Revisión de cierre de la Fase 5
+
+Un workflow de 13 agentes (unos 860.000 tokens) revisó todo lo de 2026-12-11: esto, el cuerno, los objetos, a quién
+atacan los invasores y la reconexión. Se confirmaron 6 fallos y se descartó 1. Los de esta pieza:
+
+- **El hueco de la brecha contaba como fuera.** El interior se calculó con el muro en pie, así que el invasor que un golpe
+  devolvía al hueco dejaba de estar dentro, y el replegado lo soltaba, se daba la vuelta y recibía sin responder.
+  Ahora, quien ya persigue no suelta al que está en el hueco del muro (`Battle.inBreach`). Para elegir objetivo sigue
+  contando solo el interior, así que no salen a por los de fuera.
+- **Descartado:** que la persecución con el buscador del juego deje al aliado en un callejón de la torre. El objetivo se
+  mueve por el campo, y en cuanto sale del castillo el aliado vuelve con `WalkTo`.
+
+Los otros 5 están en [ordenes-y-cuerno.md](ordenes-y-cuerno.md), «Después», y en la reconexión (`DevReconnect`).
+
 ## Lo que queda
 
 - **La caja del campo de andar no cubre todo el castillo de Stonehill.** El patio sigue al oeste de x -337, y la caja

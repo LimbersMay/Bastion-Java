@@ -38,6 +38,11 @@ data class MapDef(
 	val invaderSpawns: List<Pos>,
 	/** Otros frentes: parte de los soldados sale por aquí y se abre paso picando. Requiere `digZones`. */
 	val flankSpawns: List<Pos> = emptyList(),
+	/**
+	 * Dónde salen los grupos que cruzan en barco (`UnitCount.boat`; docs/planes/old-fallen-castle.md): en la orilla, junto
+	 * al agua. Vacío: salen donde los demás (`invaderSpawns`).
+	 */
+	val boatSpawns: List<Pos> = emptyList(),
 	/** Donde los invasores pueden picar (regla de Limbers: solo en la zona del castillo, ni puentes ni orillas). */
 	val digZones: List<BlockBox> = emptyList(),
 	/** Puestos de defensa: cada aliado ocupa uno con la orden de retirada. */
@@ -72,6 +77,7 @@ data class MapDef(
 		allies.forEachIndexed { i, a -> add("allies[$i] (${a.unit})" to a.at) }
 		add("invaderSpawns", invaderSpawns)
 		add("flankSpawns", flankSpawns)
+		add("boatSpawns", boatSpawns)
 		defensePosts.forEachIndexed { i, p -> add("defensePosts[$i] (${p.kind.name.lowercase()})" to p.at) }
 		add("rallyPoints", rallyPoints)
 		add("keep", keep)
@@ -144,8 +150,9 @@ data class Replace(val from: Pos, val to: Pos, val blocks: List<String>) {
 
 /**
  * Un grupo de unidades iguales. `ladders`: tramos de escalera de mano que lleva cada una (solo sirven a los invasores
- * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno. `boat`: cada una
- * lleva un barco para cruzar el agua (docs/planes/barcos.md); de momento, solo los cuerpo a cuerpo.
+ * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno. `boat`: cruzan el
+ * agua en barco (docs/planes/barcos.md): cada cuerpo a cuerpo lleva el suyo y lo rema; los arqueros y magos van de
+ * pasajeros en el de un soldado (docs/planes/pasajeros.md).
  */
 @Serializable
 data class UnitCount(val unit: String, val count: Int, val ladders: Int = 0, val boat: Boolean = false)

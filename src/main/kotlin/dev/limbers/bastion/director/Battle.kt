@@ -57,6 +57,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 */
 	var boatFlow: FlowField? = null
 
+	/**
+	 * El de los pasajeros (docs/planes/pasajeros.md): andar y cruzar en barco, sin picar ni escaleras, que no saben hacer.
+	 * Lo siguen los arqueros y magos que cruzan en barco, si llega a donde están. Nulo: ninguno cruza.
+	 */
+	var passengerFlow: FlowField? = null
+
 	/** Los barcos que han puesto los invasores en el agua: se quitan al acabar la partida. */
 	val boats = ArrayList<AbstractBoat>()
 
@@ -118,8 +124,10 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	/** El campo que sigue esa unidad: el de asalto si pica y trepa (con escaleras, si las lleva); si no, el de andar. */
 	fun flowFor(unit: SiegeUnit): FlowField = when {
 		unit !is Invader -> flow
-		// Quien lleva barco, o ya ha cruzado en uno: el de los barcos, que también le lleva a pie desde la otra orilla.
-		(unit.boat || unit.rowed) && boatFlow != null -> boatFlow!!
+		// Quien lleva barco, o ya ha cruzado en uno: el de los barcos, que también le lleva a pie desde la otra orilla. El
+		// arquero o el mago, el de los pasajeros, si le llega (con la puerta cerrada no llega: entonces, lo de siempre).
+		(unit.boat || unit.rowed) && unit.hasAssault && boatFlow != null -> boatFlow!!
+		(unit.boat || unit.rowed) && !unit.hasAssault && passengerFlow?.let { reaches(it, unit) } == true -> passengerFlow!!
 		// Quien no pica ni trepa: el de andar si llega hasta él (puerta abierta); si no, el de acercarse a la puerta.
 		!unit.hasAssault -> approachFlow?.takeUnless { reaches(flow, unit) } ?: flow
 		unit.ladders > 0 && !unit.ladderFieldFailed -> ladderFlow ?: assaultFlow ?: flow

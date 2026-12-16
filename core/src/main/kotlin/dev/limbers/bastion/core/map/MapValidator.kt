@@ -51,7 +51,6 @@ object MapValidator {
 		fun ladders(label: String, g: UnitCount) {
 			if (g.ladders !in 0..MAX_LADDERS) err("$label.ladders: de 0 a $MAX_LADDERS (es ${g.ladders})")
 			else if (g.ladders > 0 && Units.byId(g.unit)?.role != Role.MELEE) err("$label.ladders: «${g.unit}» no pone escaleras (solo los que pelean cuerpo a cuerpo)")
-			if (g.boat && Units.byId(g.unit)?.role != Role.MELEE) err("$label.boat: «${g.unit}» no rema (de momento, solo los que pelean cuerpo a cuerpo)")
 		}
 
 		if (map.gates.isEmpty()) err("gates: hace falta al menos una puerta")
@@ -89,6 +88,9 @@ object MapValidator {
 		points("playerSpawns", map.playerSpawns, required = true)
 		points("invaderSpawns", map.invaderSpawns, required = true)
 		points("flankSpawns", map.flankSpawns)
+		points("boatSpawns", map.boatSpawns)
+		if (map.boatSpawns.isNotEmpty() && (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).none { it.boat })
+			err("boatSpawns: ningún grupo lleva barco (boat), así que nadie sale de ahí")
 		if (map.flankSpawns.isNotEmpty() && map.digZones.isEmpty()) err("flankSpawns: requiere digZones, o esas unidades no tienen por dónde abrirse paso")
 		map.digZones.forEachIndexed { i, z ->
 			point("digZones[$i].from", z.from)

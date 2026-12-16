@@ -144,8 +144,11 @@ class SiegeGame(
 	/** Los tramos de escalera de mano del invasor que más lleva en este mapa (0: nadie lleva). */
 	private val ladderKit: Int = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).maxOfOrNull { it.ladders } ?: 0
 
-	/** Si algún invasor del mapa lleva barco: entonces hay campo de los barcos (`Battle.boatFlow`). */
-	private val boatKit: Boolean = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).any { it.boat }
+	/** Si algún cuerpo a cuerpo del mapa lleva barco: entonces hay campo de los barcos (`Battle.boatFlow`). */
+	private val boatKit: Boolean = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).any { it.boat && Units.byId(it.unit)?.role == Role.MELEE }
+
+	/** Si algún arquero o mago cruza de pasajero: entonces hay campo de los pasajeros (`Battle.passengerFlow`). */
+	private val passengerKit: Boolean = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).any { it.boat && Units.byId(it.unit)?.role != Role.MELEE }
 
 	/**
 	 * Un campo de asalto de la partida (`FlowGraph`) y lo que lleva gastado su cálculo. `publish` lo entrega a la
@@ -570,7 +573,9 @@ class SiegeGame(
 		val gate = map.gates.firstOrNull()
 		spawnCells.clear()
 		for ((_, order) in due) {
-			val at = spawnPoint(map.invaderSpawns[order.pointIndex])
+			// Los que cruzan en barco salen en la orilla, si el mapa la tiene.
+			val points = if (order.boat && map.boatSpawns.isNotEmpty()) map.boatSpawns else map.invaderSpawns
+			val at = spawnPoint(points[order.pointIndex % points.size])
 			val invader = spawn(order.unit, at) as? Invader ?: continue
 			if (breachOrders.remove(order)) breachTroopSpawns.add(at)
 			if (!invader.hasAssault) {
@@ -583,8 +588,8 @@ class SiegeGame(
 				invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
 				invader.digArea = ::canDig
 				invader.ladders = order.ladders
-				invader.boat = order.boat
 			}
+			invader.boat = order.boat
 			invaderSpawnTicks.add(ticks)
 		}
 	}
@@ -873,11 +878,11 @@ class SiegeGame(
 	 * o alguien lleva escaleras: si no, serían iguales que el de andar.
 	 */
 	private fun startAssaultFlow() {
-		if (digBoxes.isEmpty() && ladderKit == 0 && !boatKit) return
+		if (digBoxes.isEmpty() && ladderKit == 0 && !boatKit && !passengerKit) return
 		val box = flowBox()
 		val goals = flowGoals()
 		fun graph(ladders: Int, boats: Boolean = false) = FlowGraph(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE), ::canDig), ladders = ladders, boats = boats).also { g ->
-			for (p in map.invaderSpawns + map.flankSpawns) g.addSource(p.blockX, p.blockY, p.blockZ)
+			for (p in map.invaderSpawns + map.flankSpawns + map.boatSpawns) g.addSource(p.blockX, p.blockY, p.blockZ)
 		}
 		assaultFields.add(AssaultField("de asalto", graph(0)) { battle.assaultFlow = it })
 		// El campo de escaleras cuenta con media carga por escalera: así subir una muralla y bajar por el otro lado caben
@@ -886,6 +891,10 @@ class SiegeGame(
 		if (ladderHeight >= 2) assaultFields.add(AssaultField("de escaleras", graph(ladderHeight)) { battle.ladderFlow = it })
 		// El de los barcos cuenta también las escaleras, si las hay: quien desembarca al pie de una muralla puede subirla.
 		if (boatKit) assaultFields.add(AssaultField("de barcos", graph(if (ladderHeight >= 2) ladderHeight else 0, boats = true)) { battle.boatFlow = it })
+		// El de los pasajeros: sin picar en ningún sitio ni poner escaleras.
+		if (passengerKit) assaultFields.add(AssaultField("de pasajeros", FlowGraph(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE)) { _, _, _ -> false }, boats = true).also { g ->
+			for (p in map.invaderSpawns + map.flankSpawns + map.boatSpawns) g.addSource(p.blockX, p.blockY, p.blockZ)
+		}) { battle.passengerFlow = it })
 		battle.onBlockChanged = { pos -> for (f in assaultFields) f.graph.invalidate(pos.x, pos.y, pos.z) }
 		battle.onUnreached = { x, y, z -> for (f in assaultFields) f.graph.addSource(x, y, z) }
 		walls?.onChange = battle::blockChanged
@@ -973,7 +982,7 @@ class SiegeGame(
 
 	/** La zona del campo de flujo: los puntos del mapa con margen, dentro del área del mapa. */
 	private fun flowBox(): Box {
-		val points = map.invaderSpawns + map.rallyPoints + map.defensePosts.map { it.at } + map.keep +
+		val points = map.invaderSpawns + map.boatSpawns + map.rallyPoints + map.defensePosts.map { it.at } + map.keep +
 			map.gates.flatMap { listOf(it.outside, it.inside) }
 		val a = map.area
 		val box = Box(

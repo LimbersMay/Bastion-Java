@@ -2653,6 +2653,35 @@ class BastionGameTest {
 		}
 	}
 
+	/**
+	 * Pasajeros (docs/planes/pasajeros.md): 3 soldados con barco y 3 arqueros que cruzan de pasajeros, en el lago sin
+	 * rodeo. Los arqueros no ponen ningún barco: esperan en la orilla y suben a los de los soldados, que los esperan. Los 6
+	 * en tierra al otro lado en 40 s o menos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1000, maxAttempts = 5, requiredSuccesses = 5)
+	fun arquerosCruzanDePasajeros(helper: GameTestHelper) {
+		val origin = lakeArena(helper, bridge = false)
+		val map = testMap(origin, invaderSpawns = listOf(onLake(origin, 1, 3), onLake(origin, 1, 5), onLake(origin, 1, 7)), rally = onLake(origin, 20, 5, high = true),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3, boat = true), UnitCount("invader_archer", 3, boat = true)), batchSize = 6, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		watchNoTeleports(helper, game)
+		var spawnedAt = -1L
+		helper.onEachTick { if (spawnedAt < 0 && game.battle.invaders.size == 6) spawnedAt = helper.tick }
+		helper.succeedWhen {
+			val all = game.battle.invaders
+			helper.assertTrue(all.size == 6, "han salido ${all.size} de 6")
+			helper.assertTrue(all.all { landed(origin, it) }, "van por ${all.map { where(game, origin, it) }}")
+			val archers = all.filter { !it.hasAssault }
+			helper.assertTrue(archers.size == 3 && archers.all { it.rowed }, "arqueros que han embarcado: ${archers.count { it.rowed }} de ${archers.size}")
+			helper.assertTrue(archers.none { it.boatsPlaced > 0 }, "un arquero ha puesto un barco")
+			val seconds = (helper.tick - spawnedAt) / 20.0
+			helper.assertTrue(seconds <= 40.0, "han tardado ${"%.1f".format(seconds)} s")
+			val boats = all.sumOf { it.boatsPlaced }
+			game.stop(discard = true)
+			report(helper, "arquerosCruzanDePasajeros", "6 al otro lado en ${"%.1f".format(seconds)} s, en $boats barcos de soldado")
+		}
+	}
+
 	/** En tierra al otro lado del lago: fuera del barco y con los pies en el suelo. */
 	private fun landed(origin: BlockPos, u: Invader) = !u.isPassenger && u.x >= origin.x + 18.0 && u.onGround() && !u.isInWater
 

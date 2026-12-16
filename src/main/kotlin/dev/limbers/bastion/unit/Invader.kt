@@ -57,7 +57,10 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	 */
 	var digClaim: BlockPos? = null
 
-	/** Lleva un barco para cruzar el agua (docs/planes/barcos.md). Se gasta al ponerlo en el agua. */
+	/**
+	 * Cruza el agua en barco (docs/planes/barcos.md). El cuerpo a cuerpo lleva el suyo, que se gasta al ponerlo en el agua;
+	 * el arquero y el mago van de pasajeros en el de un soldado (docs/planes/pasajeros.md).
+	 */
 	var boat: Boolean = false
 
 	/** Ha embarcado alguna vez: sigue el campo de los barcos aunque ya no lleve el suyo (`Battle.flowFor`). */
@@ -118,15 +121,20 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	lateinit var rowing: BoatGoal
 		private set
 
+	/** Embarcar y remar (`BoatGoal`): lo llama `registerGoals` de cada clase de invasor. */
+	protected fun addBoatGoals() {
+		rowing = BoatGoal(this)
+		goalSelector.addGoal(0, rowing)
+		goalSelector.addGoal(0, rowing.aboard)
+	}
+
 	/** Va a embarcar en la orilla: el barco que espera a zarpar cuenta con él. */
 	val boarding: Boolean get() = ::rowing.isInitialized && rowing.boarding
 
 	override fun registerGoals() {
 		assault = AssaultGoal(this)
-		rowing = BoatGoal(this)
 		goalSelector.addGoal(0, FloatGoal(this))
-		goalSelector.addGoal(0, rowing)
-		goalSelector.addGoal(0, rowing.aboard)
+		addBoatGoals()
 		goalSelector.addGoal(1, assault)
 		goalSelector.addGoal(2, object : MeleeAttackGoal(this, 1.0, true) {
 			override fun canUse() = canFight() && super.canUse()

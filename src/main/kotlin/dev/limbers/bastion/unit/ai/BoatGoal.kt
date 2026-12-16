@@ -31,7 +31,8 @@ import kotlin.math.sin
 
 /**
  * Cruzar el agua en barco (docs/planes/barcos.md), cuando el campo de flujo de su batalla lo pide (`Moves` con
- * `boats`): el invasor lo hace todo él mismo, como un jugador.
+ * `boats`): el invasor lo hace todo él mismo, como un jugador. Los arqueros y magos no llevan barco: van de pasajeros
+ * (docs/planes/pasajeros.md), esperan en la orilla y suben al barco de un soldado que los espera.
  *
  * - **Embarcar:** en la orilla, con el barco en la mano, lo pone en el agua y sube. Si al lado hay un barco con una plaza
  *   libre que aún no ha zarpado, sube a ese y se guarda el suyo.
@@ -138,9 +139,13 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		val here = cellIn(flow, unit.x, unit.y, unit.z) ?: return null
 		val next = flow.next(here.x, here.y, here.z) ?: return null
 		if (!afloat(level, next)) return null
+		// Quien no lleva barco ni va de pasajero solo embarca si tiene al lado un barco que espera.
 		if (!unit.boat && seatNear(next) == null) return null
 		return here to next
 	}
+
+	/** Lleva un barco que poner: los cuerpo a cuerpo. Los arqueros y magos con `boat` van de pasajeros. */
+	private val carrier: Boolean get() = unit.boat && unit.hasAssault
 
 	/** La casilla de tierra del campo al lado de esa más cercana a él. */
 	private fun landBeside(c: Cell): Cell? {
@@ -153,10 +158,30 @@ class BoatGoal(private val unit: Invader) : Goal() {
 	/** Un barco de su batalla junto a esa casilla, con plaza libre y que aún no ha zarpado. */
 	private fun seatNear(cell: Cell): AbstractBoat? {
 		val battle = unit.battle ?: return null
-		return battle.boats.firstOrNull {
-			it.isAlive && it.passengers.size in 1 until SEATS && it.distanceToSqr(cell.x + 0.5, it.y, cell.z + 0.5) < SEAT_NEAR_SQR &&
-				battle.boatWaiting(it)
+		// Quien tiene su barco solo mira al lado de su casilla; el pasajero, toda la orilla cercana.
+		val range = if (carrier) SEAT_NEAR_SQR else PASSENGER_RANGE_SQR
+		return battle.boats.filter {
+			it.isAlive && it.passengers.size in 1 until SEATS && it.distanceToSqr(cell.x + 0.5, it.y, cell.z + 0.5) < range && battle.boatWaiting(it)
+		}.minByOrNull { it.distanceToSqr(unit) }
+	}
+
+	/** La casilla de orilla del campo más cercana a un barco, para acercarse a él sin meterse en el agua. */
+	private fun shoreNear(b: AbstractBoat, flow: FlowField): Cell? {
+		val bx = floor(b.x).toInt()
+		val bz = floor(b.z).toInt()
+		val by = floor(unit.y + 0.01).toInt()
+		var best: Cell? = null
+		var bestD = Double.MAX_VALUE
+		for (dx in -2..2) for (dz in -2..2) for (dy in -1..1) {
+			val c = Cell(bx + dx, by + dy, bz + dz)
+			if (flow.distance(c.x, c.y, c.z) < 0 || afloat(level, c)) continue
+			val d = b.distanceToSqr(c.x + 0.5, b.y, c.z + 0.5)
+			if (d < bestD) {
+				best = c
+				bestD = d
+			}
 		}
+		return best
 	}
 
 	private fun embark() {
@@ -175,12 +200,20 @@ class BoatGoal(private val unit: Invader) : Goal() {
 				board(seat)
 				return
 			}
-			unit.moveControl.setWantedPosition(cx, here.y.toDouble(), cz, 1.0)
+			// Por la orilla hasta el barco: a la casilla de tierra más cercana a él.
+			val flow = unit.battle?.flowFor(unit)
+			val toward = flow?.let { shoreNear(seat, it) } ?: here
+			unit.moveControl.setWantedPosition(toward.x + 0.5, toward.y.toDouble(), toward.z + 0.5, 1.0)
 			unit.lookControl.setLookAt(seat)
 			return
 		}
 		if (hypot(unit.x - cx, unit.z - cz) > AT_SHORE) {
 			unit.moveControl.setWantedPosition(cx, here.y.toDouble(), cz, 1.0)
+			return
+		}
+		if (!carrier) {
+			// De pasajero: espera en la orilla, mirando al agua, a que un barco con sitio le espere.
+			unit.lookControl.setLookAt(next.x + 0.5, next.y.toDouble(), next.z + 0.5)
 			return
 		}
 		// Saca el barco y lo pone en el agua, como el jugador que lo usa sobre ella.
@@ -400,6 +433,9 @@ class BoatGoal(private val unit: Invader) : Goal() {
 
 		/** Un barco a esta distancia de su casilla de embarcar le sirve. */
 		const val SEAT_NEAR_SQR = 3.0 * 3.0
+
+		/** El pasajero sube a un barco que espera a esta distancia de su casilla de embarcar. */
+		const val PASSENGER_RANGE_SQR = 6.0 * 6.0
 
 		/**
 		 * Desembarca cuando el barco toca la orilla: su centro, a esta distancia de la casilla de tierra (medio barco, 0,69,

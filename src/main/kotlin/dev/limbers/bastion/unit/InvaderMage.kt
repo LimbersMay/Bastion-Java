@@ -42,6 +42,7 @@ class InvaderMage(type: EntityType<out InvaderMage>, level: Level, unit: UnitDef
 	override fun registerGoals() {
 		bolt = MageBoltGoal(this)
 		goalSelector.addGoal(0, FloatGoal(this))
+		addBoatGoals()
 		// Anda con la navegación del juego, como el arquero: si cae al agua y se atasca, lo primero es salir.
 		shore = ShoreEscapeGoal(this)
 		goalSelector.addGoal(1, shore)

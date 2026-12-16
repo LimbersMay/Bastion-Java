@@ -32,10 +32,12 @@ que el invasor pone y rema él mismo.
 2. **Bloque B: barcos de varias plazas y los que no reman.** La escena B pasa con el barco del juego, de 2 plazas, porque
    los invasores se juntan de dos en dos. Una balsa propia de más plazas **solo si hace falta** en Old Fallen Castle.
    Lo que sí puede hacer falta allí: que los arqueros y magos suban de pasajeros al barco de un soldado (hoy solo
-   embarcan los cuerpo a cuerpo).
+   embarcan los cuerpo a cuerpo). **Hecho el 2026-12-15** ([pasajeros.md](pasajeros.md)): sin balsa propia; arqueros
+   y magos cruzan de pasajeros.
 3. **Bloque C: Old Fallen Castle.** Convertir el mundo (`tools/mundo.sh convertir`), su mapa en JSON con lo de
    Bedrock, y ver por el terreno dónde se puede desembarcar junto a la roca del castillo. Que unos crucen el lago y
-   otros vayan por el puente.
+   otros vayan por el puente. **Hecho el 2026-12-15** ([old-fallen-castle.md](old-fallen-castle.md)): desembarcan al
+   pie este de la roca y la suben con escaleras hasta la puerta.
 
 Cada bloque, con su GameTest, las 5 pasadas y la medida con el PC despejado (tocan rutas). Revisión una vez al final
 de la fase. Al final, Limbers lo juega.

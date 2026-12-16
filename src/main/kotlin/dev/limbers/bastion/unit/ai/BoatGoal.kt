@@ -28,6 +28,7 @@ import kotlin.math.floor
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Cruzar el agua en barco (docs/planes/barcos.md), cuando el campo de flujo de su batalla lo pide (`Moves` con
@@ -68,6 +69,16 @@ class BoatGoal(private val unit: Invader) : Goal() {
 
 	/** Ticks que lleva esperando a un compañero antes de zarpar. */
 	private var waited = 0
+
+	/** Donde ha elegido desembarcar, al acercarse a la orilla (`chooseLanding`); los demás barcos lo evitan. */
+	var landing: Cell? = null
+		private set
+
+	/** Espera al pairo a que quede sitio en la orilla. */
+	private var holding = false
+
+	/** Ticks que lleva esperando a que el campo llegue al barco, que se ha desviado de su camino. */
+	private var lost = 0
 
 	/** Ticks que lleva parado junto a la orilla sin llegar a tocarla. */
 	private var pressing = 0
@@ -252,6 +263,9 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		boarding = false
 		unit.rowed = true
 		waited = 0
+		lost = 0
+		landing = null
+		holding = false
 		best = Int.MAX_VALUE
 		bestAt = unit.tickCount
 		log("Embarca en ${b.blockPosition().toShortString()} (${b.passengers.size} a bordo)")
@@ -272,11 +286,22 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		val flow = unit.battle?.flowFor(unit)
 		val at = flow?.let { boatCell(it, b) }
 		if (flow == null || at == null) {
-			// El campo no llega al barco: baja donde esté (nadará o saldrá por la orilla él solo, `ShoreEscapeGoal`).
+			// El campo de barcos solo explora lo que hace falta desde donde se embarca: si el barco se ha desviado, se le
+			// pide que explore desde aquí y se espera, al pairo, a que llegue (unos ticks). Si no llega, baja donde esté
+			// (nadará o saldrá por la orilla él solo, `ShoreEscapeGoal`).
+			if (flow != null && lost < LOST_TICKS) {
+				if (lost == 0) unit.battle?.onUnreached?.invoke(floor(b.x).toInt(), floor(b.y).toInt() + 1, floor(b.z).toInt())
+				lost++
+				// Mientras, rema de vuelta al agua del campo más cercana, si la tiene a mano.
+				val back = nearestAfloat(flow, b)
+				if (back != null) steer(b, back.x + 0.5, back.z + 0.5, thrust = true) else b.setPaddleState(false, false)
+				return
+			}
 			log("El campo no llega al barco en ${b.blockPosition().toShortString()}: baja")
 			leave(b, null)
 			return
 		}
+		lost = 0
 		val ahead = flow.next(at.x, at.y, at.z)
 		if (ahead == null) {
 			leave(b, null)
@@ -285,15 +310,40 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		// Si el campo le hace costear la orilla hasta el mejor punto, pero bajar aquí apenas alarga el camino, baja aquí:
 		// todos los barcos irían al mismo punto y se estorbarían.
 		val here = flow.distance(at.x, at.y, at.z)
-		val next: Cell = if (!afloat(level, ahead)) ahead
+		// Cerca de la orilla, cada barco busca su sitio para desembarcar: el campo los llevaría a todos al mismo, y se
+		// estorbarían (en Old Fallen Castle se atascaban los cuatro contra el mismo bloque de la playa).
+		if (landing?.let { flow.distance(it.x, it.y, it.z) < 0 } == true) landing = null
+		// Al pairo, se vuelve a mirar si hay sitio cada medio segundo.
+		if (holding && landing == null && unit.tickCount % HOLD_CHECK_TICKS != 0) {
+			b.setPaddleState(false, false)
+			bestAt = unit.tickCount
+			return
+		}
+		val shore = if (landing == null) shoreAhead(flow, at) else null
+		if (shore != null) {
+			landing = chooseLanding(flow, shore, b)
+			if (landing == null) {
+				// Todos los sitios de la orilla están cogidos: espera al pairo a que quede uno libre.
+				if (!holding) log("Espera a que quede sitio en la orilla (cerca de ${shore.x}, ${shore.y}, ${shore.z})")
+				holding = true
+				b.setPaddleState(false, false)
+				bestAt = unit.tickCount
+				return
+			}
+			log("Va a desembarcar en ${landing!!.x}, ${landing!!.y}, ${landing!!.z}${if (landing == shore) "" else " (el campo, en ${shore.x}, ${shore.y}, ${shore.z})"}")
+		}
+		holding = false
+		val next: Cell = landing ?: if (!afloat(level, ahead)) ahead
 		else shoreBeside(flow, at)?.takeIf { LANDING_HALF_STEPS + flow.distance(it.x, it.y, it.z) <= here + LANDING_SLACK } ?: ahead
 		if (!afloat(level, next)) {
 			// La siguiente es la orilla: a desembarcar en cuanto está al lado, o si se ha quedado parado rozándola (contra
-			// otro barco o de lado).
+			// otro barco o de lado), ahí o en la orilla del campo que tenga más a mano (en una playa estrecha, los que ya
+			// han bajado le cierran el paso: los barcos chocan con las criaturas).
 			val gap = gapTo(b.x, b.z, next)
-			pressing = if (gap < NEAR_SHORE && b.deltaMovement.horizontalDistanceSqr() < STOPPED_SQR) pressing + 1 else 0
-			if (gap <= LANDING_REACH || pressing >= PRESS_TICKS) {
-				leave(b, next)
+			val near = if (gap < NEAR_SHORE) next else nearestShore(flow, b, at, here + SPREAD_SLACK)
+			pressing = if (near != null && b.deltaMovement.horizontalDistanceSqr() < STOPPED_SQR) pressing + 1 else 0
+			if (gap <= LANDING_REACH || (near != null && pressing >= PRESS_TICKS)) {
+				leave(b, if (gap <= LANDING_REACH) next else near)
 				return
 			}
 			steer(b, next.x + 0.5, next.z + 0.5, thrust = true)
@@ -308,15 +358,69 @@ class BoatGoal(private val unit: Invader) : Goal() {
 			return
 		}
 		unit.battle?.markWaiting(b, false)
-		// Rumbo: unas casillas más allá mientras siga a flote, para ir recto y no en zigzag de casilla en casilla.
+		// Rumbo: a la casilla del camino más lejana que se ve en línea recta por agua del campo, para ir recto y no en
+		// zigzag de casilla en casilla. En línea recta, y no por cada esquina del camino: el barco gira despacio, y en una
+		// esquina se pasaba de largo dos casillas, hasta rozar el agua que sobresale del lago (y hundirse).
 		var target: Cell = next
-		for (i in 0 until LOOKAHEAD) {
-			val after = flow.next(target.x, target.y, target.z) ?: break
-			if (!afloat(level, after)) break
-			target = after
+		var probe: Cell = next
+		for (i in 0 until SIGHT) {
+			probe = flow.next(probe.x, probe.y, probe.z) ?: break
+			if (!afloat(level, probe)) break
+			if (inSight(flow, b, probe)) target = probe
 		}
 		steer(b, target.x + 0.5, target.z + 0.5, thrust = true)
 		watch(b, flow, at)
+	}
+
+	/** Si de `b` a `c` en línea recta todo es agua del campo (a flote y con margen, `Moves.afloat`), a la altura de `c`. */
+	private fun inSight(flow: FlowField, b: AbstractBoat, c: Cell): Boolean {
+		val dx = c.x + 0.5 - b.x
+		val dz = c.z + 0.5 - b.z
+		val steps = (sqrt(dx * dx + dz * dz) * 2).toInt() + 1
+		for (i in 1..steps) {
+			val t = i.toDouble() / steps
+			if (flow.distance(floor(b.x + dx * t).toInt(), c.y, floor(b.z + dz * t).toInt()) < 0) return false
+		}
+		return true
+	}
+
+	/** La primera casilla de tierra del camino del campo, si está a [APPROACH_STEPS] pasos o menos. */
+	private fun shoreAhead(flow: FlowField, at: Cell): Cell? {
+		var c = at
+		for (i in 0 until APPROACH_STEPS) {
+			c = flow.next(c.x, c.y, c.z) ?: return null
+			if (!afloat(level, c)) return c
+		}
+		return null
+	}
+
+	/**
+	 * Dónde desembarcar: de la orilla cerca de `shore` (la del campo), una casilla de tierra del campo con agua del campo
+	 * al lado, que no alargue el camino más de [SPREAD_SLACK] medios pasos, que no haya elegido otro barco y sin un barco
+	 * vacío delante (los que ya han desembarcado se quedan en la orilla). De esas, la más cercana al barco; nula si
+	 * están todas cogidas.
+	 */
+	private fun chooseLanding(flow: FlowField, shore: Cell, b: AbstractBoat): Cell? {
+		val limit = flow.distance(shore.x, shore.y, shore.z) + SPREAD_SLACK
+		val battle = unit.battle
+		val taken = battle?.invaders?.filter { it !== unit && it.isPassenger }?.mapNotNull { it.rowing.landing }?.toSet().orEmpty()
+		val empty = battle?.boats?.filter { it.isAlive && it !== b && it.passengers.isEmpty() }.orEmpty()
+		var best: Cell? = null
+		var bestD = Double.MAX_VALUE
+		for (dx in -LANDING_SPREAD..LANDING_SPREAD) for (dz in -LANDING_SPREAD..LANDING_SPREAD) for (dy in -1..1) {
+			val c = Cell(shore.x + dx, shore.y + dy, shore.z + dz)
+			if (c in taken) continue
+			if (empty.any { it.distanceToSqr(c.x + 0.5, it.y, c.z + 0.5) < EMPTY_BOAT_SQR }) continue
+			val d = flow.distance(c.x, c.y, c.z)
+			if (d < 0 || d > limit || afloat(level, c)) continue
+			if (SIDES.none { (sx, sz) -> Cell(c.x + sx, c.y, c.z + sz).let { n -> afloat(level, n) && flow.distance(n.x, n.y, n.z) >= 0 } }) continue
+			val gap = b.distanceToSqr(c.x + 0.5, b.y, c.z + 0.5)
+			if (gap < bestD) {
+				best = c
+				bestD = gap
+			}
+		}
+		return best
 	}
 
 	/** Si algún compañero de su batalla va a embarcar cerca y no tiene barco propio que poner antes. */
@@ -383,8 +487,44 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		return best
 	}
 
+	/** La casilla a flote del campo más cerca del barco, a 3 o menos en horizontal. */
+	private fun nearestAfloat(flow: FlowField, b: AbstractBoat): Cell? {
+		val x = floor(b.x).toInt()
+		val z = floor(b.z).toInt()
+		val y = floor(b.y).toInt()
+		var best: Cell? = null
+		var bestD = Double.MAX_VALUE
+		for (dx in -3..3) for (dz in -3..3) for (cy in y..y + 2) {
+			if (flow.distance(x + dx, cy, z + dz) < 0 || !afloat(level, Cell(x + dx, cy, z + dz))) continue
+			val d = b.distanceToSqr(x + dx + 0.5, b.y, z + dz + 0.5)
+			if (d < bestD) {
+				best = Cell(x + dx, cy, z + dz)
+				bestD = d
+			}
+		}
+		return best
+	}
+
+	/** La casilla de tierra del campo más cerca del barco, a menos de [NEAR_SHORE] y a `limit` o menos de la meta. */
+	private fun nearestShore(flow: FlowField, b: AbstractBoat, at: Cell, limit: Int): Cell? {
+		var best: Cell? = null
+		var bestGap = NEAR_SHORE
+		for (dx in -2..2) for (dz in -2..2) for (dy in 0..1) {
+			val c = Cell(at.x + dx, at.y + dy, at.z + dz)
+			val d = flow.distance(c.x, c.y, c.z)
+			if (d < 0 || d > limit || afloat(level, c)) continue
+			val gap = gapTo(b.x, b.z, c)
+			if (gap < bestGap) {
+				best = c
+				bestGap = gap
+			}
+		}
+		return best
+	}
+
 	/** Bajan todos: mirando a la orilla, si la hay (el juego baja a cada uno hacia donde mira). */
 	private fun leave(b: AbstractBoat, shore: Cell?) {
+		landing = null
 		b.setPaddleState(false, false)
 		unit.battle?.markWaiting(b, false)
 		spin = 0f
@@ -393,7 +533,16 @@ class BoatGoal(private val unit: Invader) : Goal() {
 			if (shore != null) face(p, yawTo(p.x, p.z, shore.x + 0.5, shore.z + 0.5))
 			p.stopRiding()
 		}
-		if (shore != null) log("Desembarca en ${shore.x}, ${shore.y}, ${shore.z} con ${riders.size - 1} más")
+		if (shore == null) return
+		log("Desembarca en ${shore.x}, ${shore.y}, ${shore.z} con ${riders.size - 1} más")
+		// Y recoge el barco, como un jugador (un golpe lo rompe y lo coge): vacío en la orilla tapaba el paso a los que
+		// venían detrás. Lo lleva otra vez, por si tiene que volver a cruzar.
+		if (unit in riders && unit.distanceToSqr(b) < PICK_UP_SQR) {
+			unit.swingForAttack(InteractionHand.MAIN_HAND)
+			b.discard()
+			unit.battle?.boats?.remove(b)
+			unit.boat = true
+		}
 	}
 
 	/** Distancia en horizontal de un punto a la casilla (0 si está encima). */
@@ -448,6 +597,9 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		const val STOPPED_SQR = 0.05 * 0.05
 		const val PRESS_TICKS = 10
 
+		/** Lo que espera a que el campo llegue a un barco desviado: 2 s (el campo tarda unos ticks en ponerse al día). */
+		const val LOST_TICKS = 40
+
 
 		/** Desembarcar, en los medios pasos del campo (`FlowGraph`). */
 		val LANDING_HALF_STEPS = (Moves.LANDING_COST * 2).roundToInt()
@@ -456,8 +608,26 @@ class BoatGoal(private val unit: Invader) : Goal() {
 		const val LANDING_SLACK = 3
 
 
-		/** Casillas que mira por delante para el rumbo. */
-		const val LOOKAHEAD = 3
+		/** A cuántos pasos de la orilla elige dónde desembarcar, y en qué radio de la del campo busca. */
+		const val APPROACH_STEPS = 8
+		const val LANDING_SPREAD = 4
+
+		/**
+		 * Lo que puede alargar el camino desembarcar en otro sitio: 12 pasos (en medios pasos del campo). Al pie de una
+		 * roca, cada sitio de la playa tiene su propia pared que subir, y unas cuestan bastante más que otras.
+		 */
+		const val SPREAD_SLACK = 24
+
+		const val HOLD_CHECK_TICKS = 10
+
+		/** Recoge el barco al desembarcar si lo tiene a su alcance (3 bloques, el de un jugador). */
+		const val PICK_UP_SQR = 3.0 * 3.0
+
+		/** Un barco vacío a menos de 1,5 bloques de un sitio de la orilla lo tapa. */
+		const val EMPTY_BOAT_SQR = 1.5 * 1.5
+
+		/** Casillas del camino que mira por delante para el rumbo. */
+		const val SIGHT = 12
 
 		/** Espera a un compañero hasta 3 s, si está a menos de 6 bloques. */
 		const val WAIT_TICKS = 60

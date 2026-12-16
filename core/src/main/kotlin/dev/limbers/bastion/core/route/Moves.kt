@@ -88,9 +88,19 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 	/** Libre del todo: ni bloque ni agua. */
 	private fun clear(c: RouteCell) = c.cost == 0.0 && !c.ground && !c.water
 
-	/** (x, y, z) está a flote: encima de agua, libre y con sitio para ir sentado en el barco. */
-	fun afloat(x: Int, y: Int, z: Int): Boolean =
-		cellAt.at(x, y - 1, z).water && clear(cellAt.at(x, y, z)) && clear(cellAt.at(x, y + 1, z))
+	/**
+	 * (x, y, z) está a flote: encima de agua, libre y con sitio para ir sentado en el barco. Y sin agua más alta a 2
+	 * casillas o menos: si el barco roza un bloque de agua que sobresale del lago (un manantial suelto, agua corriente
+	 * encima) se hunde, que para el juego va «bajo el agua» (`AbstractBoat.floatBoat`). Mide casi bloque y medio y no
+	 * va por el centro exacto de cada casilla: con una casilla de margen lo rozaba en Old Fallen Castle.
+	 */
+	fun afloat(x: Int, y: Int, z: Int): Boolean {
+		if (!cellAt.at(x, y - 1, z).water || !clear(cellAt.at(x, y, z)) || !clear(cellAt.at(x, y + 1, z))) return false
+		for (dx in -RAISED_WATER_MARGIN..RAISED_WATER_MARGIN) for (dz in -RAISED_WATER_MARGIN..RAISED_WATER_MARGIN) {
+			if ((dx != 0 || dz != 0) && cellAt.at(x + dx, y, z + dz).water) return false
+		}
+		return true
+	}
 
 	/** Se puede estar de pie en (x, y, z) sin quitar nada: suelo debajo y sitio para el cuerpo. */
 	private fun standable(x: Int, y: Int, z: Int): Boolean =
@@ -216,6 +226,9 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 		 * Remar cuesta lo que andar 0,55 casillas.
 		 */
 		const val ROW_COST = 0.55
+
+		/** Casillas de margen entre el barco y el agua que sobresale del lago (`afloat`). */
+		const val RAISED_WATER_MARGIN = 2
 
 		/** Embarcar: sacar el barco, ponerlo en el agua y subir (o subir al de otro). Como unos pasos de rodeo. */
 		const val BOARD_COST = 4.0

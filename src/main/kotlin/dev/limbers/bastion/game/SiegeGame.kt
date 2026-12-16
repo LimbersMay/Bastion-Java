@@ -38,6 +38,7 @@ import dev.limbers.bastion.unit.ai.AssaultGoal
 import dev.limbers.bastion.unit.ai.RepairWallGoal
 import dev.limbers.bastion.unit.ai.WallRepairJob
 import dev.limbers.bastion.world.GateWalls
+import dev.limbers.bastion.world.WaterSettling
 import dev.limbers.bastion.world.LevelCells
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
@@ -154,11 +155,14 @@ class SiegeGame(
 	 * Un campo de asalto de la partida (`FlowGraph`) y lo que lleva gastado su cálculo. `publish` lo entrega a la
 	 * batalla cada vez que termina uno nuevo.
 	 */
-	private class AssaultField(val name: String, val graph: FlowGraph, val publish: (FlowField) -> Unit) {
+	private class AssaultField(val name: String, val graph: FlowGraph, val afloat: Boolean = false, val publish: (FlowField) -> Unit) {
 		var seen = 0
 		var nanos = 0L
 		var ticks = 0
 	}
+
+	/** Ticks que faltan para que el agua corriente revisada al empezar se haya asentado (`WaterSettling`). */
+	private var waterSettleTicks = 0
 
 	/** Los campos de asalto: el de los soldados y, si alguien lleva escaleras, el de los que las llevan. */
 	private val assaultFields = ArrayList<AssaultField>()
@@ -236,6 +240,13 @@ class SiegeGame(
 			}
 		}
 		val tCheck = System.nanoTime()
+		// El agua corriente suelta que dejó la conversión del mundo se seca con las reglas del juego en unos segundos,
+		// antes de que lleguen los barcos (world/WaterSettling.kt).
+		WaterSettling.settle(level, map.area).let {
+			if (it == 0) return@let
+			waterSettleTicks = WATER_SETTLE_TICKS
+			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $it bloques de agua corriente a revisar")
+		}
 		// El muro, antes que el campo de flujo: con él puesto, el campo ya no llega de fuera al patio.
 		walls?.let { Bastion.LOGGER.info("[bastion] Partida en ${map.id}: muro de la puerta levantado, ${it.place()} bloques") }
 		battle.walls = walls
@@ -296,6 +307,7 @@ class SiegeGame(
 			if (finished) return
 		}
 		ticks++
+		if (waterSettleTicks > 0) waterSettleTicks--
 		spawnAllies()
 		advanceFlow()
 		// Los monstruos no esperan a la oleada: se miran una vez por segundo en toda la partida.
@@ -890,11 +902,11 @@ class SiegeGame(
 		val ladderHeight = (ladderKit / 2).coerceAtMost(AssaultGoal.MAX_LADDER)
 		if (ladderHeight >= 2) assaultFields.add(AssaultField("de escaleras", graph(ladderHeight)) { battle.ladderFlow = it })
 		// El de los barcos cuenta también las escaleras, si las hay: quien desembarca al pie de una muralla puede subirla.
-		if (boatKit) assaultFields.add(AssaultField("de barcos", graph(if (ladderHeight >= 2) ladderHeight else 0, boats = true)) { battle.boatFlow = it })
+		if (boatKit) assaultFields.add(AssaultField("de barcos", graph(if (ladderHeight >= 2) ladderHeight else 0, boats = true), afloat = true) { battle.boatFlow = it })
 		// El de los pasajeros: sin picar en ningún sitio ni poner escaleras.
 		if (passengerKit) assaultFields.add(AssaultField("de pasajeros", FlowGraph(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE)) { _, _, _ -> false }, boats = true).also { g ->
 			for (p in map.invaderSpawns + map.flankSpawns + map.boatSpawns) g.addSource(p.blockX, p.blockY, p.blockZ)
-		}) { battle.passengerFlow = it })
+		}, afloat = true) { battle.passengerFlow = it })
 		battle.onBlockChanged = { pos -> for (f in assaultFields) f.graph.invalidate(pos.x, pos.y, pos.z) }
 		battle.onUnreached = { x, y, z -> for (f in assaultFields) f.graph.addSource(x, y, z) }
 		walls?.onChange = battle::blockChanged
@@ -903,6 +915,8 @@ class SiegeGame(
 	private fun advanceAssaultFlow(f: AssaultField, start: Long, budgetNanos: Long) {
 		val g = f.graph
 		if (g.idle) return
+		// Los de los barcos esperan a que el agua se asiente (`WaterSettling`): leen el lago tal como quedará.
+		if (f.afloat && waterSettleTicks > 0) return
 		val began = System.nanoTime()
 		var done = false
 		while (!done && System.nanoTime() - start < budgetNanos) done = g.step(FLOW_STEP)
@@ -1055,6 +1069,12 @@ class SiegeGame(
 
 		/** Margen de la caja del campo de flujo alrededor de los puntos del mapa. */
 		const val FLOW_MARGIN = 12
+
+		/**
+		 * Lo que se espera a que se seque el agua corriente suelta: el agua baja un nivel cada 5 ticks y tiene 7, así
+		 * que una mancha se seca en unos 35 ticks; con margen, 3 s, muy por debajo de la cuenta atrás.
+		 */
+		const val WATER_SETTLE_TICKS = 60
 
 		/** Tope de casillas de la caja del campo de flujo (unos 50 MB de memoria). Stonehill usa 482.000. */
 		const val MAX_FLOW_CELLS = 4_000_000L

@@ -36,7 +36,9 @@ class LevelCells(
 		val state = level.getBlockState(pos)
 		if (state.isAir) return RouteCell.FREE
 		if (!state.fluidState.isEmpty) {
-			// El agua suelta (con hierbas o algas, que no estorban) es navegable en barco; la lava y lo anegado, no.
+			// El agua suelta (con hierbas o algas, que no estorban) es navegable en barco; la lava y lo anegado, no. Una capa
+			// de agua corriente encima de más agua también cuenta como agua: un barco que pasa por debajo se hunde («bajo
+			// agua corriente», `AbstractBoat.floatBoat`), y el campo de barcos la rodea (world/WaterSettling.kt).
 			return if (state.fluidState.`is`(FluidTags.WATER) && state.getCollisionShape(level, pos).isEmpty) RouteCell.WATER else RouteCell.HAZARD
 		}
 		val block = state.block

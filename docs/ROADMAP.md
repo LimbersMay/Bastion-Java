@@ -5,12 +5,14 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-15. **Fase 6 (agua), bloque A hecho** (rama `feature/fase-6-agua`, sobre
+*Última actualización: 2026-12-15. **Fase 6 (agua), los tres bloques hechos** (rama `feature/fase-6-agua`, sobre
 `feature/fase-5-moral`, sin push): los invasores con barco ponen el barco del juego en el agua, reman y desembarcan
-ellos mismos (escena B, [planes/barcos.md](planes/barcos.md)). **Siguiente:** el bloque C, Old Fallen Castle (mundo ya
-convertido en `run/mundos-limpios/old-fallen-castle`), que espera una decisión de Limbers: por dónde atacan los que
-cruzan el lago ([planes/fase-6.md](planes/fase-6.md)). **Pendiente:** la medida de rendimiento con el PC despejado
-(Fases 5 y 6 sin medir), y el push, el PR y la fusión cuando Limbers lo pida.
+ellos mismos (bloque A, [planes/barcos.md](planes/barcos.md)); arqueros y magos cruzan de pasajeros (bloque B,
+[planes/pasajeros.md](planes/pasajeros.md)); y Old Fallen Castle está jugable, con un ataque por el lago que
+desembarca al pie de la roca y la sube con escaleras (bloque C, [planes/old-fallen-castle.md](planes/old-fallen-castle.md)).
+**Siguiente:** la revisión de cierre de la fase, que Limbers lo juegue (`tools/mundo.sh reponer old-fallen-castle &&
+tools/mundo.sh usar old-fallen-castle`, y `/bastion partida empezar old-fallen-castle`) y la medida con el PC despejado
+(Fases 5 y 6 sin medir). El push, el PR y la fusión, cuando Limbers lo pida.
 Antes, 2026-12-11: **La Fase 5 está cerrada** (rama `feature/fase-5-moral`, sobre `feature/arte-soldados`, sin push):
 Limbers la jugó y se arregló lo que vio, con la revisión de cierre.
 Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
@@ -20,6 +22,20 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 6, bloques B y C: pasajeros y Old Fallen Castle (2026-12-15). Hechos, falta que Limbers lo juegue.**
+  - Sin balsa propia de más plazas: arqueros y magos con `boat` esperan en la orilla y cruzan de pasajeros en el barco
+    de un soldado, con su propio campo («de pasajeros»: andar y barco, sin picar ni escaleras). GameTest
+    `arquerosCruzanDePasajeros` (3,5 s).
+  - Old Fallen Castle, con los datos de Bedrock y lo nuevo: de cada oleada, 6, 12 y 18 soldados con barco y escaleras
+    salen de la orilla este del lago, desembarcan al pie de la roca y la suben hasta la explanada de la puerta, donde
+    pican el muro con los del puente.
+  - Al probarlo salieron seis cosas, arregladas (detalle en el plan): el lago a medio convertir (agua corriente encima
+    del agua, que hunde los barcos; se asienta con las reglas del juego al empezar, `world/WaterSettling.kt`), las
+    esquinas del camino, los barcos desviados, todos al mismo sitio de la playa, el barco vacío que tapaba la orilla
+    (el que rema lo recoge al bajar, como un jugador) y los que ya han bajado cerrando el paso.
+  - En la partida: los 4 barcos de la oleada 1 cruzan en unos 8 s y desembarcan en 4 s; los 6 de la oleada 2, en 10 s.
+    Sin medir.
 
 - **Fase 6, bloque A: barcos (2026-12-15). Hecho, falta que Limbers lo vea.** Plan y resultado en
   [planes/barcos.md](planes/barcos.md); la fase, en [planes/fase-6.md](planes/fase-6.md).
@@ -35,7 +51,7 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     `/test run bastion-gametest:bastion_game_test_soldados_cruzan_el_lago_en_barco`.
   - **Old Fallen Castle convertido** con Chunker (`tools/mundo.sh convertir`). En la orilla este del lago (x ≈ 88,
     z -432..-376) hay playas bajas para embarcar; al pie este de la roca del castillo (x 10..22, z -476..-446), otras para
-    desembarcar, pero de ahí al castillo hay unos 40 bloques de pared. El mapa en JSON está sin hacer.
+    desembarcar, pero de ahí al castillo hay unos 40 bloques de pared.
 
 - **Cierre de la Fase 5 (2026-12-11).** Revisión de cierre con un workflow de 13 agentes (unos 860.000 tokens) sobre
   todo lo de hoy: 6 fallos confirmados y arreglados, 1 descartado (detalle en los dos planes de abajo). También: la
@@ -726,8 +742,9 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Mapas en JSON: formato, lector y comprobaciones. Stonehill con sus datos de Bedrock, 43 de 43 puntos bien
       sobre el mundo.
 - [ ] Convertir Old Fallen Castle, The Combat Castle e Ice Castle con `tools/mundo.sh` y comprobar sus
-      coordenadas. **Falta que Limbers descargue los `.mcworld` de mcpedl** (enlaces en
-      `../Bastion/assets/worlds/README.md`). Sus mapas JSON, cuando se jueguen.
+      coordenadas. **Old Fallen Castle, hecho y con su mapa JSON (2026-12-15).** De los otros dos, falta que Limbers
+      descargue los `.mcworld` de mcpedl (enlaces en `../Bastion/assets/worlds/README.md`). Sus mapas JSON, cuando se
+      jueguen.
 - [x] Copia limpia de cada mundo convertido (`tools/mundo.sh`): hecha la de Stonehill.
 - [x] Ver rutas y campos de flujo en el juego (`/bastion ver`). Falta que Limbers lo vea.
 
@@ -780,8 +797,10 @@ el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del 
 ### Fase 6: agua
 
 - [x] Escena B: un invasor que embarca, rema y desembarca él mismo (2026-12-15, [planes/barcos.md](planes/barcos.md)).
-- [ ] Navegación anfibia y barcos de varias plazas.
-- [ ] Old Fallen Castle con su lago: unos cruzan el agua y otros van por tierra.
+- [x] Navegación anfibia y barcos de varias plazas: sin balsa propia, arqueros y magos cruzan de pasajeros (2026-12-15,
+      [planes/pasajeros.md](planes/pasajeros.md)).
+- [x] Old Fallen Castle con su lago: unos cruzan el agua y otros van por tierra (2026-12-15,
+      [planes/old-fallen-castle.md](planes/old-fallen-castle.md)). Falta que Limbers lo juegue.
 
 ### Fase 7: guerra progresiva y gran escala
 

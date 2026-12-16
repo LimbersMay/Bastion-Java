@@ -1,5 +1,6 @@
 package dev.limbers.bastion.core.flow
 
+import kotlin.math.abs
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.route.CellAt
 import dev.limbers.bastion.core.route.RouteCell
@@ -339,6 +340,15 @@ class FlowGraphTest {
 		val i = path.indexOfFirst { it.x == 15 }
 		assertEquals(Cell(14, 1, 9), path[i - 1], "desembarca en la playa baja: $path")
 		assertEquals(Cell(15, 1, 9), path[i])
+	}
+
+	@Test
+	fun noRozaElAguaQueSobresaleDelLago() {
+		// Un manantial suelto encima del lago, en la línea recta (10, 1, 5): un barco que lo roza se hunde.
+		val world = lake().fill(10, 1, 5, 10, 1, 5, RouteCell.WATER)
+		val path = follow(boatGraph(world, boats = true).field, source)
+		assertEquals(goal, path.last(), "no llega: $path")
+		assertTrue(path.none { abs(it.x - 10) <= 2 && abs(it.z - 5) <= 2 && it.y == 1 }, "pasa rozando el manantial: $path")
 	}
 
 	@Test

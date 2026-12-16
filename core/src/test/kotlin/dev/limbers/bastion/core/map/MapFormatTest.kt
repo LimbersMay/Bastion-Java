@@ -42,6 +42,22 @@ class RealMapsTest {
 		assertEquals("allies[8] (ally_pyromancer)", map.standingPoints().first { it.second == Pos(-312.5, 129.0, 208.5) }.first)
 		assertEquals(0, map.allies.count { it.at.y >= 149.0 })
 	}
+
+	@Test
+	fun `Old Fallen Castle con los datos de Bedrock y el ataque por el lago`() {
+		val map = MapFormat.parse(File(dir, "old-fallen-castle.json").readText(), "old-fallen-castle.json")
+		val gate = map.gates.single()
+		assertEquals(Pos(-10.5, 120.0, -438.5), gate.outside)
+		assertEquals(3 * 6 * 6L, gate.walls.single().box.volume)
+		assertEquals(10, map.allies.size)
+		// Los tamaños de Bedrock: 25, 46 y 68.
+		assertEquals(listOf(25, 46, 68), map.waves.map { w -> w.groups.sumOf { it.count } })
+		// Cerca de un tercio de los soldados cruza en barco, con escaleras para la ladera.
+		assertEquals(listOf(6, 12, 18), map.waves.map { w -> w.groups.filter { it.boat }.sumOf { it.count } })
+		assertTrue(map.waves.all { w -> w.groups.filter { it.boat }.all { it.ladders == 32 && it.unit == "invader_soldier" } })
+		assertEquals(4, map.boatSpawns.size)
+		assertTrue(map.boatSpawns.all { it.y == 80.0 }, "en la playa, junto al agua (y 79)")
+	}
 }
 
 class MapFormatTest {

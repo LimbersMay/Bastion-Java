@@ -60,6 +60,15 @@ data class MapDef(
 	val waves: List<Wave>,
 	/** Vidas del equipo: cada muerte de un jugador gasta una. */
 	val lives: Int,
+	/**
+	 * Cómo salen las oleadas (Limbers, 2026-12-15, docs/planes/fase-7.md): por etapas (escaramuza, choque, respiro y
+	 * empuje) o seguidas, tanda tras tanda, como antes de la Fase 7.
+	 */
+	val pacing: Pacing = Pacing.STAGES,
+	/** El presupuesto de cada oleada se ajusta, como mucho un 20 %, por los jugadores y los aliados vivos (`WaveBudget`). */
+	val adjustBudget: Boolean = true,
+	/** Tope de unidades de cada bando en el campo a la vez; nulo, el de `FieldCap.DEFAULT`. Lo que no cabe espera. */
+	val fieldCap: Int? = null,
 	val countdownSeconds: Double,
 	val intermissionSeconds: Double,
 ) {
@@ -192,9 +201,23 @@ data class Reinforcements(
 	val everySeconds: Double,
 )
 
-/** Una oleada: sus grupos salen por tandas de `batchSize`, con `batchIntervalTicks` entre tandas (20 = 1 s). */
+/**
+ * Una oleada: sus grupos salen por tandas de `batchSize`, con `batchIntervalTicks` entre tandas (20 = 1 s). `budget`:
+ * los puntos que gasta (`WaveBudget`); nulo, lo que cuestan sus grupos. Los grupos dan la mezcla: qué parte del
+ * presupuesto va a cada uno.
+ */
 @Serializable
-data class Wave(val name: String = "", val groups: List<UnitCount>, val batchSize: Int, val batchIntervalTicks: Int)
+data class Wave(val name: String = "", val groups: List<UnitCount>, val batchSize: Int, val batchIntervalTicks: Int, val budget: Int? = null)
+
+/** Cómo salen las oleadas. */
+@Serializable
+enum class Pacing {
+	/** Escaramuza, choque fuerte, respiro y nuevo empuje (`core.wave.WaveRelease`). */
+	@SerialName("stages") STAGES,
+
+	/** Tanda tras tanda hasta acabar, sin pausas (como hasta la Fase 6). */
+	@SerialName("steady") STEADY,
+}
 
 /** `[x, y, z]` en el JSON, más cómodo de escribir a mano que `{"x": ..., "y": ..., "z": ...}`. */
 object PosSerializer : KSerializer<Pos> {

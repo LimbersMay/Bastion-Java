@@ -5,11 +5,16 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-15. **Fase 7 empezada** (rama `feature/fase-7-guerra`, sobre `feature/fase-6-agua`):
-plan de la fase en [planes/fase-7.md](planes/fase-7.md), cinco bloques (A, el techo: medir; B, tope, reservas,
-presupuesto y ritmo; C, lugares; D, Ice Castle y varios frentes; E, nivel de detalle solo si la medida lo pide). Antes
-del bloque B, Limbers decide los costes de las unidades, el ajuste del presupuesto, el ritmo y la regla de derrota
-(tabla del plan). El `.mcworld` de Ice Castle ya está en `../Bastion/assets/worlds/`: no hay que descargarlo.
+*Última actualización: 2026-12-15. **Fase 7, bloques A y B hechos** (rama `feature/fase-7-guerra`, sobre
+`feature/fase-6-agua`, sin push). Plan de la fase en [planes/fase-7.md](planes/fase-7.md). **A, el techo**
+([planes/techo.md](planes/techo.md)): 2.000 unidades en el llano y unas 1.000 en Stonehill van a 20 ticks/s con el p95
+por debajo de 30 ms; tope de 400 por bando. **B, tope, reservas, presupuesto y ritmo**
+([planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)), con las cuatro decisiones de Limbers: las oleadas salen en etapas
+(escaramuza, choque, respiro de 20-30 s y empuje), con un presupuesto que se ajusta un 20 % como mucho, nunca más de
+400 por bando en el campo, y se pierde también sin tropas. El bloque E (nivel de detalle) no hace falta por ahora.
+**Siguiente: el bloque C (lugares)**; antes, Limbers decide las tres preguntas de lugares (tabla del plan de la fase).
+Falta que Limbers juegue la Fase 6 y el bloque B (`tools/mundo.sh reponer stonehill && tools/mundo.sh usar stonehill`,
+y `/bastion partida empezar stonehill`). El `.mcworld` de Ice Castle ya está en `../Bastion/assets/worlds/`.
 Antes, 2026-12-15: **Fase 6 (agua), los tres bloques hechos** (rama `feature/fase-6-agua`, sobre
 `feature/fase-5-moral`, sin push): los invasores con barco ponen el barco del juego en el agua, reman y desembarcan
 ellos mismos (bloque A, [planes/barcos.md](planes/barcos.md)); arqueros y magos cruzan de pasajeros (bloque B,
@@ -29,6 +34,20 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 7, bloques A y B: el techo y el ritmo de las oleadas (2026-12-15). Hechos, falta que Limbers juegue el B.**
+  - **El techo** ([planes/techo.md](planes/techo.md)): la escena C admite hasta 1.000 por bando (más ancha, con una
+    puerta por cada 40 bloques) y `/bastion partida empezar <mapa> <veces>` multiplica las oleadas para medir.
+  - **Medido** (2026-12-15, mod 0.0.1, MC 26.3, servidor de desarrollo con Lithium en el PC de Windows, sin jugadores,
+    PC despejado: cerrados Chrome, uTorrent Web, Bing Wallpaper y Spotify): llano con 1.000 por bando, **20 ticks/s,
+    15,6 ms de media, p95 27,9 ms**; Stonehill ×12 en la tercera oleada (unas 980 unidades), **20 ticks/s, 18,7 ms, p95
+    24,6 ms**. Los picos de más de 50 ms, el guardado del mundo. Qué pesa (JFR): las tareas de las criaturas del juego
+    26 %, buscar rutas 19 %, chocar con bloques 16 %, empujarse 16 %; nuestro director, 4 %.
+  - **Tope, presupuesto y ritmo** ([planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)): coste en la ficha, presupuesto con
+    la mezcla del mapa y ajuste de ±20 %, oleadas por etapas, tope de 400 por bando con la reserva por tandas, y derrota
+    sin tropas. GameTests `topeEnElCampo`, `oleadaPorEtapas` y `derrotaSinTropas`; 77 GameTests, 5 pasadas de 5.
+  - **Medido** igual: Stonehill normal, **1,23 ms de media, p95 2,20 ms** (antes, 1,14 y 2,58); Stonehill ×12, nunca más
+    de 400 invasores en pie y **7,25 ms, p95 11,36 ms**.
 
 - **Fase 6, bloques B y C: pasajeros y Old Fallen Castle (2026-12-15). Hechos, falta que Limbers lo juegue.**
   - Sin balsa propia de más plazas: arqueros y magos con `boat` esperan en la orilla y cruzan de pasajeros en el barco
@@ -387,6 +406,7 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
   tools/mundo.sh reponer stonehill              # Stonehill limpio
   mkfifo /tmp/bastion.in                        # (con rm -f antes si ya existe)
   tail -f /tmp/bastion.in | ./gradlew runServer --console=plain > /tmp/bastion-server.log 2>&1 &   # en segundo plano
+  # En Windows (Git Bash) no hay mkfifo: un archivo normal vale igual, `: > run/bastion.in` y `>>` para cada orden.
   echo 'bastion partida empezar stonehill' > /tmp/bastion.in
   echo 'bastion medir 240' > /tmp/bastion.in    # banco: ms por tick y ticks lentos, al final en el registro
   echo 'stop' > /tmp/bastion.in                 # y luego matar el `tail -f`
@@ -823,9 +843,13 @@ el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del 
 Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
 
 - [ ] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
-- [ ] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas.
-- [ ] Nivel de detalle: las unidades lejanas piensan menos.
-- [ ] Batallas más largas y con más unidades, para ver el techo. Varios frentes (Ice Castle).
+- [x] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas (bloque B, 2026-12-15,
+      [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)). Falta que Limbers lo juegue.
+- [ ] Nivel de detalle: las unidades lejanas piensan menos. **No hace falta por ahora** (2026-12-15, ver
+      [planes/techo.md](planes/techo.md)).
+- [x] Batallas con más unidades, para ver el techo (bloque A, 2026-12-15, [planes/techo.md](planes/techo.md)): tope de
+      400 por bando.
+- [ ] Varios frentes (Ice Castle, bloque D).
 
 ### Fase 8: unidades nuevas
 
@@ -883,6 +907,11 @@ Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
 - **Arte propio para todas las unidades (Limbers, 2026-12-08):** 2 por sesión, como el mago, antes del bloque C. La
   Fase 5, todavía no.
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** ver [AGENTS.md](../AGENTS.md).
+- **Presupuesto y ritmo de las oleadas (Limbers, 2026-12-15):** soldado 1 punto, arquero y mago 2; el presupuesto se
+  ajusta como mucho un 20 % por los jugadores y los aliados vivos; cuatro etapas (escaramuza, choque, respiro de 20-30 s
+  y empuje); y se pierde también sin aliados ni refuerzos. Ver [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md).
+- **Tope de 400 unidades por bando en el campo (2026-12-15),** de la medida del techo: la mitad de las unas 800 que
+  aguanta el servidor. Ver [planes/techo.md](planes/techo.md).
 
 ## Decisiones abiertas
 

@@ -26,8 +26,12 @@ import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
 import dev.limbers.bastion.core.morale.Layer
 import dev.limbers.bastion.core.route.Cell
+import dev.limbers.bastion.core.wave.FieldCap
 import dev.limbers.bastion.core.wave.SpawnOrder
+import dev.limbers.bastion.core.wave.WaveBudget
 import dev.limbers.bastion.core.wave.WavePlan
+import dev.limbers.bastion.core.wave.WaveRelease
+import dev.limbers.bastion.core.wave.WaveStage
 import dev.limbers.bastion.director.Battle
 import dev.limbers.bastion.director.BattleDirector
 import dev.limbers.bastion.map.BastionMaps.toBlockPos
@@ -120,8 +124,26 @@ class SiegeGame(
 	var ticks = 0L
 		private set
 
-	/** Apariciones de la oleada en curso que aún no han salido, con el tick de la partida en que les toca. */
+	/**
+	 * Apariciones de la tropa de brecha que aún no han salido, con el tick de la partida en que les toca. Las de la oleada
+	 * las lleva `release`.
+	 */
 	private val pending = ArrayList<Pair<Long, SpawnOrder>>()
+
+	/** Cuándo sale cada invasor de la oleada en curso: etapas, tandas y tope (docs/planes/fase-7.md, bloque B). */
+	private var release: WaveRelease? = null
+
+	/** Tope de unidades de cada bando en el campo (`FieldCap`). */
+	val fieldCap: Int = map.fieldCap ?: FieldCap.DEFAULT
+
+	/** Invasores de la oleada y de la tropa de brecha que aún no han salido. */
+	val waiting: Int get() = pending.size + (release?.pending ?: 0)
+
+	/** La etapa de la oleada en curso (para las pruebas y la barra); nula fuera de una oleada. */
+	val stage: WaveStage? get() = release?.stage
+
+	/** La última etapa apuntada en el registro. */
+	private var loggedStage: WaveStage? = null
 
 	/** Para las pruebas y el registro: tick de la partida en que nació cada invasor, y unidades saltadas por id. */
 	val invaderSpawnTicks = ArrayList<Long>()
@@ -325,7 +347,13 @@ class SiegeGame(
 				horns.tick()
 			}
 			orders.report(ticks)
-			if (pending.isEmpty() && battle.invaders.isEmpty()) {
+			// Sin tropas ni refuerzos por salir, la guerra está perdida (Limbers, 2026-12-15).
+			if (routed()) {
+				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, sin aliados en pie ni refuerzos: derrota")
+				apply(Siege.step(state, SiegeEvent.AlliesLost, config))
+				if (finished) return
+			}
+			if (waiting == 0 && battle.invaders.isEmpty()) {
 				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${state.wave + 1} vencida")
 				apply(Siege.step(state, SiegeEvent.WaveCleared, config))
 			}
@@ -361,6 +389,7 @@ class SiegeGame(
 		if (finished) return
 		finished = true
 		pending.clear()
+		release = null
 		flowBuilder = null
 		approachBuilder = null
 		assaultFields.clear()
@@ -399,6 +428,7 @@ class SiegeGame(
 			SiegeEffect.GateClosed -> gateClosed()
 			SiegeEffect.Victory -> end("¡Victoria!", "El castillo resiste")
 			SiegeEffect.Defeat -> end("Derrota", "Sin vidas")
+			SiegeEffect.Routed -> end("Derrota", "Sin tropas")
 		}
 		// El descanso es el tiempo de reparar el muro: empieza al vencer la oleada y se acaba con la siguiente.
 		if (before != state.phase) {
@@ -438,19 +468,28 @@ class SiegeGame(
 			advanceFlow(Long.MAX_VALUE)
 		}
 		val wave = map.waves[index]
-		val orders = WavePlan.plan(wave, map.invaderSpawns.size)
 		pending.clear()
+		// El presupuesto de la oleada, ajustado por los jugadores y los aliados vivos, y gastado con la mezcla del mapa.
+		val players = level.players().count { !it.isSpectator && !it.isCreative }
+		val factor = if (map.adjustBudget) WaveBudget.factor(players, battle.defenders.size, map.allies.size) else 1.0
+		val budget = WaveBudget.adjusted(wave, factor)
+		val bought = WaveBudget.spend(wave.groups, budget)
 		// Las unidades sin rol se cuentan como saltadas ya: si no, la oleada esperaría a su turno sin nadie que sacar.
-		for (order in orders) {
-			if (BastionEntities.byId(order.unit) == null) skipped.merge(order.unit, 1, Int::plus) else pending.add(ticks + order.delayTicks to order)
-		}
-		waveTotal = pending.size
+		val groups = bought.filter { g -> (BastionEntities.byId(g.unit) != null).also { if (!it) skipped.merge(g.unit, g.count, Int::plus) } }
+		val breather = WaveRelease.BREATHER_MIN_TICKS + level.random.nextInt(WaveRelease.BREATHER_MAX_TICKS - WaveRelease.BREATHER_MIN_TICKS + 1)
+		val next = WaveRelease(groups, map.pacing, wave.batchSize, wave.batchIntervalTicks, map.invaderSpawns.size, breather)
+		release = next
+		loggedStage = null
+		waveTotal = next.pending
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${index + 1}, presupuesto $budget puntos (${WaveBudget.base(wave)} del mapa por " +
+			"${"%.2f".format(factor)}: $players jugadores, ${battle.defenders.size} aliados de ${map.allies.size}), ${map.pacing.name.lowercase()}" +
+			if (map.pacing == dev.limbers.bastion.core.map.Pacing.STAGES) ", respiro de ${breather / 20} s" else "")
 		// Si la puerta se abrió fuera de una oleada, la tropa de brecha sale con esta.
 		breachTroopsWaiting?.let { callBreachTroops(it) }
 		battle.pendingMelee = meleePending()
 		reserve = map.reinforcements?.reservePerWave ?: 0
 		nextReinforcement = ticks + ticks(map.reinforcements?.everySeconds ?: 0.0)
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${index + 1} (${wave.name}), ${orders.size} invasores en tandas de ${wave.batchSize}")
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${index + 1} (${wave.name}), ${next.pending} invasores en tandas de ${wave.batchSize}, tope $fieldCap")
 		title("Oleada ${index + 1}", wave.name)
 	}
 
@@ -584,13 +623,24 @@ class SiegeGame(
 	// --- Oleadas y refuerzos ---
 
 	private fun spawnDue() {
-		val due = pending.filter { it.first <= ticks }
-		if (due.isEmpty()) return
-		pending.removeAll(due.toSet())
+		// La tropa de brecha, a su hora y mientras quepa en el campo; luego, lo que toque de la oleada.
+		var room = fieldCap - battle.invaders.size
+		val due = pending.filter { it.first <= ticks }.take(room.coerceAtLeast(0))
+		// Por identidad: dos órdenes iguales del mismo tick son dos soldados, y quizá solo uno cabe.
+		pending.removeAll { p -> due.any { it === p } }
+		room -= due.size
+		val released = release?.due(ticks, fieldCap - room, fieldCap).orEmpty()
+		release?.stage?.let { s ->
+			if (s == loggedStage) return@let
+			loggedStage = s
+			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${state.wave + 1}, etapa ${s.name.lowercase()} " +
+				"(${battle.invaders.size} invasores en pie, ${waiting} por salir)")
+		}
+		if (due.isEmpty() && released.isEmpty()) return
 		battle.pendingMelee = meleePending()
 		val gate = map.gates.firstOrNull()
 		spawnCells.clear()
-		for ((_, order) in due) {
+		for (order in due.map { it.second } + released) {
 			// Los que cruzan en barco salen en la orilla, si el mapa la tiene.
 			val points = if (order.boat && map.boatSpawns.isNotEmpty()) map.boatSpawns else map.invaderSpawns
 			val at = spawnPoint(points[order.pointIndex % points.size])
@@ -665,7 +715,7 @@ class SiegeGame(
 			val work = u.blocksBroken.toLong() + u.laddersPlaced + u.lastHurtMobTimestamp
 			advances.getOrPut(u.id) { WaveStall.Advance() }.update(ticks, fieldDistance(u), work)
 		}
-		if (!stall.stranded(ticks, pending.isEmpty(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped, stuck[it] ?: 0) })) return
+		if (!stall.stranded(ticks, waiting == 0, left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped, stuck[it] ?: 0) })) return
 		for (u in left) {
 			val where = if (u.trapped && u.water.waterTicks >= WaveStall.LIMIT) "atrapado en el agua desde hace ${u.water.waterTicks / 20} s"
 				else "atascado sin acercarse ni hacer nada desde hace ${(stuck[u] ?: 0) / 20} s"
@@ -733,6 +783,7 @@ class SiegeGame(
 	fun skipWave(): Int {
 		if (state.phase != Phase.WAVE) return -1
 		pending.clear()
+		release = null
 		val left = battle.invaders.filter { it.isAlive && !it.isRemoved }
 		left.forEach { it.discard() }
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: atajo de pruebas, oleada ${state.wave + 1} dada por vencida (${left.size} invasores retirados)")
@@ -746,14 +797,23 @@ class SiegeGame(
 	fun combat() = stall.progress(ticks)
 
 	/** Invasores cuerpo a cuerpo que faltan por salir en esta oleada: la escolta de los arqueros (`ArcherAdvance`). */
-	private fun meleePending(): Int = pending.count { BastionEntities.byId(it.second.unit)?.unit?.role == Role.MELEE }
+	private fun meleePending(): Int = pending.count { BastionEntities.byId(it.second.unit)?.unit?.role == Role.MELEE } +
+		(release?.pendingUnits()?.count { BastionEntities.byId(it.unit)?.unit?.role == Role.MELEE } ?: 0)
+
+	/**
+	 * Sin aliados en pie ni refuerzos por salir en la oleada (Limbers, 2026-12-15). Solo en los mapas con tropas (aliados
+	 * al empezar o refuerzos): una partida de prueba sin ninguno no se pierde por eso.
+	 */
+	private fun routed(): Boolean =
+		(map.allies.isNotEmpty() || map.reinforcements != null) && allyQueue.isEmpty() && battle.defenders.isEmpty() &&
+			(reserve <= 0 || reinforcementUnits.isEmpty() || map.reinforcements?.spawns.isNullOrEmpty())
 
 	private fun reinforce() {
 		val r = map.reinforcements ?: return
 		if (ticks < nextReinforcement) return
 		nextReinforcement = ticks + ticks(r.everySeconds)
 		if (reinforcementUnits.isEmpty() || r.spawns.isEmpty()) return
-		val count = WavePlan.reinforcementsDue(battle.defenders.size, r.minField, reserve, r.batch)
+		val count = WavePlan.reinforcementsDue(battle.defenders.size, r.minField, reserve, r.batch, fieldCap)
 		repeat(count) {
 			val i = reinforcementCursor++
 			val defender = spawn(reinforcementUnits[i % reinforcementUnits.size], r.spawns[i % r.spawns.size]) as? Defender ?: return@repeat
@@ -1041,10 +1101,11 @@ class SiegeGame(
 				bar.setProgress(fraction(s.ticksLeft, config.intermissionTicks))
 			}
 			Phase.WAVE -> {
-				val left = battle.invaders.size + pending.count { BastionEntities.byId(it.second.unit) != null }
+				val left = battle.invaders.size + waiting
 				val name = map.waves[s.wave].name.ifEmpty { "Oleada" }
 				val gate = if (s.breached) " · ¡puerta abierta!" else if (watchGate) " · muro ${walls?.integrity ?: 0} %" else ""
-				bar.setName(Component.literal("Oleada ${s.wave + 1}/${map.waves.size} ($name): quedan $left invasores · $lives$gate"))
+				val pause = if (release?.stage == WaveStage.BREATHER) " · respiro" else ""
+				bar.setName(Component.literal("Oleada ${s.wave + 1}/${map.waves.size} ($name): quedan $left invasores · $lives$gate$pause"))
 				bar.setColor(BossEvent.BossBarColor.RED)
 				bar.setProgress(fraction(left, waveTotal))
 			}
@@ -1066,7 +1127,7 @@ class SiegeGame(
 		val s = state
 		return "${map.name}: ${s.phase}, oleada ${s.wave + 1}/${map.waves.size}, ${seconds(s.ticksLeft)} s, vidas ${s.lives}" +
 			"${if (s.breached) ", puerta abierta" else ""}; ${battle.invaders.size} invasores y ${battle.defenders.size} aliados en pie, " +
-			"${pending.size} por salir, reserva $reserve" + skippedText()
+			"$waiting por salir${release?.stage?.let { " (${it.name.lowercase()})" } ?: ""}, reserva $reserve, tope $fieldCap" + skippedText()
 	}
 
 	companion object {

@@ -2,6 +2,9 @@
 
 *2026-12-15. Plan de la fase entera; cada bloque tiene su plan detallado aparte cuando empieza.*
 
+**Cómo va (2026-12-15):** A y B hechos ([techo.md](techo.md), [tope-y-ritmo.md](tope-y-ritmo.md)); E no hace falta por
+ahora (el techo está hacia las 800 por bando y el tope es 400). Siguen C (lugares) y D (Ice Castle).
+
 La Fase 7 del [ROADMAP](../ROADMAP.md) son cuatro puntos:
 
 - «lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock);
@@ -39,6 +42,8 @@ De Bedrock se mira `hunt` (parte). La regla de [PORTAR-DESDE-BEDROCK.md](../PORT
      debajo de 40 ms, para dejar margen a los picos), y **qué lo pone** según Spark: si es lo del juego (moverse,
      chocar, navegación), el nivel de detalle tiene sentido; si son los chunks, no.
    - Pequeño en código, pero se mide con el PC despejado.
+   - **Hecho el 2026-12-15** ([techo.md](techo.md)): 2.000 unidades en el llano y unas 1.000 en Stonehill van a 20
+     ticks/s con el p95 por debajo de 30 ms. Tope de 400 por bando. Lo que pesa es del juego, no nuestro director.
 2. **Bloque B: tope, reservas, presupuesto y ritmo** (`core.wave`, pruebas JUnit; y `SiegeGame`).
    - **Tope:** cada bando, como mucho N unidades en el campo (la cifra del bloque A). La oleada sale mientras haya
      sitio; lo que no cabe espera en la reserva y **entra por grupos** cuando caen los de delante, no de uno en uno.
@@ -49,6 +54,8 @@ De Bedrock se mira `hunt` (parte). La regla de [PORTAR-DESDE-BEDROCK.md](../PORT
    - **Regla de derrota** (abierta desde Bedrock): perder también sin aliados ni reservas, si Limbers lo quiere.
    - Los mapas de hoy sin estos campos siguen saliendo igual (prueba JUnit). GameTests: «nunca más de N invasores en
      el campo» y «la reserva entra por grupos al caer los de delante». Grande: toca la partida.
+   - **Hecho el 2026-12-15** ([tope-y-ritmo.md](tope-y-ritmo.md)), con las decisiones de Limbers de abajo. Falta que lo
+     juegue.
 3. **Bloque C: lugares** (`core.map`, `core.morale`, `game.DefenseLines`, `BattleDirector`).
    - Formato: cada mapa declara sus lugares (castillo, aldea, torre de vigía...), cada uno con su zona, sus puestos, su
      punto de reunión, su último reducto si lo tiene y su guarnición; uno es la base principal. **Los mapas de hoy son
@@ -74,6 +81,9 @@ De Bedrock se mira `hunt` (parte). La regla de [PORTAR-DESDE-BEDROCK.md](../PORT
    sus tareas y su navegación del juego, cada pocos ticks en vez de en cada uno, y el director les busca enemigo con
    menos frecuencia. Sin teletransportes ni atajos: siguen andando y peleando, solo deciden más despacio. Si el
    bloque A dice que el techo son los chunks y no las criaturas, no se hace y se apunta por qué.
+   - **No hace falta por ahora** (2026-12-15, [techo.md](techo.md)): con el tope de 400, Stonehill ×12 va a 7 ms por
+     tick. Lo que pesa con miles de unidades sí son las criaturas (tareas, rutas, choques y empujones); si Ice Castle
+     pide más de 400 por bando, se hace con eso.
 
 Cada bloque grande (B, C, D y E), con su plan aparte, su GameTest, las 5 pasadas (`tools/gametest-5.sh`) y la medida
 con el PC despejado. La revisión, una vez al final de la fase. Al final de cada bloque jugable (B en Stonehill, C y D
@@ -82,6 +92,7 @@ en Ice Castle), Limbers lo juega.
 ## Lo que decide Limbers
 
 Cifras que no existen en el juego ni en Bedrock, o cosas que cambian cómo se juega. Cada una con la recomendación.
+**Las del bloque B, decididas el 2026-12-15: las cuatro recomendaciones.** Las del bloque C, al empezarlo.
 
 | Bloque | Pregunta | Recomendación |
 |---|---|---|

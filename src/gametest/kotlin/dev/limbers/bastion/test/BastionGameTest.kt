@@ -36,13 +36,16 @@ import dev.limbers.bastion.core.map.BlockBox
 import dev.limbers.bastion.core.map.DefensePost
 import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.map.MapDef
+import dev.limbers.bastion.core.map.Pacing
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostKind
 import dev.limbers.bastion.core.map.Reinforcements
 import dev.limbers.bastion.core.map.Replace
 import dev.limbers.bastion.core.map.UnitCount
+import dev.limbers.bastion.core.map.UnitSpawn
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
+import dev.limbers.bastion.core.wave.WaveStage
 import dev.limbers.bastion.core.morale.Layer
 import dev.limbers.bastion.game.DefenseLines
 import dev.limbers.bastion.game.OrderItems
@@ -761,6 +764,95 @@ class BastionGameTest {
 			helper.assertTrue(game.finished, "la partida sigue (${game.state.phase})")
 			helper.assertTrue(seen == listOf("3/2", "3/1"), "aliados/reserva: $seen; se esperaba 3/2 y 3/1")
 			report(helper, "partidaRefuerzos", "aliados/reserva $seen")
+		}
+	}
+
+	// --- Tope, etapas y derrota (fase 7, bloque B: docs/planes/fase-7.md) ---
+
+	/**
+	 * Tope de 4 invasores en el campo: una oleada de 12 en tandas de 2. Nunca hay más de 4 en pie, y cuando caen dos, la
+	 * tanda siguiente entra entera, en el mismo tick (la reserva entra por grupos, no de uno en uno).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600)
+	fun topeEnElCampo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		// Lejos de todo, para que nadie pelee: solo cuenta quién nace y cuándo.
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0), at(origin, 0, 10)), rally = at(origin, 22, 5), fieldCap = 4,
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 12)), batchSize = 2, batchIntervalTicks = 10))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var maxAlive = 0
+		var full = 0
+		helper.onEachTick {
+			val alive = game.battle.invaders.count { it.isAlive && !it.isRemoved }
+			maxAlive = maxOf(maxAlive, alive)
+			// Con el campo lleno 20 ticks, caen dos.
+			full = if (alive >= 4) full + 1 else 0
+			if (full >= 20) {
+				game.battle.invaders.take(2).forEach { it.discard() }
+				full = 0
+			}
+			if (game.invaderSpawnTicks.size == 12 && game.waiting == 0) game.battle.invaders.forEach { it.discard() }
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.invaderSpawnTicks.size == 12, "nacieron ${game.invaderSpawnTicks.size} de 12")
+			helper.assertTrue(maxAlive <= 4, "llegó a haber $maxAlive invasores en pie con un tope de 4")
+			// De dos en dos: cada tick de salida, dos.
+			val perTick = game.invaderSpawnTicks.groupingBy { it }.eachCount().values
+			helper.assertTrue(perTick.all { it == 2 }, "tandas partidas: ${game.invaderSpawnTicks}")
+			helper.assertTrue(game.state.phase == Phase.VICTORY, "la partida está en ${game.state.phase}")
+			report(helper, "topeEnElCampo", "como mucho $maxAlive en pie; salidas en ${game.invaderSpawnTicks}")
+		}
+	}
+
+	/**
+	 * Oleada por etapas: 20 soldados en tandas de 5. La escaramuza (3) sale primero; al caer, el choque (10); luego un
+	 * respiro de 20 a 30 s sin que salga nadie, y el empuje (7).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1200)
+	fun oleadaPorEtapas(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0), at(origin, 0, 10)), rally = at(origin, 22, 5), pacing = Pacing.STAGES,
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 20)), batchSize = 5, batchIntervalTicks = 10))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val stages = ArrayList<WaveStage>()
+		helper.onEachTick {
+			game.stage?.let { if (stages.lastOrNull() != it) stages.add(it) }
+			// Cada uno cae 5 ticks después de nacer: la escaramuza no aguanta y el choque llega enseguida.
+			game.battle.invaders.filter { it.tickCount >= 5 }.forEach { it.discard() }
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.phase == Phase.VICTORY, "la partida está en ${game.state.phase} (etapas $stages)")
+			val ticks = game.invaderSpawnTicks
+			helper.assertTrue(ticks.size == 20, "nacieron ${ticks.size} de 20")
+			helper.assertTrue(stages.take(4) == listOf(WaveStage.SKIRMISH, WaveStage.CLASH, WaveStage.BREATHER, WaveStage.PUSH), "etapas: $stages")
+			// El hueco más largo entre dos salidas es el respiro: de 20 a 30 s.
+			val gap = ticks.zipWithNext { a, b -> b - a }.max()
+			helper.assertTrue(gap in 400L..610L, "el respiro duró $gap ticks; salidas en $ticks")
+			report(helper, "oleadaPorEtapas", "etapas $stages, respiro de $gap ticks")
+		}
+	}
+
+	/** Sin aliados en pie ni refuerzos, en plena oleada, la partida se pierde aunque queden vidas (Limbers, 2026-12-15). */
+	@GameTest(structure = ARENA, maxTicks = 200)
+	fun derrotaSinTropas(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0)), rally = at(origin, 22, 5),
+			allies = listOf(UnitSpawn("ally_soldier", at(origin, 20, 5))),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var killedAt = -1L
+		helper.onEachTick {
+			if (killedAt < 0 && game.state.phase == Phase.WAVE && game.ticks > 30) {
+				game.battle.defenders.forEach { it.discard() }
+				killedAt = game.ticks
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.phase == Phase.DEFEAT, "la partida está en ${game.state.phase}")
+			helper.assertTrue(game.state.lives == 3, "se gastaron vidas: ${game.state.lives}")
+			helper.assertTrue(game.finished, "la partida no se ha cerrado")
+			game.battle.invaders.forEach { it.discard() }
+			report(helper, "derrotaSinTropas", "derrota sin tropas con ${game.state.lives} vidas")
 		}
 	}
 
@@ -2732,8 +2824,10 @@ class BastionGameTest {
 	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */
 	private fun testMap(origin: BlockPos, invaderSpawns: List<Pos>, rally: Pos, wave: Wave, reinforcements: Reinforcements? = null,
 		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList(), waves: List<Wave> = listOf(wave), intermission: Double = 1.0,
-		keep: List<Pos> = emptyList(), sortiePoint: Pos? = null, countdown: Double = 1.0) = MapDef(
-		id = "prueba", name = "Prueba",
+		keep: List<Pos> = emptyList(), sortiePoint: Pos? = null, countdown: Double = 1.0,
+		// Las pruebas de antes de la Fase 7 cuentan con las tandas seguidas y la oleada del mapa tal cual.
+		pacing: Pacing = Pacing.STEADY, adjustBudget: Boolean = false, fieldCap: Int? = null, allies: List<UnitSpawn> = emptyList()) = MapDef(
+		id = "prueba", name = "Prueba", pacing = pacing, adjustBudget = adjustBudget, fieldCap = fieldCap, allies = allies,
 		area = BlockBox(Pos(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble()), Pos(origin.x + 22.0, origin.y + 6.0, origin.z + 10.0)),
 		gates = gates, playerSpawns = listOf(rally), invaderSpawns = invaderSpawns, defensePosts = posts, rallyPoints = listOf(rally), keep = keep, sortiePoint = sortiePoint,
 		reinforcements = reinforcements, waves = waves, lives = 3, countdownSeconds = countdown, intermissionSeconds = intermission,

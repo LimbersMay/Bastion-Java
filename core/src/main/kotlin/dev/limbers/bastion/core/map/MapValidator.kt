@@ -123,6 +123,7 @@ object MapValidator {
 			if (w.groups.isEmpty()) err("waves[$i]: sin grupos")
 			count("waves[$i].batchSize", w.batchSize, 1)
 			count("waves[$i].batchIntervalTicks", w.batchIntervalTicks, 0)
+			w.budget?.let { count("waves[$i].budget", it, 1) }
 			w.groups.forEachIndexed { j, g ->
 				unit("waves[$i].groups[$j].unit", g.unit, Side.INVADER)
 				count("waves[$i].groups[$j].count", g.count, 1)
@@ -131,6 +132,7 @@ object MapValidator {
 		}
 
 		count("lives", map.lives, 1)
+		map.fieldCap?.let { count("fieldCap", it, 1) }
 		if (map.countdownSeconds < 0) err("countdownSeconds: no puede ser negativo")
 		if (map.intermissionSeconds < 0) err("intermissionSeconds: no puede ser negativo")
 		return errors

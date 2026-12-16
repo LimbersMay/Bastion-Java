@@ -27,7 +27,7 @@ object WavePlan {
 		}
 	}
 
-	/** Repone hasta el mínimo sin sobrepasar el tamaño de la tanda ni la reserva. */
-	fun reinforcementsDue(alive: Int, minField: Int, reserve: Int, batch: Int): Int =
-		minOf(minField.toLong() - alive, reserve.toLong(), batch.toLong()).coerceAtLeast(0).toInt()
+	/** Repone hasta el mínimo sin sobrepasar el tamaño de la tanda, la reserva ni el tope del campo (`FieldCap`). */
+	fun reinforcementsDue(alive: Int, minField: Int, reserve: Int, batch: Int, cap: Int = Int.MAX_VALUE): Int =
+		minOf(minField.toLong() - alive, reserve.toLong(), batch.toLong(), cap.toLong() - alive).coerceAtLeast(0).toInt()
 }

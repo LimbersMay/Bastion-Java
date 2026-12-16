@@ -128,6 +128,23 @@ class SiegeTest {
 	}
 
 	@Test
+	fun `sin aliados ni reservas en plena oleada se pierde aunque queden vidas`() {
+		val (state, effects) = run(Start, Tick(100), SiegeEvent.AlliesLost)
+		assertEquals(Phase.DEFEAT, state.phase)
+		assertEquals(2, state.lives)
+		assertEquals(listOf(SiegeEffect.SpawnWave(0), SiegeEffect.Routed), effects)
+	}
+
+	@Test
+	fun `quedarse sin aliados fuera de una oleada no cuenta`() {
+		val countdown = run(Start, SiegeEvent.AlliesLost)
+		assertEquals(Phase.COUNTDOWN, countdown.state.phase)
+		val rest = run(Start, Tick(100), WaveCleared, SiegeEvent.AlliesLost)
+		assertEquals(Phase.INTERMISSION, rest.state.phase)
+		assertFalse(rest.effects.contains(SiegeEffect.Routed))
+	}
+
+	@Test
 	fun `reiniciar devuelve al estado inicial`() {
 		val state = run(Start, Tick(100), GateDestroyed, Reset).state
 		assertEquals(Siege.initial(cfg), state)

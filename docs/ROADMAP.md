@@ -5,10 +5,14 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-11. **La Fase 5 está cerrada** (rama `feature/fase-5-moral`, sobre
-`feature/arte-soldados`, sin push): Limbers la jugó y se arregló lo que vio, con la revisión de cierre. **Pendiente:** la
-medida de rendimiento con el PC despejado (toda la Fase 5 sin medir: siempre había Chrome, Edge y Teams abiertos), y
-el push, el PR y la fusión cuando Limbers lo pida. **Siguiente:** la Fase 6 (agua) u otra cosa, cuando él lo decida.
+*Última actualización: 2026-12-15. **Fase 6 (agua), bloque A hecho** (rama `feature/fase-6-agua`, sobre
+`feature/fase-5-moral`, sin push): los invasores con barco ponen el barco del juego en el agua, reman y desembarcan
+ellos mismos (escena B, [planes/barcos.md](planes/barcos.md)). **Siguiente:** el bloque C, Old Fallen Castle (mundo ya
+convertido en `run/mundos-limpios/old-fallen-castle`), que espera una decisión de Limbers: por dónde atacan los que
+cruzan el lago ([planes/fase-6.md](planes/fase-6.md)). **Pendiente:** la medida de rendimiento con el PC despejado
+(Fases 5 y 6 sin medir), y el push, el PR y la fusión cuando Limbers lo pida.
+Antes, 2026-12-11: **La Fase 5 está cerrada** (rama `feature/fase-5-moral`, sobre `feature/arte-soldados`, sin push):
+Limbers la jugó y se arregló lo que vio, con la revisión de cierre.
 Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
@@ -16,6 +20,22 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 6, bloque A: barcos (2026-12-15). Hecho, falta que Limbers lo vea.** Plan y resultado en
+  [planes/barcos.md](planes/barcos.md); la fase, en [planes/fase-6.md](planes/fase-6.md).
+  - El agua entra en el campo de flujo para quien lleva barco (`UnitCount.boat`): embarcar, remar y desembarcar son
+    pasos con coste (`Moves`), y hay un campo más, «de barcos». Cada uno elige entre el agua y el rodeo por coste.
+  - El invasor saca el barco de roble del juego, lo pone en el agua y sube, o sube al de un compañero que espera (van
+    de dos en dos). El remero lo lleva con los mandos del barco del juego desde el servidor, sin Mixin. Desembarcan
+    solo en orillas a la altura del agua: en una más alta el juego deja al pasajero encima del barco, y saltar desde
+    ahí acababa en el agua. Van sentados (postura nueva `misc.sit`).
+  - GameTests `soldadosCruzanElLagoEnBarco` (6 al otro lado de un lago de 14 bloques en 3,5 s, en 3 barcos) y
+    `conBarcoCruzanSinBarcoRodean`. 73 GameTests, 5 pasadas en verde. Sin medir.
+  - Para verlo: `./gradlew runClientPruebas`, entrar en un mundo plano y
+    `/test run bastion-gametest:bastion_game_test_soldados_cruzan_el_lago_en_barco`.
+  - **Old Fallen Castle convertido** con Chunker (`tools/mundo.sh convertir`). En la orilla este del lago (x ≈ 88,
+    z -432..-376) hay playas bajas para embarcar; al pie este de la roca del castillo (x 10..22, z -476..-446), otras para
+    desembarcar, pero de ahí al castillo hay unos 40 bloques de pared. El mapa en JSON está sin hacer.
 
 - **Cierre de la Fase 5 (2026-12-11).** Revisión de cierre con un workflow de 13 agentes (unos 860.000 tokens) sobre
   todo lo de hoy: 6 fallos confirmados y arreglados, 1 descartado (detalle en los dos planes de abajo). También: la
@@ -759,7 +779,7 @@ el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del 
 
 ### Fase 6: agua
 
-- [ ] Escena B: un invasor que embarca, rema y desembarca él mismo.
+- [x] Escena B: un invasor que embarca, rema y desembarca él mismo (2026-12-15, [planes/barcos.md](planes/barcos.md)).
 - [ ] Navegación anfibia y barcos de varias plazas.
 - [ ] Old Fallen Castle con su lago: unos cruzan el agua y otros van por tierra.
 

@@ -11,8 +11,8 @@ ellos mismos (bloque A, [planes/barcos.md](planes/barcos.md)); arqueros y magos 
 [planes/pasajeros.md](planes/pasajeros.md)); y Old Fallen Castle está jugable, con un ataque por el lago que
 desembarca al pie de la roca y la sube con escaleras (bloque C, [planes/old-fallen-castle.md](planes/old-fallen-castle.md)).
 Revisión de cierre hecha (7 fallos confirmados y arreglados, detalle en el plan de Old Fallen Castle).
-**Siguiente sesión: la Fase 7** (guerra progresiva y gran escala, más abajo), por decisión de Limbers. Queda pendiente
-que lo juegue (`tools/mundo.sh reponer old-fallen-castle &&
+**Medido** el 2026-12-15 con el PC despejado (abajo). **Siguiente sesión: la Fase 7** (guerra progresiva y gran
+escala, más abajo), por decisión de Limbers. Queda pendiente que lo juegue (`tools/mundo.sh reponer old-fallen-castle &&
 tools/mundo.sh usar old-fallen-castle`, y `/bastion partida empezar old-fallen-castle`) y la medida con el PC despejado
 (Fases 5 y 6 sin medir). El push, el PR y la fusión, cuando Limbers lo pida.
 Antes, 2026-12-11: **La Fase 5 está cerrada** (rama `feature/fase-5-moral`, sobre `feature/arte-soldados`, sin push):
@@ -37,7 +37,15 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     esquinas del camino, los barcos desviados, todos al mismo sitio de la playa, el barco vacío que tapaba la orilla
     (el que rema lo recoge al bajar, como un jugador) y los que ya han bajado cerrando el paso.
   - En la partida: los 4 barcos de la oleada 1 cruzan en unos 8 s y desembarcan en 4 s; los 6 de la oleada 2, en 10 s.
-    Sin medir.
+  - **Medido** (2026-12-15, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, PC despejado: sin Chrome, Edge,
+    Teams ni Notion; `/bastion medir 240` nada más empezar la partida). Mide las Fases 5 y 6 juntas:
+    - **Stonehill:** **20,00 ticks/s, 1,14 ms por tick de media, p95 2,58 ms, peor 41 ms** (oleadas 1 y 2; al final, 11
+      invasores y 12 defensores). El 2026-12-08, con Chrome y Notion abiertos, daba 1,6-3,1 de media y peores de
+      490-830 ms.
+    - **Old Fallen Castle:** **20,00 ticks/s, 1,21 ms de media, p95 2,88 ms, peor 67,5 ms** (oleada 1 entera y el
+      principio de la 2, con 46 invasores y 12 barcos cruzando; el peor tick, al desembarcar el segundo barco de la
+      oleada 2, con 8 chunks cargados en ese tick). Los campos: el de barcos, 8.228 casillas en 22 ms repartidos en 5
+      ticks; montar la partida, 143 ms una vez.
 
 - **Fase 6, bloque A: barcos (2026-12-15). Hecho, falta que Limbers lo vea.** Plan y resultado en
   [planes/barcos.md](planes/barcos.md); la fase, en [planes/fase-6.md](planes/fase-6.md).

@@ -102,7 +102,13 @@ Descartados:
 - **La caja de los campos corta las dos últimas filas de la playa** (z -455 y -456). Es cierto, pero quedan unas 36
   casillas de playa, y un barco que se sale de la caja rema de vuelta o baja y sale nadando.
 
+## Medida
+
+2026-12-15, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, PC despejado, `/bastion medir 240` nada más
+empezar la partida. **Old Fallen Castle: 20,00 ticks/s, 1,21 ms por tick de media, p95 2,88 ms, peor 67,5 ms** (oleada
+1 entera y el principio de la 2, con 46 invasores y 12 barcos cruzando). **Stonehill: 20,00 ticks/s, 1,14 ms, p95
+2,58 ms, peor 41 ms.**
+
 ## Pendiente
 
-- La medida de rendimiento con el PC despejado (toda la Fase 6 está sin medir).
 - Que Limbers lo juegue.

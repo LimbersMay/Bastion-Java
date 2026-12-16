@@ -216,6 +216,8 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	private fun followsFlow(): Boolean = unit.tickCount >= ownUntil && unit.battle?.flowReaches(unit) == true
 
 	override fun canUse(): Boolean {
+		// En barco rema `BoatGoal`.
+		if (unit.isPassenger) return false
 		// Siguiendo el campo, solo en los pasos especiales (hay adónde ir) y si no está peleando.
 		if (followsFlow()) return flowWaypoint() != null && !fighting()
 		val goal = goal() ?: return false
@@ -227,6 +229,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	 * desde la escalera no alcanza, resbala y acaba planeando desde media altura.
 	 */
 	override fun canContinueToUse(): Boolean {
+		if (unit.isPassenger) return false
 		if (phase is Ladder) return true
 		if (followsFlow()) return (flowWaypoint() != null || committed()) && (phase is Dig || !fighting())
 		val goal = goal() ?: return false

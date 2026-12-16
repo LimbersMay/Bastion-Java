@@ -25,6 +25,7 @@ import net.minecraft.server.level.ServerLevel
 import net.minecraft.world.entity.LivingEntity
 import net.minecraft.world.entity.Mob
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -49,6 +50,30 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 */
 	var assaultFlow: FlowField? = null
 	var ladderFlow: FlowField? = null
+
+	/**
+	 * El campo de los que llevan barco (docs/planes/barcos.md): el de asalto, contando además embarcar, remar y
+	 * desembarcar (`Moves` con `boats`). Nulo: nadie lleva barco.
+	 */
+	var boatFlow: FlowField? = null
+
+	/** Los barcos que han puesto los invasores en el agua: se quitan al acabar la partida. */
+	val boats = ArrayList<AbstractBoat>()
+
+	/** Barcos con alguien a bordo que esperan a un compañero antes de zarpar (`BoatGoal`). */
+	private val waiting = HashSet<AbstractBoat>()
+
+	fun addBoat(boat: AbstractBoat) {
+		boats.removeIf { !it.isAlive }
+		boats.add(boat)
+	}
+
+	fun markWaiting(boat: AbstractBoat, wait: Boolean) {
+		if (wait) waiting.add(boat) else waiting.remove(boat)
+	}
+
+	/** El barco espera a un compañero: aún se puede subir. */
+	fun boatWaiting(boat: AbstractBoat): Boolean = boat in waiting
 
 	/**
 	 * El campo de acercamiento de la partida: andando, hasta delante de cada puerta (`Gate.outside`). Lo siguen los
@@ -93,6 +118,8 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	/** El campo que sigue esa unidad: el de asalto si pica y trepa (con escaleras, si las lleva); si no, el de andar. */
 	fun flowFor(unit: SiegeUnit): FlowField = when {
 		unit !is Invader -> flow
+		// Quien lleva barco, o ya ha cruzado en uno: el de los barcos, que también le lleva a pie desde la otra orilla.
+		(unit.boat || unit.rowed) && boatFlow != null -> boatFlow!!
 		// Quien no pica ni trepa: el de andar si llega hasta él (puerta abierta); si no, el de acercarse a la puerta.
 		!unit.hasAssault -> approachFlow?.takeUnless { reaches(flow, unit) } ?: flow
 		unit.ladders > 0 && !unit.ladderFieldFailed -> ladderFlow ?: assaultFlow ?: flow

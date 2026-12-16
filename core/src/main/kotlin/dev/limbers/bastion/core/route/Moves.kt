@@ -11,8 +11,11 @@ package dev.limbers.bastion.core.route
  * - Poner una escalera de mano (si `ladderMax` > 0): hacia abajo, donde la caída es demasiado alta; hacia arriba, por
  *   una pared de 2 o más. Solo en casillas libres y apoyada en un bloque macizo.
  * - Trepar o bajar por una escalera de mano que ya está puesta, o abrir el suelo que pisa.
+ * - En barco (si `boats`; docs/planes/barcos.md): **embarcar** desde la orilla a la casilla de agua de al lado
+ *   (colocando su barco o subiendo a uno), **remar** de una casilla de agua a otra y **desembarcar** en una orilla a la
+ *   altura del agua. Una casilla «a flote» es la de encima de un bloque de agua, libre y con sitio para ir sentado.
  */
-class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private val ladderMax: Int = 0) {
+class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private val ladderMax: Int = 0, private val boats: Boolean = false) {
 	/** Recibe cada movimiento posible: la casilla a la que lleva, su coste, lo que rompe y la escalera que pone. */
 	fun interface Sink {
 		fun offer(x: Int, y: Int, z: Int, cost: Double, breaks: List<Cell>, ladder: LadderMove?)
@@ -82,8 +85,38 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 		return null
 	}
 
+	/** Libre del todo: ni bloque ni agua. */
+	private fun clear(c: RouteCell) = c.cost == 0.0 && !c.ground && !c.water
+
+	/** (x, y, z) está a flote: encima de agua, libre y con sitio para ir sentado en el barco. */
+	fun afloat(x: Int, y: Int, z: Int): Boolean =
+		cellAt.at(x, y - 1, z).water && clear(cellAt.at(x, y, z)) && clear(cellAt.at(x, y + 1, z))
+
+	/** Se puede estar de pie en (x, y, z) sin quitar nada: suelo debajo y sitio para el cuerpo. */
+	private fun standable(x: Int, y: Int, z: Int): Boolean =
+		cellAt.at(x, y - 1, z).ground && clear(cellAt.at(x, y, z)) && clear(cellAt.at(x, y + 1, z))
+
+	/**
+	 * Desde una casilla a flote: remar a la de al lado, o desembarcar en la orilla de al lado si está a su altura (el
+	 * suelo de la orilla, al nivel del agua). Es donde el juego sabe bajar al pasajero junto al barco
+	 * (`AbstractBoat.getDismountLocationForPassenger`); en una orilla un bloque más alta lo deja encima del barco, y saltar
+	 * desde ahí acababa a menudo en el agua (docs/planes/barcos.md).
+	 */
+	private fun expandAfloat(x: Int, y: Int, z: Int, sink: Sink) {
+		for (d in DIRECTIONS) {
+			val nx = x + d[0]
+			val nz = z + d[1]
+			if (afloat(nx, y, nz)) sink.offer(nx, y, nz, ROW_COST, emptyList(), null)
+			else if (standable(nx, y, nz)) sink.offer(nx, y, nz, LANDING_COST, emptyList(), null)
+		}
+	}
+
 	/** Ofrece a `sink` cada movimiento posible desde (x, y, z), en un orden fijo. */
 	fun expand(x: Int, y: Int, z: Int, sink: Sink) {
+		if (boats && cellAt.at(x, y - 1, z).water) {
+			if (afloat(x, y, z)) expandAfloat(x, y, z, sink)
+			return
+		}
 		val headroom = cellAt.at(x, y + 2, z)
 
 		for (d in DIRECTIONS) {
@@ -126,6 +159,17 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 				}
 			}
 
+			// Embarcar: la casilla de al lado está a flote, a su nivel o un bloque más abajo (la orilla sobre el agua).
+			if (boats) {
+				for (ny in y downTo y - 1) {
+					if (afloat(nx, ny, nz)) {
+						sink.offer(nx, ny, nz, BOARD_COST, emptyList(), null)
+						break
+					}
+					if (!clear(cellAt.at(nx, ny, nz))) break
+				}
+			}
+
 			if (ladderMax > 0) {
 				// Por una escalera puesta: hacia abajo, donde la caída es demasiado alta; hacia arriba, por una pared.
 				if (fits(feet) && fits(head) && landing(nx, y, nz) == null) {
@@ -165,6 +209,19 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 
 		/** De más por cada escalón apoyado en algo que arde: antes una cara de piedra, pero la madera vale. */
 		const val LADDER_FLAMMABLE_COST = 3.0
+
+		/**
+		 * Remar una casilla. Del barco del juego: 0,04 de empuje por tick y un roce en el agua de 0,9 dejan la velocidad
+		 * en 0,36 bloques por tick (7,2 por segundo); andando, un invasor va a unos 4 (`LevelCells.TICKS_PER_STEP`).
+		 * Remar cuesta lo que andar 0,55 casillas.
+		 */
+		const val ROW_COST = 0.55
+
+		/** Embarcar: sacar el barco, ponerlo en el agua y subir (o subir al de otro). Como unos pasos de rodeo. */
+		const val BOARD_COST = 4.0
+
+		/** Desembarcar: bajar del barco a la orilla. */
+		const val LANDING_COST = 2.0
 
 		private val DIRECTIONS = arrayOf(intArrayOf(1, 0), intArrayOf(-1, 0), intArrayOf(0, 1), intArrayOf(0, -1))
 

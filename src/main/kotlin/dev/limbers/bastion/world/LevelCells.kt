@@ -4,6 +4,7 @@ import dev.limbers.bastion.core.route.CellAt
 import dev.limbers.bastion.core.route.RouteCell
 import net.minecraft.core.BlockPos
 import net.minecraft.core.Direction
+import net.minecraft.tags.FluidTags
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.DoorBlock
@@ -34,7 +35,10 @@ class LevelCells(
 		pos.set(x, y, z)
 		val state = level.getBlockState(pos)
 		if (state.isAir) return RouteCell.FREE
-		if (!state.fluidState.isEmpty) return RouteCell.HAZARD
+		if (!state.fluidState.isEmpty) {
+			// El agua suelta (con hierbas o algas, que no estorban) es navegable en barco; la lava y lo anegado, no.
+			return if (state.fluidState.`is`(FluidTags.WATER) && state.getCollisionShape(level, pos).isEmpty) RouteCell.WATER else RouteCell.HAZARD
+		}
 		val block = state.block
 		if (block is LadderBlock || block is ScaffoldingBlock) return RouteCell.CLIMB
 		// Las puertas de madera, abiertas o cerradas, son paso: la unidad las abre ella misma (`SiegeUnit.openDoorAhead`).

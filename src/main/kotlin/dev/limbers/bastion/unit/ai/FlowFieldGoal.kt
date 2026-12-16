@@ -30,16 +30,22 @@ class FlowFieldGoal(
 		// Un paso especial (picar, poner una escalera, trepar) no se da andando: es cosa de `AssaultGoal`.
 		if (flow.special(x, here, z)) return null
 		val next = flow.next(x, here, z) ?: return null
+		// Embarcar tampoco: la casilla siguiente está a flote y es cosa de `BoatGoal`. Quien ya está en el agua (se cayó del
+		// barco) sí la sigue: nada hacia la orilla.
+		val level = unit.level()
+		val swimming = unit.isInWater
+		if (!swimming && BoatGoal.afloat(level, next)) return null
 		// Mira una casilla más allá si sigue al mismo nivel y en la misma dirección: avanza más recto, sin zigzag de
 		// casilla en casilla. Si el segundo paso gira, no: recortaría la esquina (así caía al arroyo en Stonehill). Y si
 		// el paso siguiente es especial, tampoco: hay que pararse en su casilla.
 		if (flow.special(next.x, next.y, next.z)) return next
 		val after = flow.next(next.x, next.y, next.z) ?: return next
+		if (!swimming && BoatGoal.afloat(level, after)) return next
 		val straight = after.x - next.x == next.x - x && after.z - next.z == next.z - z
 		return if (straight && after.y == here && next.y == here) after else next
 	}
 
-	override fun canUse(): Boolean = unit.battle != null && !engaged() && nextCell() != null
+	override fun canUse(): Boolean = unit.battle != null && !unit.isPassenger && !engaged() && nextCell() != null
 
 	override fun canContinueToUse(): Boolean = canUse()
 

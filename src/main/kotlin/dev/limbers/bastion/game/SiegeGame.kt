@@ -144,6 +144,9 @@ class SiegeGame(
 	/** Los tramos de escalera de mano del invasor que más lleva en este mapa (0: nadie lleva). */
 	private val ladderKit: Int = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).maxOfOrNull { it.ladders } ?: 0
 
+	/** Si algún invasor del mapa lleva barco: entonces hay campo de los barcos (`Battle.boatFlow`). */
+	private val boatKit: Boolean = (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).any { it.boat }
+
 	/**
 	 * Un campo de asalto de la partida (`FlowGraph`) y lo que lleva gastado su cálculo. `publish` lo entrega a la
 	 * batalla cada vez que termina uno nuevo.
@@ -354,7 +357,10 @@ class SiegeGame(
 		intruders.clear()
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
-		if (discard) units.forEach { it.discard() }
+		if (discard) {
+			units.forEach { it.discard() }
+			battle.boats.forEach { it.discard() }
+		}
 		for (chunk in loaded) level.chunkSource.removeTicketWithRadius(SiegeGames.TICKET, chunk, TICKET_RADIUS)
 		loaded.clear()
 		bar.removeAllPlayers()
@@ -577,6 +583,7 @@ class SiegeGame(
 				invader.destination = gate?.inside?.let { Vec3(it.x, it.y, it.z) }
 				invader.digArea = ::canDig
 				invader.ladders = order.ladders
+				invader.boat = order.boat
 			}
 			invaderSpawnTicks.add(ticks)
 		}
@@ -866,10 +873,10 @@ class SiegeGame(
 	 * o alguien lleva escaleras: si no, serían iguales que el de andar.
 	 */
 	private fun startAssaultFlow() {
-		if (digBoxes.isEmpty() && ladderKit == 0) return
+		if (digBoxes.isEmpty() && ladderKit == 0 && !boatKit) return
 		val box = flowBox()
 		val goals = flowGoals()
-		fun graph(ladders: Int) = FlowGraph(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE), ::canDig), ladders = ladders).also { g ->
+		fun graph(ladders: Int, boats: Boolean = false) = FlowGraph(box, goals, LevelCells(level, ItemStack(Items.IRON_AXE), ::canDig), ladders = ladders, boats = boats).also { g ->
 			for (p in map.invaderSpawns + map.flankSpawns) g.addSource(p.blockX, p.blockY, p.blockZ)
 		}
 		assaultFields.add(AssaultField("de asalto", graph(0)) { battle.assaultFlow = it })
@@ -877,6 +884,8 @@ class SiegeGame(
 		// en lo que lleva uno, y no se queda arriba sin tramos para bajar.
 		val ladderHeight = (ladderKit / 2).coerceAtMost(AssaultGoal.MAX_LADDER)
 		if (ladderHeight >= 2) assaultFields.add(AssaultField("de escaleras", graph(ladderHeight)) { battle.ladderFlow = it })
+		// El de los barcos cuenta también las escaleras, si las hay: quien desembarca al pie de una muralla puede subirla.
+		if (boatKit) assaultFields.add(AssaultField("de barcos", graph(if (ladderHeight >= 2) ladderHeight else 0, boats = true)) { battle.boatFlow = it })
 		battle.onBlockChanged = { pos -> for (f in assaultFields) f.graph.invalidate(pos.x, pos.y, pos.z) }
 		battle.onUnreached = { x, y, z -> for (f in assaultFields) f.graph.addSource(x, y, z) }
 		walls?.onChange = battle::blockChanged

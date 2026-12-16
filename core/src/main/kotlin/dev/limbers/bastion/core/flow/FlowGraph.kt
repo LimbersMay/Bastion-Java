@@ -32,6 +32,8 @@ import kotlin.math.roundToInt
  * Los costes se guardan en **medios pasos** (enteros): andar 2, subir un escalón 3.
  *
  * @param ladders altura máxima de las escaleras que se pueden poner; 0, ninguna (solo se trepa por las ya puestas).
+ * @param boats si se cruza el agua en barco (embarcar, remar, desembarcar: `Moves`). Esos pasos no son especiales:
+ *   los da `BoatGoal`, que reconoce las casillas a flote por el agua de debajo.
  */
 class FlowGraph(
 	val box: Box,
@@ -39,6 +41,7 @@ class FlowGraph(
 	private val cellAt: CellAt,
 	private val maxFall: Int = 3,
 	private val ladders: Int = 0,
+	boats: Boolean = false,
 ) {
 	private val size = box.sizeX * box.sizeY * box.sizeZ
 
@@ -53,7 +56,7 @@ class FlowGraph(
 			cache[i] ?: cellAt.at(x, y, z).also { cache[i] = it }
 		}
 	}
-	private val moves = Moves(cached, maxFall, ladders)
+	private val moves = Moves(cached, maxFall, ladders, boats)
 
 	/** Aristas de cada casilla explorada: pares (casilla de destino, coste en medios pasos × 2 + 1 si es especial). */
 	private val edges = arrayOfNulls<IntArray>(size)

@@ -2591,6 +2591,115 @@ class BastionGameTest {
 		return origin
 	}
 
+	/**
+	 * Escena B (docs/PRUEBA-INICIAL.md, docs/planes/barcos.md): 6 soldados con barco, en la orilla de un lago de 14 bloques
+	 * que no se rodea. Ponen ellos mismos los barcos en el agua, de dos en dos si coinciden, reman y desembarcan en la
+	 * playa baja de la otra orilla (el resto es un bloque más alto). Los 6 en tierra al otro lado en 40 s o menos desde que
+	 * salen.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1000, maxAttempts = 5, requiredSuccesses = 5)
+	fun soldadosCruzanElLagoEnBarco(helper: GameTestHelper) {
+		val origin = lakeArena(helper, bridge = false)
+		val map = testMap(origin, invaderSpawns = listOf(onLake(origin, 1, 3), onLake(origin, 1, 5), onLake(origin, 1, 7)), rally = onLake(origin, 20, 5, high = true),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 6, boat = true)), batchSize = 6, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		watchNoTeleports(helper, game)
+		var spawnedAt = -1L
+		helper.onEachTick { if (spawnedAt < 0 && game.battle.invaders.size == 6) spawnedAt = helper.tick }
+		helper.succeedWhen {
+			val soldiers = game.battle.invaders
+			helper.assertTrue(soldiers.size == 6, "han salido ${soldiers.size} de 6 soldados")
+			helper.assertTrue(soldiers.all { landed(origin, it) }, "van por ${soldiers.map { where(game, origin, it) }}")
+			helper.assertTrue(soldiers.all { it.rowed }, "han cruzado sin embarcar: ${soldiers.count { !it.rowed }}")
+			val seconds = (helper.tick - spawnedAt) / 20.0
+			helper.assertTrue(seconds <= 40.0, "han tardado ${"%.1f".format(seconds)} s")
+			val boats = soldiers.sumOf { it.boatsPlaced }
+			helper.assertTrue(boats in 3..6, "barcos puestos: $boats")
+			game.stop(discard = true)
+			report(helper, "soldadosCruzanElLagoEnBarco", "6 soldados al otro lado en ${"%.1f".format(seconds)} s, en $boats barcos")
+		}
+	}
+
+	/**
+	 * El mismo lago con un puente de 2 de ancho por un extremo, lejos de donde salen. Los 3 que llevan barco cruzan el agua,
+	 * que es lo corto; los 3 que no, dan el rodeo por el puente. Los 6 llegan al otro lado.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1200, maxAttempts = 5, requiredSuccesses = 5)
+	fun conBarcoCruzanSinBarcoRodean(helper: GameTestHelper) {
+		val origin = lakeArena(helper, bridge = true)
+		val map = testMap(origin, invaderSpawns = listOf(onLake(origin, 1, 8), onLake(origin, 1, 9)), rally = onLake(origin, 20, 6, high = true),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3, boat = true), UnitCount("invader_soldier", 3)), batchSize = 6, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		watchNoTeleports(helper, game)
+		val withBoat = HashSet<Int>()
+		val bridged = HashSet<Int>()
+		helper.onEachTick {
+			for (u in game.battle.invaders) {
+				if (u.boat) withBoat.add(u.id)
+				if (u.z < origin.z + 2.0 && u.x > origin.x + 6 && u.x < origin.x + 15) bridged.add(u.id)
+			}
+		}
+		helper.succeedWhen {
+			val soldiers = game.battle.invaders
+			helper.assertTrue(soldiers.size == 6, "han salido ${soldiers.size} de 6 soldados")
+			helper.assertTrue(soldiers.all { landed(origin, it) }, "van por ${soldiers.map { where(game, origin, it) }}")
+			val rowers = soldiers.filter { it.id in withBoat }
+			val walkers = soldiers.filter { it.id !in withBoat }
+			helper.assertTrue(rowers.size == 3 && rowers.all { it.rowed }, "de los que llevaban barco, han embarcado ${rowers.count { it.rowed }} de ${rowers.size}")
+			helper.assertTrue(walkers.none { it.rowed }, "uno sin barco ha embarcado")
+			helper.assertTrue(walkers.all { it.id in bridged }, "no todos los que no llevaban barco han ido por el puente")
+			game.stop(discard = true)
+			report(helper, "conBarcoCruzanSinBarcoRodean", "3 en barco (${rowers.sumOf { it.boatsPlaced }} barcos) y 3 por el puente")
+		}
+	}
+
+	/** En tierra al otro lado del lago: fuera del barco y con los pies en el suelo. */
+	private fun landed(origin: BlockPos, u: Invader) = !u.isPassenger && u.x >= origin.x + 18.0 && u.onGround() && !u.isInWater
+
+	/**
+	 * Sin trampas: ningún salto de más de 2,5 bloques entre un tick y el siguiente. Más que los 1,5 de las demás pruebas
+	 * porque al bajar del barco el juego pone al pasajero junto a él, del lado al que mira: 1,27 bloques desde el centro
+	 * del barco, más 0,6 el de atrás por su asiento, y un poco hacia arriba (o encima del barco, si la orilla es alta). Lo
+	 * mismo que a un jugador que se baja.
+	 */
+	private fun watchNoTeleports(helper: GameTestHelper, game: SiegeGame) {
+		val last = HashMap<Int, Vec3>()
+		helper.onEachTick {
+			for (u in game.battle.invaders) {
+				last[u.id]?.let { if (u.position().distanceToSqr(it) > 2.5 * 2.5) helper.fail("Un invasor ha saltado de $it a ${u.position()} en un tick") }
+				last[u.id] = u.position()
+			}
+		}
+	}
+
+	/**
+	 * Un lago de orilla a orilla en x 4..17 (agua en y 1..3, 3 de hondo). Orilla de salida en x 0..3 con los pies a y 4,
+	 * al nivel del agua; la de llegada, en x 18..22, un bloque más alta (pies a y 5) salvo una playa baja en x 18..19,
+	 * z 3..7, con los pies a y 4: se desembarca en ella y se sube el escalón andando. Con `bridge`, un puente de piedra en
+	 * z 0..1 con los pies a y 4.
+	 */
+	private fun lakeArena(helper: GameTestHelper, bridge: Boolean): BlockPos {
+		val origin = helper.absolutePos(BlockPos(0, 0, 0))
+		fun set(x: Int, y: Int, z: Int, block: net.minecraft.world.level.block.Block) = helper.level.setBlock(origin.offset(x, y, z), block.defaultBlockState(), 2)
+		for (x in 0..22) for (z in 0..10) {
+			set(x, 0, z, Blocks.STONE)
+			val top = when {
+				x <= 3 -> 3
+				x <= 19 && z in 3..7 && x >= 18 -> 3
+				x >= 18 -> 4
+				else -> 0
+			}
+			for (y in 1..top) set(x, y, z, Blocks.STONE)
+			if (x in 4..17) for (y in 1..3) set(x, y, z, if (bridge && z <= 1) Blocks.STONE else Blocks.WATER)
+			for (y in top + 1..12) if (x !in 4..17 || y > 3) set(x, y, z, Blocks.AIR)
+		}
+		return origin
+	}
+
+	/** El punto de pie en (x, z) del lago: en la orilla de salida (o en la alta, con `high`). */
+	private fun onLake(origin: BlockPos, x: Int, z: Int, high: Boolean = false) =
+		Pos(origin.x + x + 0.5, origin.y + if (high) 5.0 else 4.0, origin.z + z + 0.5)
+
 	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */
 	private fun testMap(origin: BlockPos, invaderSpawns: List<Pos>, rally: Pos, wave: Wave, reinforcements: Reinforcements? = null,
 		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList(), waves: List<Wave> = listOf(wave), intermission: Double = 1.0,

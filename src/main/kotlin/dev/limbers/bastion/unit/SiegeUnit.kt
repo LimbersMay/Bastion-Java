@@ -27,6 +27,7 @@ import net.minecraft.world.entity.PathfinderMob
 import net.minecraft.world.entity.ai.attributes.AttributeModifier
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
@@ -94,7 +95,7 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 
 	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
 		controllers.add(AnimationController<SiegeUnit>("base", 3) {
-			it.setAndContinue(if (onClimbable() && !onGround()) CLIMB else if (it.isMoving) WALK else IDLE)
+			it.setAndContinue(if (isPassenger) SIT else if (onClimbable() && !onGround()) CLIMB else if (it.isMoving) WALK else IDLE)
 		})
 		// El equipo que se ve a ratos: las escaleras (en la mano al ponerlas, el juego manda al cliente lo que lleva en la
 		// mano, o a la espalda) y el haz de tablones y el martillo de quien repara el muro.
@@ -135,6 +136,12 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 		super.aiStep()
 		if (!level().isClientSide && tickCount % DOOR_CHECK_TICKS == 0) openDoorAhead()
 	}
+
+	/**
+	 * No se sube sola a ningún barco. El barco del juego sube a cualquier criatura que choca con él; un invasor solo
+	 * embarca cuando su ruta lo pide (`BoatGoal`, que sube sin pasar por aquí), y un aliado no embarca nunca.
+	 */
+	override fun canRide(vehicle: Entity): Boolean = vehicle !is AbstractBoat && super.canRide(vehicle)
 
 	/**
 	 * Abre ella misma la puerta de madera cerrada contra la que va, como un jugador (el brazo y el sonido del juego). Las
@@ -208,6 +215,9 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 		private val IDLE = RawAnimation.begin().thenLoop("misc.idle")
 		private val WALK = RawAnimation.begin().thenLoop("move.walk")
 		private val CLIMB = RawAnimation.begin().thenLoop("move.climb")
+
+		/** Sentado en un barco (solo los invasores embarcan: las demás animaciones no la tienen). */
+		private val SIT = RawAnimation.begin().thenLoop("misc.sit")
 		private val LADDER_HOLD = RawAnimation.begin().thenLoop("misc.ladder_hold")
 		private val LADDER_PACK = RawAnimation.begin().thenLoop("misc.ladder_pack")
 		private val REPAIR = RawAnimation.begin().thenLoop("misc.repair")

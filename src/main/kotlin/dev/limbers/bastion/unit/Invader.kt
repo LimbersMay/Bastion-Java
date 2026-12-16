@@ -3,6 +3,7 @@ package dev.limbers.bastion.unit
 import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.core.unit.WaterStuck
 import dev.limbers.bastion.unit.ai.AssaultGoal
+import dev.limbers.bastion.unit.ai.BoatGoal
 import dev.limbers.bastion.unit.ai.FlowFieldGoal
 import net.minecraft.core.BlockPos
 import net.minecraft.network.syncher.EntityDataAccessor
@@ -56,9 +57,16 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	 */
 	var digClaim: BlockPos? = null
 
+	/** Lleva un barco para cruzar el agua (docs/planes/barcos.md). Se gasta al ponerlo en el agua. */
+	var boat: Boolean = false
+
+	/** Ha embarcado alguna vez: sigue el campo de los barcos aunque ya no lleve el suyo (`Battle.flowFor`). */
+	var rowed: Boolean = false
+
 	/** Contadores para las pruebas y el registro: lo que ha hecho él, no el juego. */
 	var laddersPlaced: Int = 0
 	var blocksBroken: Int = 0
+	var boatsPlaced: Int = 0
 
 	/** Si está atascado en el agua y cuánto lleva en ella (`ShoreEscapeGoal` y la red de seguridad de la oleada). */
 	val water = WaterStuck()
@@ -106,9 +114,19 @@ open class Invader(type: EntityType<out Invader>, level: Level, unit: UnitDef) :
 	/** Si tiene `AssaultGoal` (los arqueros no la tienen: no pican ni ponen escaleras). */
 	val hasAssault: Boolean get() = ::assault.isInitialized
 
+	/** Su `BoatGoal`, si rema. `lateinit` por lo mismo que [assault]. */
+	lateinit var rowing: BoatGoal
+		private set
+
+	/** Va a embarcar en la orilla: el barco que espera a zarpar cuenta con él. */
+	val boarding: Boolean get() = ::rowing.isInitialized && rowing.boarding
+
 	override fun registerGoals() {
 		assault = AssaultGoal(this)
+		rowing = BoatGoal(this)
 		goalSelector.addGoal(0, FloatGoal(this))
+		goalSelector.addGoal(0, rowing)
+		goalSelector.addGoal(0, rowing.aboard)
 		goalSelector.addGoal(1, assault)
 		goalSelector.addGoal(2, object : MeleeAttackGoal(this, 1.0, true) {
 			override fun canUse() = canFight() && super.canUse()

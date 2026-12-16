@@ -278,4 +278,73 @@ class FlowGraphTest {
 		assertTrue(g.explored > explored)
 		assertEquals(-1, g.field.distance(15, 1, 5))
 	}
+
+	// --- Barcos (docs/planes/barcos.md) ---
+
+	/** Un lago de orilla a orilla en x 6..14 (agua en y = 0): a pie no se cruza. */
+	private fun lake(): World = World().fill(6, 0, 0, 14, 0, 10, RouteCell.WATER)
+
+	private fun boatGraph(world: CellAt, boats: Boolean) = FlowGraph(box, listOf(goal), world, boats = boats).also {
+		it.addSource(source.x, source.y, source.z)
+		while (!it.step(Int.MAX_VALUE)) Unit
+	}
+
+	@Test
+	fun sinBarcosNoSeCruzaElLago() {
+		assertEquals(-1, boatGraph(lake(), boats = false).field.distance(source.x, source.y, source.z))
+	}
+
+	@Test
+	fun conBarcosSeEmbarcaSeRemaYSeDesembarca() {
+		val field = boatGraph(lake(), boats = true).field
+		val path = follow(field, source)
+		assertEquals(goal, path.last(), "no llega a la meta: $path")
+		val afloat = path.filter { it.x in 6..14 }
+		assertEquals(9, afloat.size, "una casilla a flote por cada columna del lago: $afloat")
+		assertTrue(afloat.all { it.y == 1 }, "a flote, encima del agua: $afloat")
+		assertTrue(specials(field, path).isEmpty(), "embarcar y remar no son pasos especiales")
+	}
+
+	@Test
+	fun conBarcosSeCruzaAunqueHayaPuenteSiEsMasCorto() {
+		// Un puente en z = 0: a pie son 16 + 2 × 5 pasos; en barco, 6 a pie, embarcar, 8 remadas y desembarcar.
+		val world = lake().fill(6, 0, 0, 14, 0, 0)
+		val walking = follow(boatGraph(world, boats = false).field, source)
+		assertEquals(goal, walking.last())
+		assertTrue(walking.any { it.z == 0 }, "sin barco va por el puente")
+		val rowing = follow(boatGraph(world, boats = true).field, source)
+		assertEquals(goal, rowing.last())
+		assertTrue(rowing.none { it.z == 0 } && rowing.any { it.x == 10 && it.z == 5 }, "con barco cruza el lago: $rowing")
+	}
+
+	@Test
+	fun conBarcosPrefiereElPuenteSiElRodeoEsCorto() {
+		// El puente pasa por la línea recta: andar es más barato que embarcar.
+		val world = lake().fill(6, 0, 4, 14, 0, 6)
+		val path = follow(boatGraph(world, boats = true).field, source)
+		assertEquals(goal, path.last())
+		assertTrue(path.none { world.at(it.x, it.y - 1, it.z).water }, "ha embarcado sin necesidad: $path")
+	}
+
+	@Test
+	fun desembarcaSoloDondeLaOrillaEstaALaAlturaDelAgua() {
+		// La orilla de llegada sube un bloque sobre el agua, salvo una playa baja en z = 9; la meta, en lo alto.
+		val world = lake().fill(15, 1, 0, 20, 1, 8)
+		val g = FlowGraph(box, listOf(Cell(18, 2, 5)), world, boats = true).also {
+			it.addSource(source.x, source.y, source.z)
+			while (!it.step(Int.MAX_VALUE)) Unit
+		}
+		val path = follow(g.field, source)
+		assertEquals(Cell(18, 2, 5), path.last(), "no llega: $path")
+		val i = path.indexOfFirst { it.x == 15 }
+		assertEquals(Cell(14, 1, 9), path[i - 1], "desembarca en la playa baja: $path")
+		assertEquals(Cell(15, 1, 9), path[i])
+	}
+
+	@Test
+	fun noEmbarcaDondeNoCabeSentado() {
+		// Un techo sobre el lago a y = 2: no hay sitio para ir sentado.
+		val world = lake().fill(6, 2, 0, 14, 2, 10)
+		assertEquals(-1, boatGraph(world, boats = true).field.distance(source.x, source.y, source.z))
+	}
 }

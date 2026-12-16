@@ -42,6 +42,9 @@ object BastionEntities {
 	val ARCANE_BOLT: EntityType<ArcaneBolt> = bolt("arcane_bolt", ::ArcaneBolt)
 
 	/** La entidad registrada para esa ficha, o nula si su rol aún no existe (no puede nacer). */
+	/** Lo que se hunde al ir montado (en un barco): lo del jugador y el saqueador del juego, para ir sentado y no de pie. */
+	private const val RIDING_OFFSET = -0.6f
+
 	fun byId(id: String): Registered<*>? = ALL.firstOrNull { it.unit.id == id }
 
 	private fun <T : SiegeUnit> register(
@@ -50,7 +53,7 @@ object BastionEntities {
 		attributes: (UnitDef) -> AttributeSupplier.Builder,
 	): Registered<T> {
 		val key = ResourceKey.create(Registries.ENTITY_TYPE, Bastion.id(unit.id))
-		val builder = EntityType.Builder.of<T>({ type, level -> create(type, level, unit) }, MobCategory.MISC).sized(0.6f, 1.8f).clientTrackingRange(10)
+		val builder = EntityType.Builder.of<T>({ type, level -> create(type, level, unit) }, MobCategory.MISC).sized(0.6f, 1.8f).ridingOffset(RIDING_OFFSET).clientTrackingRange(10)
 		// Regla de Bedrock (docs/PORTAR-DESDE-BEDROCK.md): los aliados son inmunes al fuego, no a las explosiones.
 		if (unit.side == Side.ALLY) builder.fireImmune()
 		val type = Registry.register(BuiltInRegistries.ENTITY_TYPE, key, builder.build(key))

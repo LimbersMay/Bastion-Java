@@ -144,10 +144,11 @@ data class Replace(val from: Pos, val to: Pos, val blocks: List<String>) {
 
 /**
  * Un grupo de unidades iguales. `ladders`: tramos de escalera de mano que lleva cada una (solo sirven a los invasores
- * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno.
+ * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno. `boat`: cada una
+ * lleva un barco para cruzar el agua (docs/planes/barcos.md); de momento, solo los cuerpo a cuerpo.
  */
 @Serializable
-data class UnitCount(val unit: String, val count: Int, val ladders: Int = 0)
+data class UnitCount(val unit: String, val count: Int, val ladders: Int = 0, val boat: Boolean = false)
 
 @Serializable
 data class UnitSpawn(val unit: String, val at: Pos)

@@ -1,0 +1,465 @@
+package dev.limbers.bastion.unit.ai
+
+import dev.limbers.bastion.Bastion
+import dev.limbers.bastion.core.flow.FlowField
+import dev.limbers.bastion.core.route.Cell
+import dev.limbers.bastion.core.route.Moves
+import dev.limbers.bastion.unit.Invader
+import net.minecraft.core.BlockPos
+import net.minecraft.server.level.ServerLevel
+import net.minecraft.tags.FluidTags
+import net.minecraft.util.Mth
+import net.minecraft.world.InteractionHand
+import net.minecraft.world.entity.EntitySpawnReason
+import net.minecraft.world.entity.EntityTypes
+import net.minecraft.world.entity.EquipmentSlot
+import net.minecraft.world.entity.LivingEntity
+import net.minecraft.world.entity.ai.goal.Goal
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat
+import net.minecraft.world.item.ItemStack
+import net.minecraft.world.item.Items
+import net.minecraft.world.level.Level
+import net.minecraft.world.level.gameevent.GameEvent
+import java.util.EnumSet
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/**
+ * Cruzar el agua en barco (docs/planes/barcos.md), cuando el campo de flujo de su batalla lo pide (`Moves` con
+ * `boats`): el invasor lo hace todo él mismo, como un jugador.
+ *
+ * - **Embarcar:** en la orilla, con el barco en la mano, lo pone en el agua y sube. Si al lado hay un barco con una plaza
+ *   libre que aún no ha zarpado, sube a ese y se guarda el suyo.
+ * - **Remar:** quien va delante (el primer pasajero, como en el juego) lleva el barco hacia la casilla siguiente del
+ *   campo con los mandos del barco del juego: 1° de giro por tick y 0,04 de empuje (0,005 si solo gira), con las palas
+ *   moviéndose. El barco del juego solo hace caso a un jugador; a una criatura la lleva el servidor, que es donde corre
+ *   esta tarea, así que no hace falta ningún Mixin.
+ * - **Desembarcar:** cuando el barco toca la orilla, bajan todos mirando hacia ella y siguen a pie. El juego los baja
+ *   junto al barco, del lado al que miran (`AbstractBoat.getDismountLocationForPassenger`); por eso el campo solo
+ *   desembarca en orillas a la altura del agua (`Moves`). El barco se queda en la orilla.
+ *
+ * Antes de zarpar espera un poco (hasta 3 s) a un compañero que viene a embarcar a la misma orilla, para no cruzar medio
+ * vacío: ese sube al barco que espera y se guarda el suyo.
+ */
+class BoatGoal(private val unit: Invader) : Goal() {
+	init {
+		setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK, Flag.JUMP))
+	}
+
+	private val level get() = unit.level() as ServerLevel
+
+	private val boat: AbstractBoat? get() = unit.vehicle as? AbstractBoat
+
+	/** Va a embarcar: los barcos que esperan cuentan con él. */
+	var boarding = false
+		private set
+
+	/** Ticks sacando el barco antes de ponerlo en el agua (con él en la mano). */
+	private var placing = 0
+
+	/** Giro que lleva el barco (grados por tick), como el `deltaRotation` del barco del juego. */
+	private var spin = 0f
+
+	/** Ticks que lleva esperando a un compañero antes de zarpar. */
+	private var waited = 0
+
+	/** Ticks que lleva parado junto a la orilla sin llegar a tocarla. */
+	private var pressing = 0
+
+	/** Para ver si el barco avanza: la menor distancia del campo y el tick en que la alcanzó. */
+	private var best = Int.MAX_VALUE
+	private var bestAt = 0
+
+	/**
+	 * A bordo: remar o ir sentado. Va aparte y sin reclamar el movimiento porque el juego, a una criatura subida en un
+	 * barco, le apaga las tareas que mueven y saltan (`Mob.updateControlFlags`); esta mueve el barco, no a la criatura.
+	 */
+	val aboard: Goal = object : Goal() {
+		override fun canUse(): Boolean = unit.battle != null && boat != null
+		override fun canContinueToUse(): Boolean = canUse()
+		override fun requiresUpdateEveryTick(): Boolean = true
+		override fun start() {
+			waited = 0
+			pressing = 0
+			best = Int.MAX_VALUE
+			bestAt = unit.tickCount
+		}
+		override fun tick() {
+			val b = boat ?: return
+			if (b.firstPassenger === unit) row(b) else ride(b)
+		}
+	}
+
+	override fun canUse(): Boolean {
+		if (unit.battle == null || boat != null) return false
+		// Solo desde tierra firme: quien nada no saca el barco (sale a la orilla siguiendo el campo).
+		if (unit.isInWater || !unit.onGround()) return false
+		// Con un enemigo a la vista y cerca, pelea antes de embarcar.
+		if (unit.canFight() && unit.target!!.distanceToSqr(unit) < ENGAGE_SQR) return false
+		return boardingStep() != null
+	}
+
+	override fun canContinueToUse(): Boolean = canUse()
+
+	override fun requiresUpdateEveryTick(): Boolean = true
+
+	override fun start() {
+		unit.navigation.stop()
+		placing = 0
+	}
+
+	override fun stop() {
+		boarding = false
+		if (placing > 0) unit.holdWeapon()
+		placing = 0
+	}
+
+	override fun tick() = embark()
+
+	// --- Embarcar ---
+
+	/** La casilla donde está, en el campo que sigue (en el aire mira también la de arriba y la de abajo). */
+	private fun cellIn(flow: FlowField, x: Double, y: Double, z: Double): Cell? {
+		val bx = floor(x).toInt()
+		val bz = floor(z).toInt()
+		val by = floor(y + 0.01).toInt()
+		for (cy in intArrayOf(by, by - 1, by + 1)) if (flow.distance(bx, cy, bz) >= 0) return Cell(bx, cy, bz)
+		return null
+	}
+
+	/** El paso de embarcar que pide el campo desde donde está: la casilla a flote de al lado, si tiene en qué subir. */
+	private fun boardingStep(): Pair<Cell, Cell>? {
+		val flow = unit.battle?.flowFor(unit) ?: return null
+		val here = cellIn(flow, unit.x, unit.y, unit.z) ?: return null
+		val next = flow.next(here.x, here.y, here.z) ?: return null
+		if (!afloat(level, next)) return null
+		if (!unit.boat && seatNear(next) == null) return null
+		return here to next
+	}
+
+	/** La casilla de tierra del campo al lado de esa más cercana a él. */
+	private fun landBeside(c: Cell): Cell? {
+		val flow = unit.battle?.flowFor(unit) ?: return null
+		return SIDES.flatMap { (dx, dz) -> (0..1).map { dy -> Cell(c.x + dx, c.y + dy, c.z + dz) } }
+			.filter { flow.distance(it.x, it.y, it.z) >= 0 && !afloat(level, it) }
+			.minByOrNull { unit.distanceToSqr(it.x + 0.5, it.y.toDouble(), it.z + 0.5) }
+	}
+
+	/** Un barco de su batalla junto a esa casilla, con plaza libre y que aún no ha zarpado. */
+	private fun seatNear(cell: Cell): AbstractBoat? {
+		val battle = unit.battle ?: return null
+		return battle.boats.firstOrNull {
+			it.isAlive && it.passengers.size in 1 until SEATS && it.distanceToSqr(cell.x + 0.5, it.y, cell.z + 0.5) < SEAT_NEAR_SQR &&
+				battle.boatWaiting(it)
+		}
+	}
+
+	private fun embark() {
+		val (cell, next) = boardingStep() ?: return
+		boarding = true
+		// Empujado hasta el mismo borde, cuenta ya como en el agua: primero, un paso atrás a la orilla.
+		val here = if (afloat(level, cell)) landBeside(cell) ?: return else cell
+		val cx = here.x + 0.5
+		val cz = here.z + 0.5
+		// Primero, a la orilla: al centro de su casilla, sin meterse en el agua.
+		val seat = seatNear(next)
+		if (seat != null) {
+			if (placing > 0) unit.holdWeapon()
+			placing = 0
+			if (unit.distanceToSqr(seat) < BOARD_REACH_SQR) {
+				board(seat)
+				return
+			}
+			unit.moveControl.setWantedPosition(cx, here.y.toDouble(), cz, 1.0)
+			unit.lookControl.setLookAt(seat)
+			return
+		}
+		if (hypot(unit.x - cx, unit.z - cz) > AT_SHORE) {
+			unit.moveControl.setWantedPosition(cx, here.y.toDouble(), cz, 1.0)
+			return
+		}
+		// Saca el barco y lo pone en el agua, como el jugador que lo usa sobre ella.
+		val water = BlockPos(next.x, next.y - 1, next.z)
+		unit.lookControl.setLookAt(next.x + 0.5, next.y - 0.2, next.z + 0.5)
+		if (placing++ == 0) unit.setItemSlot(EquipmentSlot.MAINHAND, ItemStack(Items.OAK_BOAT))
+		if (placing < PLACE_TICKS) return
+		val created = EntityTypes.OAK_BOAT.create(level, EntitySpawnReason.SPAWN_ITEM_USE) ?: return
+		val surface = water.y + level.getFluidState(water).getHeight(level, water).toDouble()
+		created.yRot = yawTo(here.x + 0.5, here.z + 0.5, next.x + 0.5, next.z + 0.5)
+		// El barco es más ancho que una casilla: en el centro de la primera casilla de agua tocaría la orilla. Como el
+		// jugador que apunta un poco más lejos, se aparta hacia el agua hasta que cabe.
+		val dx = (next.x - here.x).toDouble()
+		val dz = (next.z - here.z).toDouble()
+		val fits = PLACE_OFFSETS.any { off ->
+			created.setInitialPos(next.x + 0.5 + dx * off, surface, next.z + 0.5 + dz * off)
+			level.noCollision(created, created.boundingBox)
+		}
+		if (!fits) {
+			if (placing == PLACE_TICKS) log("No cabe el barco en ${next.x}, ${next.y}, ${next.z}")
+			return
+		}
+		level.addFreshEntity(created)
+		level.gameEvent(unit, GameEvent.ENTITY_PLACE, created.position())
+		unit.swingForAttack(InteractionHand.MAIN_HAND)
+		unit.boat = false
+		unit.boatsPlaced++
+		unit.battle?.addBoat(created)
+		unit.holdWeapon()
+		placing = 0
+		board(created)
+	}
+
+	private fun board(b: AbstractBoat) {
+		if (b.passengers.size >= SEATS || !unit.startRiding(b, true, true)) return
+		boarding = false
+		unit.rowed = true
+		waited = 0
+		best = Int.MAX_VALUE
+		bestAt = unit.tickCount
+		log("Embarca en ${b.blockPosition().toShortString()} (${b.passengers.size} a bordo)")
+	}
+
+	// --- Remar ---
+
+	/** La casilla a flote en la que está el barco (el barco va hundido en el agua: su casilla es la de encima). */
+	private fun boatCell(flow: FlowField, b: AbstractBoat): Cell? {
+		val x = floor(b.x).toInt()
+		val z = floor(b.z).toInt()
+		val y = floor(b.y).toInt()
+		for (cy in intArrayOf(y + 1, y, y + 2)) if (flow.distance(x, cy, z) >= 0) return Cell(x, cy, z)
+		return null
+	}
+
+	private fun row(b: AbstractBoat) {
+		val flow = unit.battle?.flowFor(unit)
+		val at = flow?.let { boatCell(it, b) }
+		if (flow == null || at == null) {
+			// El campo no llega al barco: baja donde esté (nadará o saldrá por la orilla él solo, `ShoreEscapeGoal`).
+			log("El campo no llega al barco en ${b.blockPosition().toShortString()}: baja")
+			leave(b, null)
+			return
+		}
+		val ahead = flow.next(at.x, at.y, at.z)
+		if (ahead == null) {
+			leave(b, null)
+			return
+		}
+		// Si el campo le hace costear la orilla hasta el mejor punto, pero bajar aquí apenas alarga el camino, baja aquí:
+		// todos los barcos irían al mismo punto y se estorbarían.
+		val here = flow.distance(at.x, at.y, at.z)
+		val next: Cell = if (!afloat(level, ahead)) ahead
+		else shoreBeside(flow, at)?.takeIf { LANDING_HALF_STEPS + flow.distance(it.x, it.y, it.z) <= here + LANDING_SLACK } ?: ahead
+		if (!afloat(level, next)) {
+			// La siguiente es la orilla: a desembarcar en cuanto está al lado, o si se ha quedado parado rozándola (contra
+			// otro barco o de lado).
+			val gap = gapTo(b.x, b.z, next)
+			pressing = if (gap < NEAR_SHORE && b.deltaMovement.horizontalDistanceSqr() < STOPPED_SQR) pressing + 1 else 0
+			if (gap <= LANDING_REACH || pressing >= PRESS_TICKS) {
+				leave(b, next)
+				return
+			}
+			steer(b, next.x + 0.5, next.z + 0.5, thrust = true)
+			watch(b, flow, at)
+			return
+		}
+		// Espera un poco a un compañero que viene a embarcar a esta orilla.
+		if (b.passengers.size < SEATS && waited < WAIT_TICKS && b.deltaMovement.horizontalDistanceSqr() < 0.01 && comingAboard(b)) {
+			waited++
+			b.setPaddleState(false, false)
+			unit.battle?.markWaiting(b, true)
+			return
+		}
+		unit.battle?.markWaiting(b, false)
+		// Rumbo: unas casillas más allá mientras siga a flote, para ir recto y no en zigzag de casilla en casilla.
+		var target: Cell = next
+		for (i in 0 until LOOKAHEAD) {
+			val after = flow.next(target.x, target.y, target.z) ?: break
+			if (!afloat(level, after)) break
+			target = after
+		}
+		steer(b, target.x + 0.5, target.z + 0.5, thrust = true)
+		watch(b, flow, at)
+	}
+
+	/** Si algún compañero de su batalla va a embarcar cerca y no tiene barco propio que poner antes. */
+	private fun comingAboard(b: AbstractBoat): Boolean =
+		unit.battle?.invaders?.any { it !== unit && it.isAlive && !it.isPassenger && it.boarding && it.distanceToSqr(b) < WAIT_RANGE_SQR } == true
+
+	/**
+	 * Los mandos del barco del juego (`AbstractBoat.controlBoat`): girar suma 1° por tick al giro y empuja 0,005;
+	 * avanzar empuja 0,04 en la dirección de la proa. El roce del agua lo pone el barco (`floatBoat`). Para no pasarse de
+	 * largo, deja de girar (o gira al otro lado) cuando lo que ya lleva de giro bastaría para llegar al rumbo.
+	 */
+	private fun steer(b: AbstractBoat, tx: Double, tz: Double, thrust: Boolean) {
+		val diff = Mth.wrapDegrees(yawTo(b.x, b.z, tx, tz) - b.yRot)
+		val coast = spin * COAST_FACTOR
+		val right = diff - coast > TURN_SLACK
+		val left = diff - coast < -TURN_SLACK
+		if (left) spin -= 1f
+		if (right) spin += 1f
+		spin *= WATER_SPIN_FRICTION
+		var force = 0f
+		if (left != right) force += TURN_PUSH
+		val forward = thrust && abs(diff) < FORWARD_ARC
+		if (forward) force += ROW_PUSH
+		b.yRot += spin
+		val rad = b.yRot * Mth.DEG_TO_RAD
+		b.deltaMovement = b.deltaMovement.add((sin(-rad) * force).toDouble(), 0.0, (cos(rad) * force).toDouble())
+		b.setPaddleState(right && !left || forward, left && !right || forward)
+		for (p in b.passengers) face(p, b.yRot)
+	}
+
+	/** Si el barco no se acerca a la orilla en un rato, se ha encallado: baja a la orilla que tenga al lado, o al agua. */
+	private fun watch(b: AbstractBoat, flow: FlowField, at: Cell) {
+		val d = flow.distance(at.x, at.y, at.z)
+		if (d < best) {
+			best = d
+			bestAt = unit.tickCount
+			return
+		}
+		val still = unit.tickCount - bestAt
+		if (still == STALL_TICKS) {
+			unit.battle?.revisit(b.blockPosition())
+			shoreBeside(flow, at)?.let {
+				log("Encallado en ${b.blockPosition().toShortString()} (${"%.2f".format(b.x - floor(b.x))}, ${"%.2f".format(b.z - floor(b.z))}; rumbo ${b.yRot.toInt()}°, velocidad ${"%.3f".format(b.deltaMovement.horizontalDistance())}; casilla ${at.x}, ${at.y}, ${at.z} → ${flow.next(at.x, at.y, at.z)}): baja a la orilla de al lado")
+				leave(b, it)
+			}
+		} else if (still >= GIVE_UP_TICKS) {
+			log("Encallado en ${b.blockPosition().toShortString()} desde hace ${still / 20} s: baja al agua")
+			leave(b, null)
+		}
+	}
+
+	/** La casilla de tierra del campo al lado de la del barco más cerca de la meta, para bajar a ella. */
+	private fun shoreBeside(flow: FlowField, at: Cell): Cell? {
+		var best: Cell? = null
+		var bestD = Int.MAX_VALUE
+		for ((dx, dz) in SIDES) for (dy in 0..1) {
+			val c = Cell(at.x + dx, at.y + dy, at.z + dz)
+			val d = flow.distance(c.x, c.y, c.z)
+			if (d >= 0 && d < bestD && !afloat(level, c)) {
+				best = c
+				bestD = d
+			}
+		}
+		return best
+	}
+
+	/** Bajan todos: mirando a la orilla, si la hay (el juego baja a cada uno hacia donde mira). */
+	private fun leave(b: AbstractBoat, shore: Cell?) {
+		b.setPaddleState(false, false)
+		unit.battle?.markWaiting(b, false)
+		spin = 0f
+		val riders = b.passengers.toList()
+		for (p in riders) {
+			if (shore != null) face(p, yawTo(p.x, p.z, shore.x + 0.5, shore.z + 0.5))
+			p.stopRiding()
+		}
+		if (shore != null) log("Desembarca en ${shore.x}, ${shore.y}, ${shore.z} con ${riders.size - 1} más")
+	}
+
+	/** Distancia en horizontal de un punto a la casilla (0 si está encima). */
+	private fun gapTo(x: Double, z: Double, c: Cell): Double =
+		hypot(x - x.coerceIn(c.x.toDouble(), c.x + 1.0), z - z.coerceIn(c.z.toDouble(), c.z + 1.0))
+
+	/** De pasajero: va sentado, mirando adonde mira el barco. Si el que rema cae, pasa a remar él (`tick`). */
+	private fun ride(b: AbstractBoat) {
+		face(unit, b.yRot)
+	}
+
+	private fun face(e: net.minecraft.world.entity.Entity, yaw: Float) {
+		e.yRot = yaw
+		if (e is LivingEntity) {
+			e.yBodyRot = yaw
+			e.yHeadRot = yaw
+		}
+	}
+
+	private fun log(message: String) = Bastion.LOGGER.info("[bastion] Invasor ${unit.id}: $message")
+
+	companion object {
+		/** Plazas del barco del juego. */
+		const val SEATS = 2
+
+		/** A esta distancia de la orilla (centro de su casilla) ya puede poner el barco. */
+		const val AT_SHORE = 0.6
+
+		/** Ticks con el barco en la mano antes de ponerlo en el agua. */
+		const val PLACE_TICKS = 10
+
+		/** Cuánto se aparta el barco de la orilla, en bloques, hasta que cabe (al alcance de la mano: hasta 1 bloque). */
+		private val PLACE_OFFSETS = doubleArrayOf(0.0, 0.25, 0.5, 0.75, 1.0)
+
+		/** A esta distancia del barco, sube (la del jugador que lo usa es de unos 3 bloques). */
+		const val BOARD_REACH_SQR = 2.5 * 2.5
+
+		/** Un barco a esta distancia de su casilla de embarcar le sirve. */
+		const val SEAT_NEAR_SQR = 3.0 * 3.0
+
+		/**
+		 * Desembarca cuando el barco toca la orilla: su centro, a esta distancia de la casilla de tierra (medio barco, 0,69,
+		 * y un poco de margen).
+		 */
+		const val LANDING_REACH = 0.75
+
+		/** Parado (menos de 0,05 bloques por tick) a menos de 1,3 de la orilla durante medio segundo: desembarca ahí. */
+		const val NEAR_SHORE = 1.3
+		const val STOPPED_SQR = 0.05 * 0.05
+		const val PRESS_TICKS = 10
+
+
+		/** Desembarcar, en los medios pasos del campo (`FlowGraph`). */
+		val LANDING_HALF_STEPS = (Moves.LANDING_COST * 2).roundToInt()
+
+		/** Bajar en la orilla de al lado si alarga el camino como mucho un paso y medio. */
+		const val LANDING_SLACK = 3
+
+
+		/** Casillas que mira por delante para el rumbo. */
+		const val LOOKAHEAD = 3
+
+		/** Espera a un compañero hasta 3 s, si está a menos de 6 bloques. */
+		const val WAIT_TICKS = 60
+		const val WAIT_RANGE_SQR = 6.0 * 6.0
+
+		/** Con un enemigo a menos de 6 bloques, pelea en vez de embarcar. */
+		const val ENGAGE_SQR = 6.0 * 6.0
+
+		/** Mandos del barco del juego (`AbstractBoat.controlBoat`). */
+		const val ROW_PUSH = 0.04f
+		const val TURN_PUSH = 0.005f
+
+		/** El roce del giro en el agua (`AbstractBoat.floatBoat`: el del agua, 0,9). */
+		const val WATER_SPIN_FRICTION = 0.9f
+
+		/** Lo que gira todavía un barco que deja de girar: 0,9 + 0,81 + ... = 9 veces su giro. */
+		const val COAST_FACTOR = 9f
+
+		/** Margen de rumbo sin corregir, en grados. */
+		const val TURN_SLACK = 3f
+
+		/** Solo empuja hacia delante si la proa apunta a menos de 60° del rumbo: si no, primero gira. */
+		const val FORWARD_ARC = 60f
+
+		/** Sin acercarse en 5 s, se mira si hay orilla al lado; a los 15 s baja donde esté. */
+		const val STALL_TICKS = 100
+		const val GIVE_UP_TICKS = 300
+
+		private val SIDES = arrayOf(1 to 0, -1 to 0, 0 to 1, 0 to -1)
+
+		/** Rumbo de Minecraft (0 = sur, 90 = oeste) de un punto a otro. */
+		fun yawTo(fx: Double, fz: Double, tx: Double, tz: Double): Float =
+			(atan2(-(tx - fx), tz - fz) * Mth.RAD_TO_DEG).toFloat()
+
+		/** La casilla está a flote: encima de agua suelta, como la cuenta el campo (`Moves.afloat`). */
+		fun afloat(level: Level, c: Cell): Boolean {
+			val below = BlockPos(c.x, c.y - 1, c.z)
+			return level.getFluidState(below).`is`(FluidTags.WATER) && level.getBlockState(below).getCollisionShape(level, below).isEmpty
+		}
+	}
+}

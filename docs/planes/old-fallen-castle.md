@@ -67,6 +67,41 @@ de las tres maneras de atacar por el lago, la recomendada: desembarcar al pie de
   - Oleada 2: los 6 barcos cruzan y desembarcan en 10 s. Uno se desvió al borde de la zona del campo y bajó al agua:
     por eso el arreglo 3.
 
+## Revisión de cierre de la Fase 6 (2026-12-15)
+
+Workflow de 6 agentes (3 revisores, uno por parte: el barco, las rutas y la partida; y un verificador por revisor que
+intenta refutar cada hallazgo), unos 670.000 tokens, sobre toda la fase (`7a7b8cb..712d2c1`). 10 hallazgos: 8
+confirmados (7 fallos distintos: uno lo encontraron dos revisores), todos arreglados; 2 descartados, y de uno de ellos
+se ha acotado igual lo que señalaba.
+
+Arreglados:
+
+1. **Los barcos se quedaban en el mundo** al ganar, al perder o al cerrar el servidor (solo se quitaban con `parar`), y
+   se acumulaban de una partida a otra tapando la orilla de embarque. Ahora la partida los quita siempre al acabar, y
+   la siguiente retira los que lleven la marca `bastion_boat` (los de un servidor que se cerró a media partida).
+   Lo encontraron dos revisores por separado.
+2. **La espera al pairo no tenía fin** si los barcos vacíos de tripulaciones muertas tapaban la playa. Ahora, a los
+   10 s, va a la orilla del campo aunque esté cogida.
+3. **Un soldado con un barco que no cabía se quedaba en la orilla para siempre** con el barco en la mano. Ahora, a los
+   5 s, si no le espera ningún barco con sitio, sigue a pie por el campo de siempre.
+4. **Desembarcar en una orilla más alta** que el agua, por los atajos (la orilla de al lado, quedarse parado junto a
+   ella): el juego deja a los que bajan encima del barco, y caían al agua. Ahora esos atajos solo miran orillas a la
+   altura del agua. El último recurso, al encallarse, sigue mirando también las altas.
+5. **El campo ofrecía remar por un hueco de 1 bloque**, donde el barco (1,375 de ancho) no cabe ni se puede poner.
+   Ahora `Moves.afloat` exige que no haya orilla a los dos lados (prueba `elBarcoNoCabeEnUnHuecoDeUnBloque`).
+6. **El soldado del barco nunca usaba el respaldo de las escaleras**: si el campo de barcos le pedía más tramos de los
+   que llevaba, volvía a él una y otra vez. Ahora, con `ladderFieldFailed`, pasa al de escaleras o al de asalto, y sube
+   por las que han puesto otros.
+7. **Quien había perdido el barco** (bajó al agua lejos de la orilla) seguía el campo de barcos, que le mandaba a
+   embarcar sin nada que poner, y se quedaba quieto en la orilla. Ahora sigue el de barcos solo a bordo o con barco en
+   la mano.
+Descartados:
+
+- **`WaterSettling` corría en todos los mapas y también con la lava.** Sin un caso que se pueda provocar, pero se ha
+  acotado igual: solo en los mapas con barcos y solo el agua.
+- **La caja de los campos corta las dos últimas filas de la playa** (z -455 y -456). Es cierto, pero quedan unas 36
+  casillas de playa, y un barco que se sale de la caja rema de vuelta o baja y sale nadando.
+
 ## Pendiente
 
 - La medida de rendimiento con el PC despejado (toda la Fase 6 está sin medir).

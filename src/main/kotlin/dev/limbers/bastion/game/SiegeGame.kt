@@ -1,5 +1,7 @@
 package dev.limbers.bastion.game
 
+import dev.limbers.bastion.unit.ai.BoatGoal
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat
 import dev.limbers.bastion.map.BastionMaps
 import dev.limbers.bastion.core.unit.Role
 import dev.limbers.bastion.core.unit.Units
@@ -242,7 +244,7 @@ class SiegeGame(
 		val tCheck = System.nanoTime()
 		// El agua corriente suelta que dejó la conversión del mundo se seca con las reglas del juego en unos segundos,
 		// antes de que lleguen los barcos (world/WaterSettling.kt).
-		WaterSettling.settle(level, map.area).let {
+		if (boatKit || passengerKit) WaterSettling.settle(level, map.area).let {
 			if (it == 0) return@let
 			waterSettleTicks = WATER_SETTLE_TICKS
 			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $it bloques de agua corriente a revisar")
@@ -372,10 +374,14 @@ class SiegeGame(
 		intruders.clear()
 		val units: List<SiegeUnit> = battle.invaders + battle.defenders
 		BattleDirector.stop(battle)
-		if (discard) {
-			units.forEach { it.discard() }
-			battle.boats.forEach { it.discard() }
+		if (discard) units.forEach { it.discard() }
+		// Los barcos de la partida se quitan siempre al acabar (con quien quede a bordo, en el sitio): si no, se quedaban
+		// en el lago de una partida a otra y tapaban la orilla de embarque.
+		for (b in battle.boats) {
+			b.ejectPassengers()
+			b.discard()
 		}
+		battle.boats.clear()
 		for (chunk in loaded) level.chunkSource.removeTicketWithRadius(SiegeGames.TICKET, chunk, TICKET_RADIUS)
 		loaded.clear()
 		bar.removeAllPlayers()
@@ -834,6 +840,10 @@ class SiegeGame(
 		val leftovers = level.getEntitiesOfClass(SiegeUnit::class.java, box) { it.battle == null }
 		leftovers.forEach { it.discard() }
 		if (leftovers.isNotEmpty()) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: retiradas ${leftovers.size} unidades de una partida anterior")
+		// Y los barcos de los invasores que se quedaran (el servidor se cerró a media partida): llevan su marca.
+		val boats = level.getEntitiesOfClass(AbstractBoat::class.java, box) { BoatGoal.BOAT_TAG in it.entityTags() }
+		boats.forEach { it.discard() }
+		if (boats.isNotEmpty()) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: retirados ${boats.size} barcos de una partida anterior")
 	}
 
 	/**

@@ -4,6 +4,7 @@ import dev.limbers.bastion.core.map.BlockBox
 import net.minecraft.core.BlockPos
 import net.minecraft.core.SectionPos
 import net.minecraft.server.level.ServerLevel
+import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.material.FluidState
 
 /**
@@ -16,7 +17,10 @@ import net.minecraft.world.level.material.FluidState
  * No se pone ni se quita nada a mano.
  */
 object WaterSettling {
-	/** Pide al juego que revise el agua corriente de `area`; devuelve cuántos bloques. Los chunks deben estar cargados. */
+	/**
+	 * Pide al juego que revise el agua corriente de `area`; devuelve cuántos bloques. Los chunks deben estar cargados.
+	 * Solo en los mapas con barcos (`SiegeGame`): en los demás, el agua se deja como venga.
+	 */
 	fun settle(level: ServerLevel, area: BlockBox): Int {
 		var count = 0
 		val pos = BlockPos.MutableBlockPos()
@@ -44,5 +48,6 @@ object WaterSettling {
 		return count
 	}
 
-	private fun flowing(fluid: FluidState) = !fluid.isEmpty && !fluid.isSource
+	/** Agua corriente: la lava se deja como está. */
+	private fun flowing(fluid: FluidState) = !fluid.isEmpty && !fluid.isSource && fluid.`is`(FluidTags.WATER)
 }

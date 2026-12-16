@@ -352,6 +352,15 @@ class FlowGraphTest {
 	}
 
 	@Test
+	fun elBarcoNoCabeEnUnHuecoDeUnBloque() {
+		// Una pared de lado a lado del lago en x = 10, con un hueco: de 1 bloque no cabe el barco (1,375 de ancho); de 2, sí.
+		fun walled(gap: IntRange) = lake().also { w -> for (z in 0..10) if (z !in gap) w.fill(10, 1, z, 10, 3, z) }
+		assertEquals(-1, boatGraph(walled(5..5), boats = true).field.distance(source.x, source.y, source.z), "cruza por un hueco de 1")
+		val path = follow(boatGraph(walled(5..6), boats = true).field, source)
+		assertEquals(goal, path.last(), "no cruza por un hueco de 2: $path")
+	}
+
+	@Test
 	fun noEmbarcaDondeNoCabeSentado() {
 		// Un techo sobre el lago a y = 2: no hay sitio para ir sentado.
 		val world = lake().fill(6, 2, 0, 14, 2, 10)

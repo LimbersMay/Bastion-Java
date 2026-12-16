@@ -96,11 +96,18 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 	 */
 	fun afloat(x: Int, y: Int, z: Int): Boolean {
 		if (!cellAt.at(x, y - 1, z).water || !clear(cellAt.at(x, y, z)) || !clear(cellAt.at(x, y + 1, z))) return false
+		// Y que quepa el barco, que mide 1,375 de ancho: no entre dos orillas a 1 bloque (un canal estrecho, un hueco
+		// entre pilares). Pegado a una sola orilla sí cabe: se aparta hacia el agua dentro de su casilla.
+		if (shut(x - 1, y, z) && shut(x + 1, y, z)) return false
+		if (shut(x, y, z - 1) && shut(x, y, z + 1)) return false
 		for (dx in -RAISED_WATER_MARGIN..RAISED_WATER_MARGIN) for (dz in -RAISED_WATER_MARGIN..RAISED_WATER_MARGIN) {
 			if ((dx != 0 || dz != 0) && cellAt.at(x + dx, y, z + dz).water) return false
 		}
 		return true
 	}
+
+	/** En (x, y, z) no cabe el casco de un barco: no hay agua debajo, o algo ocupa la casilla. */
+	private fun shut(x: Int, y: Int, z: Int): Boolean = !cellAt.at(x, y - 1, z).water || !clear(cellAt.at(x, y, z))
 
 	/** Se puede estar de pie en (x, y, z) sin quitar nada: suelo debajo y sitio para el cuerpo. */
 	private fun standable(x: Int, y: Int, z: Int): Boolean =

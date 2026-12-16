@@ -5,7 +5,12 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-15. **Fase 6 (agua), los tres bloques hechos** (rama `feature/fase-6-agua`, sobre
+*Última actualización: 2026-12-15. **Fase 7 empezada** (rama `feature/fase-7-guerra`, sobre `feature/fase-6-agua`):
+plan de la fase en [planes/fase-7.md](planes/fase-7.md), cinco bloques (A, el techo: medir; B, tope, reservas,
+presupuesto y ritmo; C, lugares; D, Ice Castle y varios frentes; E, nivel de detalle solo si la medida lo pide). Antes
+del bloque B, Limbers decide los costes de las unidades, el ajuste del presupuesto, el ritmo y la regla de derrota
+(tabla del plan). El `.mcworld` de Ice Castle ya está en `../Bastion/assets/worlds/`: no hay que descargarlo.
+Antes, 2026-12-15: **Fase 6 (agua), los tres bloques hechos** (rama `feature/fase-6-agua`, sobre
 `feature/fase-5-moral`, sin push): los invasores con barco ponen el barco del juego en el agua, reman y desembarcan
 ellos mismos (bloque A, [planes/barcos.md](planes/barcos.md)); arqueros y magos cruzan de pasajeros (bloque B,
 [planes/pasajeros.md](planes/pasajeros.md)); y Old Fallen Castle está jugable, con un ataque por el lago que
@@ -752,8 +757,9 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Mapas en JSON: formato, lector y comprobaciones. Stonehill con sus datos de Bedrock, 43 de 43 puntos bien
       sobre el mundo.
 - [ ] Convertir Old Fallen Castle, The Combat Castle e Ice Castle con `tools/mundo.sh` y comprobar sus
-      coordenadas. **Old Fallen Castle, hecho y con su mapa JSON (2026-12-15).** De los otros dos, falta que Limbers
-      descargue los `.mcworld` de mcpedl (enlaces en `../Bastion/assets/worlds/README.md`). Sus mapas JSON, cuando se
+      coordenadas. **Old Fallen Castle, hecho y con su mapa JSON (2026-12-15).** Los otros dos ya están en
+      `../Bastion/assets/worlds/` (Ice Castle, `.mcworld`; The Combat Castle, carpeta): Ice Castle se convierte en la
+      Fase 7, bloque D. Sus mapas JSON, cuando se
       jueguen.
 - [x] Copia limpia de cada mundo convertido (`tools/mundo.sh`): hecha la de Stonehill.
 - [x] Ver rutas y campos de flujo en el juego (`/bastion ver`). Falta que Limbers lo vea.
@@ -813,6 +819,8 @@ el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del 
       [planes/old-fallen-castle.md](planes/old-fallen-castle.md)). Falta que Limbers lo juegue.
 
 ### Fase 7: guerra progresiva y gran escala
+
+Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
 
 - [ ] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
 - [ ] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas.

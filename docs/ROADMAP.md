@@ -12,10 +12,12 @@ por el este, y la nieve fina y las alfombras con su altura real en los campos, q
 nevado. **Revisión de cierre** de toda la fase ([planes/revision-fase-7.md](planes/revision-fase-7.md)): Astra encontró
 15 puntos, 14 ciertos; se arreglan 13 (el más serio, un invasor atascado con el campo lleno podía colgar la oleada), uno
 lo para el validador y uno se descarta. **Medido** después, con el PC despejado: Ice Castle 600 s a 20 ticks/s con
-2,28 / 6,01 / 42 ms (media, p95 y peor), dos oleadas vencidas y ningún atascado retirado. **Para jugar:** `tools/mundo.sh reponer ice-castle && tools/mundo.sh usar ice-castle` y `/bastion partida
+2,28 / 6,01 / 42 ms (media, p95 y peor), dos oleadas vencidas y ningún atascado retirado; Stonehill 240 s, 1,27 / 2,76 /
+38 ms. **Una partida entera** de Ice Castle con el reloj acelerado, sin jugadores: tres oleadas, y en la tercera (136
+invasores contra 24 aliados) derrota por quedarse sin tropas, como decidió Limbers; nadie atascado. **Para jugar:** `tools/mundo.sh reponer ice-castle && tools/mundo.sh usar ice-castle` y `/bastion partida
 empezar ice-castle` (y lo mismo con `stonehill` para el bloque B). Limbers decidió dejar
 sin reparar la puerta de un patio caído, y dejar para más adelante que reparar desde dentro no llegue a la capa de fuera
-del muro. **Siguiente:** que Limbers juegue las Fases 6 y 7; después, la Fase 8 (unidades nuevas). El push, los
+del muro. **Siguiente:** que Limbers juegue las Fases 6 y 7; la Fase 8 (unidades nuevas), cuando él lo diga. El push, los
 PR y la fusión, cuando él lo pida.
 Antes, 2026-12-20: **Fase 7, bloque C (lugares) hecho** ([planes/lugares.md](planes/lugares.md)), con las tres
 decisiones de Limbers: un mapa puede tener varios lugares que defender, con retirada andando de uno a otro.
@@ -63,7 +65,9 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     la CPU**): Ice Castle 600 s, **20,00 ticks/s, 2,44 ms de media, p95 6,23 ms, peor 47 ms**, con hasta 85 invasores y
     las oleadas 1 y 2 vencidas. Stonehill 240 s: 1,52 / 3,22 / 57 y 1,25 / 2,36 / 39, igual que en el bloque C.
   - **Revisión de cierre de la fase** ([planes/revision-fase-7.md](planes/revision-fase-7.md)): 13 arreglos. Medido
-    después con el **PC despejado** (Chrome y Notion cerrados): Ice Castle 600 s, **20,00 ticks/s, 2,28 / 6,01 / 42 ms**.
+    después con el **PC despejado** (Chrome y Notion cerrados; Teams, Edge, uTorrent Web y Spotify abiertos, en reposo):
+    Ice Castle 600 s, **20,00 ticks/s, 2,28 / 6,01 / 42 ms**; Stonehill 240 s, **20,00 ticks/s, 1,27 / 2,76 / 38 ms**.
+  - **Partida entera** de Ice Castle (`tick sprint`, sin jugadores): tres oleadas; en la tercera, derrota sin tropas.
 
 - **Fase 7, bloque C: lugares (2026-12-20). Hecho; se ve en Ice Castle (bloque D).**
   - **Formato:** `places` en el mapa añade lugares a la base principal, cada uno con su guarnición, sus puestos, su punto
@@ -886,8 +890,9 @@ Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
 - [x] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
 - [x] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas (bloque B, 2026-12-15,
       [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)). Falta que Limbers lo juegue.
-- [ ] Nivel de detalle: las unidades lejanas piensan menos. **No hace falta por ahora** (2026-12-15, ver
-      [planes/techo.md](planes/techo.md)).
+- [x] Nivel de detalle: las unidades lejanas piensan menos. **Cerrado sin hacer** (2026-12-20): con el tope de 400 por
+      bando no hace falta (ver [planes/techo.md](planes/techo.md)), y Ice Castle, el mapa más grande, va a 2,3 ms por
+      tick. Si un mapa lo pide, se retoma.
 - [x] Batallas con más unidades, para ver el techo (bloque A, 2026-12-15, [planes/techo.md](planes/techo.md)): tope de
       400 por bando.
 - [x] Varios frentes (Ice Castle, bloque D, 2026-12-20, [planes/ice-castle.md](planes/ice-castle.md)). Falta que Limbers

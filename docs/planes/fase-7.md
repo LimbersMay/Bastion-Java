@@ -87,6 +87,7 @@ De Bedrock se mira `hunt` (parte). La regla de [PORTAR-DESDE-BEDROCK.md](../PORT
    sus tareas y su navegación del juego, cada pocos ticks en vez de en cada uno, y el director les busca enemigo con
    menos frecuencia. Sin teletransportes ni atajos: siguen andando y peleando, solo deciden más despacio. Si el
    bloque A dice que el techo son los chunks y no las criaturas, no se hace y se apunta por qué.
+   - **Cerrado sin hacer** (2026-12-20): con Ice Castle a 2,3 ms por tick, tampoco el bloque D lo pide.
    - **No hace falta por ahora** (2026-12-15, [techo.md](techo.md)): con el tope de 400, Stonehill ×12 va a 7 ms por
      tick. Lo que pesa con miles de unidades sí son las criaturas (tareas, rutas, choques y empujones); si Ice Castle
      pide más de 400 por bando, se hace con eso.

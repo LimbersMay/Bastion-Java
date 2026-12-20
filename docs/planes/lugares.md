@@ -1,6 +1,6 @@
 # Fase 7, bloque C: lugares
 
-*2026-12-20. Plan de la fase en [fase-7.md](fase-7.md). Idea de Limbers (2026-11-07, Bedrock `docs/IA.md`, «lugares en
+*2026-12-20. Hecho el mismo día, con sus pruebas y medido en Stonehill. Plan de la fase en [fase-7.md](fase-7.md). Idea de Limbers (2026-11-07, Bedrock `docs/IA.md`, «lugares en
 vez de un solo castillo»): un mapa con aldeas y soldados en cada una, que defienden la suya y, si los superan, se retiran
 a la más cercana que aún resista, o a la base.*
 
@@ -55,10 +55,44 @@ Las tres recomendadas:
   un mapa de varios lugares, y los mapas de hoy con uno solo.
 - GameTest: `superadosLleganAlOtroLugar`, `invasoresSiguenAlSiguienteLugar`, `vuelvenASuLugarEnElDescanso`,
   `ordenSoloEnSuLugar`, `refuerzoAlLugarQueLoNecesita`, `aldeaFueraDelMuro`.
-- 5 pasadas y medida de Stonehill con el PC despejado: con un solo lugar no debe costar más.
+- **83 GameTest, 5 pasadas de 5** en verde.
+
+Lo que encontraron las pruebas: un soldado de la aldea y otro de la base, con el muro en medio pero a 5 bloques, formaban
+el mismo grupo de moral, y el de la base huía por los invasores de fuera. Los grupos se hacen ahora por lugar.
+
+## Medido
+
+2026-12-20, mod 0.0.1, MC 26.3, servidor de desarrollo con Lithium en el PC de Windows, sin jugadores, Stonehill recién
+repuesto, `/bastion medir 240` con la partida ya montada. **El PC no estaba despejado:** Notion gastaba un 10 % de la CPU.
+Por eso se midió también la versión anterior, en las mismas condiciones. Una medida de cada una:
+
+| Versión | ticks/s | Media | p95 | Peor |
+|---|---|---|---|---|
+| Bloque B (`995a4ed`) | 20,00 | 1,24 ms | 2,64 ms | 43 ms |
+| Con lugares (`d7246bb`) | 20,00 | 1,32 ms | 2,93 ms | 58 ms |
+
+La diferencia, 0,08 ms de media, cabe en lo que cambia una batalla a otra. **Con varios lugares no se ha medido:** ningún
+mapa los tiene aún. Se mide en el bloque D, con Ice Castle.
+
+## Cómo se escribe en un mapa
+
+```json
+"baseName": "el castillo",
+"places": [
+	{
+		"id": "aldea", "name": "la aldea",
+		"allies": [{ "unit": "ally_soldier", "at": [10.5, 64, 5.5] }],
+		"defensePosts": [{ "at": [12.5, 64, 8.5], "kind": "front" }],
+		"rallyPoints": [[9.5, 64, 5.5]]
+	}
+]
+```
+
+`rallyPoints` es obligatorio en cada lugar (y en la base, si hay `places`); `keep` y `sortiePoint`, opcionales.
 
 ## Riesgos
 
 - **Memoria:** un campo por lugar, del tamaño de la caja entera (8 bytes por casilla). Con Ice Castle puede ser mucho:
   se mira en el bloque D.
+- **Un arquero en lo alto no sostiene su lugar:** con los soldados caídos, los invasores pasan de largo y él sigue tirando.
 - **Lugares lejanos:** correr al otro lugar puede pasar de 45 s; el plazo crece con la distancia.

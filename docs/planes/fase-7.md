@@ -2,7 +2,7 @@
 
 *2026-12-15. Plan de la fase entera; cada bloque tiene su plan detallado aparte cuando empieza.*
 
-**Cómo va (2026-12-15):** A y B hechos ([techo.md](techo.md), [tope-y-ritmo.md](tope-y-ritmo.md)); E no hace falta por
+**Cómo va (2026-12-20):** A y B hechos ([techo.md](techo.md), [tope-y-ritmo.md](tope-y-ritmo.md)); E no hace falta por
 ahora (el techo está hacia las 800 por bando y el tope es 400). El C (lugares), hecho el 2026-12-20
 ([lugares.md](lugares.md)). Sigue el D (Ice Castle).
 

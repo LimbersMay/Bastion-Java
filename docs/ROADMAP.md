@@ -5,14 +5,17 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-15. **Fase 7, bloques A y B hechos** (rama `feature/fase-7-guerra`, sobre
+*Última actualización: 2026-12-20. **Fase 7, bloque C (lugares) hecho** ([planes/lugares.md](planes/lugares.md)), con las
+tres decisiones de Limbers: un mapa puede tener varios lugares que defender, con retirada andando de uno a otro. Los mapas
+de hoy son de un solo lugar y se juegan igual, así que **en el juego aún no se ve**: se verá con Ice Castle. **Siguiente:
+el bloque D** (Ice Castle y varios frentes) y, al acabarlo, la revisión de cierre de la fase.
+Antes, 2026-12-15: **Fase 7, bloques A y B hechos** (rama `feature/fase-7-guerra`, sobre
 `feature/fase-6-agua`, sin push). Plan de la fase en [planes/fase-7.md](planes/fase-7.md). **A, el techo**
 ([planes/techo.md](planes/techo.md)): 2.000 unidades en el llano y unas 1.000 en Stonehill van a 20 ticks/s con el p95
 por debajo de 30 ms; tope de 400 por bando. **B, tope, reservas, presupuesto y ritmo**
 ([planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)), con las cuatro decisiones de Limbers: las oleadas salen en etapas
 (escaramuza, choque, respiro de 20-30 s y empuje), con un presupuesto que se ajusta un 20 % como mucho, nunca más de
 400 por bando en el campo, y se pierde también sin tropas. El bloque E (nivel de detalle) no hace falta por ahora.
-**Siguiente: el bloque C (lugares)**; antes, Limbers decide las tres preguntas de lugares (tabla del plan de la fase).
 Falta que Limbers juegue la Fase 6 y el bloque B (`tools/mundo.sh reponer stonehill && tools/mundo.sh usar stonehill`,
 y `/bastion partida empezar stonehill`). El `.mcworld` de Ice Castle ya está en `../Bastion/assets/worlds/`.
 Antes, 2026-12-15: **Fase 6 (agua), los tres bloques hechos** (rama `feature/fase-6-agua`, sobre
@@ -34,6 +37,18 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 7, bloque C: lugares (2026-12-20). Hecho; nada que jugar hasta el bloque D.**
+  - **Formato:** `places` en el mapa añade lugares a la base principal, cada uno con su guarnición, sus puestos, su punto
+    de reunión y su último reducto. Los mapas de siempre no se tocan.
+  - **Decisiones de Limbers:** las órdenes van al lugar donde está el jugador (fuera de todos, a todo el mapa); un lugar
+    «aún tiene tropas» por fuerza, como la moral; y un lugar caído no se recupera hasta el descanso.
+  - **Reglas:** los superados se van andando al lugar más cercano que resista, o a la base; un lugar sin soldados cae y
+    los invasores siguen al siguiente; los refuerzos van al que más los necesita; cada lugar tiene su zona de intrusos.
+  - **Pruebas:** `PlacesTest` y 6 GameTest nuevas (83 en total), 5 pasadas de 5.
+  - **Medido** en Stonehill (2026-12-20, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, **con Notion gastando
+    un 10 % de la CPU**): **20,00 ticks/s, 1,32 ms de media, p95 2,93 ms, peor 58 ms**; la versión anterior, en las mismas
+    condiciones, 1,24 / 2,64 / 43. Con varios lugares, sin medir hasta el bloque D.
 
 - **Fase 7, bloques A y B: el techo y el ritmo de las oleadas (2026-12-15). Hechos, falta que Limbers juegue el B.**
   - **El techo** ([planes/techo.md](planes/techo.md)): la escena C admite hasta 1.000 por bando (más ancha, con una
@@ -842,7 +857,7 @@ el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del 
 
 Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
 
-- [ ] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
+- [x] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
 - [x] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas (bloque B, 2026-12-15,
       [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)). Falta que Limbers lo juegue.
 - [ ] Nivel de detalle: las unidades lejanas piensan menos. **No hace falta por ahora** (2026-12-15, ver

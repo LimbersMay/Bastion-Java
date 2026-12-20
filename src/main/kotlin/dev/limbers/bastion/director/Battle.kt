@@ -261,8 +261,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 */
 	fun siegesWall(mage: SiegeUnit): Boolean = shutOut(mage) && !nearerSite(mage)
 
-	/** Hay muro y la puerta de `e` sigue cerrada. */
-	private fun shutOut(e: LivingEntity): Boolean = walls != null && (!breached || atClosedGate(e))
+	/**
+	 * Hay muro y la puerta de `e` sigue cerrada; o se ha abierto, pero el campo de andar aún no llega hasta él: el hueco
+	 * está en alto y no se cruza a pie. El mago sigue mordiendo el muro hasta que se pueda pasar (en Ice Castle se quedaban
+	 * delante, sin nada a lo que tirar, y la oleada no se acababa).
+	 */
+	private fun shutOut(e: LivingEntity): Boolean = walls != null && (!breached || atClosedGate(e) || !reaches(flow, e))
 
 	/**
 	 * El campo de andar le lleva a algún sitio más cerca que su puerta: un lugar en pie de fuera del muro. Más lejos no

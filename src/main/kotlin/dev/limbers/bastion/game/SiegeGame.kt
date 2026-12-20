@@ -377,6 +377,7 @@ class SiegeGame(
 		// La brecha se mira cada segundo (los soldados pican) y en cuanto un proyectil ha roto muro.
 		val w = walls
 		val bitten = w?.takeChange() == true
+		if (bitten && battle.breached) flowStale = true
 		if (w != null && watched.isNotEmpty() && (bitten || ticks % 20 == 0L)) {
 			val open = w.openings().filter { it.gate.id in watched }
 			val before = battle.openGates
@@ -957,6 +958,13 @@ class SiegeGame(
 	 * El campo de flujo de los invasores: hacia el patio (`rallyPoints`), en la caja que envuelve los puntos de
 	 * aparición, las puertas, el patio y los puestos, con margen, dentro del área del mapa.
 	 */
+	/**
+	 * Tras la brecha, el muro ha cambiado (un mago ha agrandado el hueco, un aliado lo ha tapado en parte) y el campo de
+	 * andar puede no contarlo: el hueco por el que cabe un soldado puede quedar en alto, sin paso a pie desde fuera, hasta
+	 * que se rompe lo de debajo (Ice Castle, docs/planes/ice-castle.md).
+	 */
+	private var flowStale = false
+
 	/** El campo de flujo que se está calculando por tandas (`FlowFieldBuilder`), o nulo. */
 	private var flowBuilder: FlowFieldBuilder? = null
 
@@ -970,6 +978,13 @@ class SiegeGame(
 	 */
 	private fun advanceFlow(budgetNanos: Long = FLOW_BUDGET_NANOS) {
 		val start = System.nanoTime()
+		// El muro ha cambiado tras la brecha: se recalcula el campo de andar, pero sin empezar otra vez uno a medias (con
+		// los magos mordiendo cada poco no se terminaría nunca).
+		if (flowStale && flowBuilder == null) {
+			flowStale = false
+			startFlow()
+			siteQueue.addAll(siteIndices())
+		}
 		advanceWalkFlow(start, budgetNanos)
 		advanceSiteFlows(start, budgetNanos)
 		advanceApproachFlow(start, budgetNanos)

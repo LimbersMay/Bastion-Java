@@ -211,6 +211,53 @@ class BastionGameTest {
 	}
 
 	/**
+	 * Una brecha que no se cruza a pie, como la del oeste de Ice Castle: el patio y la base del muro (x 12, y 2-5) están un
+	 * bloque más altos que el suelo de fuera, y un mordisco abre el hueco a partir de y 3, dos por encima del suelo de fuera.
+	 * Hay brecha, pero el mago de fuera sigue con el muro y el arquero, delante de la puerta. Otro mordisco abre lo de abajo:
+	 * el campo de andar se recalcula y ya llega a los dos (docs/planes/ice-castle.md).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun brechaEnAltoNoSeCruza(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (x in 12..22) for (z in 0..10) helper.level.setBlock(origin.offset(x, 1, z), Blocks.STONE.defaultBlockState(), 2)
+		for (z in 0..10) for (y in 2..6) if (y == 6 || z !in 3..7) helper.level.setBlock(origin.offset(12, y, z), bricks, 2)
+		fun up(x: Int) = Pos(origin.x + x + 0.5, origin.y + 2.0, origin.z + 5.5)
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = up(14),
+			walls = listOf(Wall(Pos(origin.x + 12.0, origin.y + 2.0, origin.z + 3.0), Pos(origin.x + 12.0, origin.y + 5.0, origin.z + 7.0), "minecraft:dark_oak_planks")))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 9)), rally = up(18), wave = wave, gates = listOf(gate), intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val b = game.battle
+		var mage: SiegeUnit? = null
+		var archer: SiegeUnit? = null
+		var step = 0
+		var high = ""
+		helper.succeedWhen {
+			val walls = game.walls ?: error("la partida no tiene muros")
+			if (step == 0) {
+				helper.assertTrue(game.state.phase == Phase.WAVE && b.approachFlow != null && b.castle != null, "esperando a la oleada y a los campos")
+				mage = game.spawnAt("invader_wizard", at(origin, 6, 3).let { Vec3(it.x, it.y, it.z) })!!.also { it.isNoAi = true }
+				archer = game.spawnAt("invader_archer", at(origin, 6, 7).let { Vec3(it.x, it.y, it.z) })!!.also { it.isNoAi = true }
+				walls.bite(origin.offset(12, 4, 5), null)
+				step = 1
+			}
+			if (step == 1) {
+				helper.assertTrue(game.state.breached, "el hueco en alto no cuenta como brecha")
+				helper.assertTrue(!b.reaches(b.flow, mage!!) && b.siegesWall(mage!!) && b.flowFor(archer!!) === b.approachFlow,
+					"con el hueco en alto el mago deja el muro (${b.siegesWall(mage!!)}) o el arquero la puerta")
+				high = "con el hueco en alto, el mago sigue con el muro"
+				walls.bite(origin.offset(12, 2, 5), null)
+				step = 2
+			}
+			helper.assertTrue(b.reaches(b.flow, mage!!) && b.reaches(b.flow, archer!!), "el campo de andar aún no llega a los de fuera")
+			helper.assertTrue(!b.siegesWall(mage!!) && b.flowFor(archer!!) === b.flow, "con paso, el mago sigue con el muro o el arquero no entra")
+			game.stop(discard = true)
+			report(helper, "brechaEnAltoNoSeCruza", "$high; con paso, los dos entran")
+		}
+	}
+
+	/**
 	 * Una ladera nevada, como el camino de Ice Castle: de una losa (x 7) a 3 capas de nieve (x 8), 0,75 más arriba, que hay
 	 * que saltar; luego una alfombra (x 9) y, un bloque más arriba (x 10), 4 capas de nieve en la mitad norte (z 0..5), que
 	 * piden un salto de 1,31, imposible, y 2 en la sur. Luego más nieve y alfombra, y bajar. Los diez invasores, que salen

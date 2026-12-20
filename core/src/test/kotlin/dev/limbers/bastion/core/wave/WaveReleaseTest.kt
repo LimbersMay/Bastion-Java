@@ -116,6 +116,29 @@ class WaveReleaseTest {
 	}
 
 	@Test
+	fun `con el campo lleno la tanda queda bloqueada, y en el respiro no`() {
+		val release = WaveRelease(listOf(UnitCount("invader_soldier", 4)), Pacing.STEADY, batchSize = 2, batchIntervalTicks = 0, pointCount = 1, breatherTicks = 0)
+		// Tope 2: salen 2, y con 1 en pie (el otro ha caído) la siguiente tanda de 2 no cabe. La red de seguridad lo sabe.
+		assertEquals(2, release.due(0, 0, 2).size)
+		assertTrue(release.blocked(alive = 1, cap = 2))
+		assertTrue(!release.blocked(alive = 0, cap = 2))
+		assertEquals(2, release.due(1, 0, 2).size)
+		// Ya no queda nadie: nada que bloquear.
+		assertTrue(!release.blocked(alive = 2, cap = 2))
+		val staged = WaveRelease(listOf(UnitCount("invader_soldier", 20)), Pacing.STAGES, batchSize = 20, batchIntervalTicks = 0, pointCount = 1, breatherTicks = 400)
+		while (staged.stage != WaveStage.BREATHER) staged.due(0, 0, 1000)
+		assertTrue(!staged.blocked(alive = 1000, cap = 1000), "el respiro termina solo")
+	}
+
+	@Test
+	fun `cuenta los que faltan sin copiarlos`() {
+		val release = WaveRelease(listOf(UnitCount("invader_soldier", 3), UnitCount("invader_archer", 2)), Pacing.STEADY, batchSize = 1, batchIntervalTicks = 0, pointCount = 1, breatherTicks = 0)
+		assertEquals(3, release.pendingCount { it.unit == "invader_soldier" })
+		release.due(0, 0, 100)
+		assertEquals(4, release.pendingCount { true })
+	}
+
+	@Test
 	fun `los refuerzos tampoco pasan del tope`() {
 		assertEquals(2, WavePlan.reinforcementsDue(alive = 10, minField = 20, reserve = 30, batch = 5, cap = 12))
 		assertEquals(0, WavePlan.reinforcementsDue(alive = 12, minField = 20, reserve = 30, batch = 5, cap = 12))

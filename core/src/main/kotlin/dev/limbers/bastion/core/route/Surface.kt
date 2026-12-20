@@ -14,6 +14,16 @@ object Surface {
 	const val MAX_RISE = 1.25
 
 	/**
+	 * Lo más alta que puede ser una capa fina con solo dos casillas libres encima: las unidades miden 1,8
+	 * (`BastionEntities`, `sized(0.6f, 1.8f)`), así que sobre más de 0,2 bloques la cabeza pide la tercera casilla. La nieve
+	 * de 3 o 4 capas (0,25 y 0,375) bajo un techo de dos bloques no deja pasar (revisión de cierre de la Fase 7).
+	 */
+	const val HEADROOM = 0.2
+
+	/** Cabe de pie en una casilla con esta capa fina (`feet`): si es gruesa, solo con la tercera casilla libre (`overHeadFree`). */
+	inline fun fits(feet: RouteCell, overHeadFree: () -> Boolean): Boolean = feet.ground || feet.top <= HEADROOM || overHeadFree()
+
+	/**
 	 * La altura del suelo para quien está de pie en (x, y, z): la de la capa fina de su casilla si la tiene, o lo alto del
 	 * bloque de debajo. Nula si no se sabe (en una escalera de mano, en el aire).
 	 */

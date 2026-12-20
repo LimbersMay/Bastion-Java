@@ -118,7 +118,8 @@ class FlowFieldBuilder(val box: Box, goals: Collection<Cell>, private val cellAt
 	private fun free(c: RouteCell) = c.cost == 0.0 && !c.ground
 
 	private fun standable(x: Int, y: Int, z: Int) =
-		box.contains(x, y, z) && free(cell(x, y, z)) && free(cell(x, y + 1, z)) && cell(x, y - 1, z).ground
+		box.contains(x, y, z) && free(cell(x, y, z)) && free(cell(x, y + 1, z)) && cell(x, y - 1, z).ground &&
+			Surface.fits(cell(x, y, z)) { free(cell(x, y + 2, z)) }
 
 	/** Lee el mundo con la caché, para `Surface`. */
 	private val cached = CellAt { x, y, z -> cell(x, y, z) }

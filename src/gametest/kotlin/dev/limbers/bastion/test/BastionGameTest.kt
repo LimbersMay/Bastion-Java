@@ -1639,6 +1639,59 @@ class BastionGameTest {
 	}
 
 	/**
+	 * Revisión de cierre de la Fase 7. El castillo de `dosPuertasCadaUnaPorSuCuenta`, con la puerta del este en alto: su
+	 * muro (x 15, y 2-5) se apoya en un ladrillo, un bloque por encima del suelo. Se abre la del oeste a ras de suelo, y en
+	 * la del este un hueco de y 3 a 5, dos bloques por encima del suelo de fuera: cuenta como brecha, pero no se cruza.
+	 * El mago del este sigue con su muro, aunque el campo de andar le llegue rodeando por el oeste. Luego se quita a mano
+	 * (sin proyectil que avise) el bloque de muro de abajo: el campo se rehace y el mago entra por su puerta.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun puertaEnAltoNoSeRodea(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val level = helper.level
+		for (x in 8..15) for (z in 2..10) for (y in 1..5) if (x == 8 || x == 15 || z == 2 || z == 10) level.setBlock(origin.offset(x, y, z), bricks, 2)
+		for (z in 5..7) for (y in 1..3) level.setBlock(origin.offset(8, y, z), Blocks.AIR.defaultBlockState(), 2)
+		for (z in 5..7) for (y in 2..5) level.setBlock(origin.offset(15, y, z), Blocks.AIR.defaultBlockState(), 2)
+		fun wall(x: Int, y0: Int, y1: Int) = Wall(Pos(origin.x + x.toDouble(), origin.y + y0.toDouble(), origin.z + 5.0), Pos(origin.x + x.toDouble(), origin.y + y1.toDouble(), origin.z + 7.0), "minecraft:dark_oak_planks")
+		val gates = listOf(
+			Gate("oeste", outside = at(origin, 7, 6), inside = at(origin, 9, 6), name = "la puerta del oeste", walls = listOf(wall(8, 1, 3))),
+			Gate("este", outside = at(origin, 16, 6), inside = at(origin, 14, 6), name = "la puerta del este", walls = listOf(wall(15, 2, 5))),
+		)
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 6)), rally = at(origin, 12, 6), wave = wave, gates = gates, intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(level, map))
+		stillInvaders(helper, game)
+		val b = game.battle
+		var mage: SiegeUnit? = null
+		var step = 0
+		var high = ""
+		helper.succeedWhen {
+			val walls = game.walls ?: error("la partida no tiene muros")
+			if (step == 0) {
+				helper.assertTrue(game.state.phase == Phase.WAVE && b.approachFlow != null && b.castle != null, "esperando a la oleada y a los campos")
+				mage = game.spawnAt("invader_wizard", at(origin, 19, 8).let { Vec3(it.x, it.y, it.z) })!!.also { it.isNoAi = true }
+				walls.forceOpening()
+				step = 1
+			}
+			if (step == 1) {
+				helper.assertTrue(b.openGates == setOf("oeste"), "abiertas ${b.openGates}")
+				for (z in 5..7) for (y in 3..5) level.setBlock(origin.offset(15, y, z), Blocks.AIR.defaultBlockState(), 2)
+				step = 2
+			}
+			if (step == 2) {
+				helper.assertTrue(b.openGates == setOf("oeste", "este") && b.reaches(b.flow, mage!!), "abiertas ${b.openGates}; el campo rodea hasta el mago: ${b.reaches(b.flow, mage!!)}")
+				helper.assertTrue(b.siegesWall(mage!!) && !b.inside(mage!!), "con el hueco en alto, el mago del este se va a rodear el castillo")
+				high = "con el hueco en alto, el mago sigue con su muro"
+				for (z in 5..7) level.setBlock(origin.offset(15, 2, z), Blocks.AIR.defaultBlockState(), 2)
+				step = 3
+			}
+			helper.assertTrue(!b.siegesWall(mage!!) && b.inside(mage!!), "con paso por su puerta, el mago sigue con el muro")
+			game.stop(discard = true)
+			report(helper, "puertaEnAltoNoSeRodea", "$high; con paso, entra por la suya")
+		}
+	}
+
+	/**
 	 * Los replegados defienden todo el castillo (docs/planes/replegados-defienden-el-castillo.md). El muro de la puerta
 	 * está en x 8: un invasor quieto fuera (x 6) y otro dentro, en la otra punta (x 21, z 9). Los 3 soldados se repliegan
 	 * al patio (x 12, junto al muro) con un radio de 3. El más cercano es el de fuera, al que no se llega; el de dentro les

@@ -3,6 +3,7 @@ package dev.limbers.bastion.core.map
 import dev.limbers.bastion.core.unit.Role
 import dev.limbers.bastion.core.unit.Side
 import dev.limbers.bastion.core.unit.Units
+import dev.limbers.bastion.core.wave.FieldCap
 
 /**
  * Comprueba un mapa: devuelve la lista de problemas, vacía si está bien. Viene de `../Bastion/scripts/maps/validate.ts`,
@@ -150,6 +151,9 @@ object MapValidator {
 
 		count("lives", map.lives, 1)
 		map.fieldCap?.let { count("fieldCap", it, 1) }
+		// Los aliados del principio salen todos: si no caben bajo el tope, el tope no se cumpliría (revisión de la Fase 7).
+		val cap = map.fieldCap ?: FieldCap.DEFAULT
+		if (map.garrison > cap) err("fieldCap: ${map.garrison} aliados al empezar no caben en un tope de $cap")
 		if (map.countdownSeconds < 0) err("countdownSeconds: no puede ser negativo")
 		if (map.intermissionSeconds < 0) err("intermissionSeconds: no puede ser negativo")
 		return errors

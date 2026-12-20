@@ -219,6 +219,9 @@ class SiegeGame(
 	private val stall = WaveStall()
 	private var lastBattleState: Any? = null
 
+	/** Los bloques de muro en pie en la última cuenta de cada segundo (`tick`). */
+	private var lastRemaining = Int.MAX_VALUE
+
 	/** Invasores retirados por la red de seguridad (para las pruebas y el registro). */
 	var stranded = 0
 		private set
@@ -245,6 +248,7 @@ class SiegeGame(
 		lines = DefenseLines(level, map, battle, POST_RADIUS, ::goodSpawn).also {
 			it.onLineChanged = ::lineChanged
 			it.onFallenChanged = ::goalsChanged
+			it.walled = ::walled
 		}
 		orders = AllyOrders(map, battle, ::goodSpawn)
 		horns = HornEscorts(level, map, battle, orders, lines)
@@ -378,6 +382,13 @@ class SiegeGame(
 		val w = walls
 		val bitten = w?.takeChange() == true
 		if (bitten && battle.breached) flowStale = true
+		// Lo que pican los soldados no avisa (`takeChange` es de los proyectiles): cada segundo se cuenta el muro, y si falta
+		// algo tras la brecha el campo de andar se rehace. Un hueco en alto que un soldado baja hasta el suelo se puede cruzar.
+		if (w != null && ticks % 20 == 0L) {
+			val remaining = w.remaining()
+			if (remaining < lastRemaining && battle.breached) flowStale = true
+			lastRemaining = remaining
+		}
 		if (w != null && watched.isNotEmpty() && (bitten || ticks % 20 == 0L)) {
 			val open = w.openings().filter { it.gate.id in watched }
 			val before = battle.openGates
@@ -486,7 +497,8 @@ class SiegeGame(
 
 	private fun startWave(index: Int) {
 		// Los invasores necesitan el campo: si aún no está (cuenta atrás muy corta), se termina ahora de una vez.
-		if (flowBuilder != null || siteQueue.isNotEmpty() || siteBuilder != null || approachBuilder != null || assaultFields.any { it.graph.version == 0 }) {
+		// Los de lugar no: son de los aliados (adónde retirarse), y los cuatro de Ice Castle de golpe pesaban en un solo tick.
+		if (flowBuilder != null || approachBuilder != null || assaultFields.any { it.graph.version == 0 }) {
 			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la oleada empieza antes de terminar el campo de flujo; se termina ahora")
 			advanceFlow(Long.MAX_VALUE)
 		}
@@ -757,7 +769,7 @@ class SiegeGame(
 			val work = u.blocksBroken.toLong() + u.laddersPlaced + u.lastHurtMobTimestamp
 			advances.getOrPut(u.id) { WaveStall.Advance() }.update(ticks, fieldDistance(u), work)
 		}
-		if (!stall.stranded(ticks, waiting == 0, left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped, stuck[it] ?: 0) })) return
+		if (!stall.stranded(ticks, nothingComing(), left.map { WaveStall.Swimmer(it.water.waterTicks, it.trapped, stuck[it] ?: 0) })) return
 		for (u in left) {
 			val where = if (u.trapped && u.water.waterTicks >= WaveStall.LIMIT) "atrapado en el agua desde hace ${u.water.waterTicks / 20} s"
 				else "atascado sin acercarse ni hacer nada desde hace ${(stuck[u] ?: 0) / 20} s"
@@ -766,6 +778,18 @@ class SiegeGame(
 			u.discard()
 			stranded++
 		}
+	}
+
+	/**
+	 * No sale nadie más mientras los que hay sigan en pie: no queda nadie por salir, o lo que queda no cabe bajo el tope.
+	 * Si no, un invasor atascado con el campo lleno impedía a la vez que saliera la tanda y que se le retirase (revisión de
+	 * cierre de la Fase 7).
+	 */
+	private fun nothingComing(): Boolean {
+		val alive = battle.invaders.size
+		val fromQueue = pending.isNotEmpty() && alive < fieldCap
+		val fromRelease = release?.let { it.pending > 0 && !it.blocked(alive, fieldCap) } == true
+		return !fromQueue && !fromRelease
 	}
 
 	/** Cuánto avanza cada invasor (por su id), para la red de seguridad. */
@@ -843,7 +867,7 @@ class SiegeGame(
 
 	/** Invasores cuerpo a cuerpo que faltan por salir en esta oleada: la escolta de los arqueros (`ArcherAdvance`). */
 	private fun meleePending(): Int = pending.count { BastionEntities.byId(it.second.unit)?.unit?.role == Role.MELEE } +
-		(release?.pendingUnits()?.count { BastionEntities.byId(it.unit)?.unit?.role == Role.MELEE } ?: 0)
+		(release?.pendingCount { BastionEntities.byId(it.unit)?.unit?.role == Role.MELEE } ?: 0)
 
 	/**
 	 * Sin aliados en pie ni refuerzos por salir en la oleada (Limbers, 2026-12-15). Solo en los mapas con tropas (aliados
@@ -851,7 +875,7 @@ class SiegeGame(
 	 */
 	private fun routed(): Boolean =
 		(map.garrison > 0 || map.reinforcements != null) && allyQueue.isEmpty() && battle.defenders.isEmpty() &&
-			(reserve <= 0 || reinforcementUnits.isEmpty() || map.reinforcements?.spawns.isNullOrEmpty())
+			(reserve <= 0 || reinforcementUnits.isEmpty() || map.reinforcements.let { it == null || it.spawns.isEmpty() || it.minField <= 0 })
 
 	private fun reinforce() {
 		val r = map.reinforcements ?: return
@@ -986,7 +1010,7 @@ class SiegeGame(
 			siteQueue.addAll(siteIndices())
 		}
 		advanceWalkFlow(start, budgetNanos)
-		advanceSiteFlows(start, budgetNanos)
+		advanceSiteFlows(start, budgetNanos.coerceAtMost(FLOW_BUDGET_NANOS))
 		advanceApproachFlow(start, budgetNanos)
 		// Los campos de asalto, con lo que quede del presupuesto del tick.
 		for (f in assaultFields) advanceAssaultFlow(f, start, budgetNanos)
@@ -1081,6 +1105,9 @@ class SiegeGame(
 		flowBuilder = null
 		val flow = builder.result()
 		battle.flow = flow
+		// Las distancias son a otra meta (ha caído un lugar, se ha abierto una puerta): la red de seguridad las mide de nuevo.
+		// Si no, quien llegó a 0 en la aldea no podía «acercarse» ya al castillo y se le daba por atascado en plena marcha.
+		advances.clear()
 		val b = builder.box
 		val reached = map.invaderSpawns.count { flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
 		// Con la puerta cerrada, el campo de andar es el interior del castillo: se guarda para los replegados, que van a

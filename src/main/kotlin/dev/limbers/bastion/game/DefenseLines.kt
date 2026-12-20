@@ -82,6 +82,13 @@ class DefenseLines(
 	/** Quién se entera de que un lugar ha caído o de que, en el descanso, ya no hay ninguno caído. */
 	var onFallenChanged: (() -> Unit)? = null
 
+	/**
+	 * Ese lugar está dentro del muro (la base, y los patios a los que se llega desde ella sin cruzar una puerta): para que
+	 * caiga, el invasor tiene que haber pasado el muro. Si no, uno delante de la puerta cerrada, dentro del radio del
+	 * patio, lo daba por caído (revisión de cierre de la Fase 7). Lo pone la partida.
+	 */
+	var walled: (Int) -> Boolean = { it == Places.BASE }
+
 	fun fallen(site: Int): Boolean = fallen[site]
 
 	/** Aliados que se han retirado a otro lugar en toda la partida (para las pruebas y el registro). */
@@ -166,8 +173,8 @@ class DefenseLines(
 	 * Cómo está cada lugar: la vida de los suyos y la de los invasores a 12 bloques de alguno de ellos, como la moral. Los
 	 * que aún van de camino cuentan con lo que tengan encima.
 	 */
-	private fun siteStates(invaders: List<Invader>): List<SiteState> = sites.indices.map { i ->
-		val own = battle.defenders.filter { it.isAlive && it.site == i }
+	private fun siteStates(invaders: List<Invader>, except: Defender? = null): List<SiteState> = sites.indices.map { i ->
+		val own = battle.defenders.filter { it.isAlive && it.site == i && it !== except }
 		val threats = invaders.filter { e -> own.any { battle.threatens(e, it) } }
 		val threat = MoraleLogic.threatAround(own.map { Fighter(it.x, it.z, it.health.toDouble()) }, fighters(threats), MoraleOptions().radius)
 		SiteState(own.sumOf { it.health.toDouble() }, threat, fallen[i], own.size, sites[i].allies.size)
@@ -175,7 +182,8 @@ class DefenseLines(
 
 	/** El lugar que más necesita a este refuerzo, de los que alcanza andando (`Places.neediest`). */
 	fun neediest(d: Defender): Int =
-		if (sites.size == 1) Places.BASE else Places.neediest(siteStates(battle.invaders.filter { it.isAlive })) { stepsTo(it, d) >= 0 }
+		// Sin contarle a él: ya está en la batalla, con el lugar de partida (revisión de cierre de la Fase 7).
+		if (sites.size == 1) Places.BASE else Places.neediest(siteStates(battle.invaders.filter { it.isAlive }, except = d)) { stepsTo(it, d) >= 0 }
 
 	/**
 	 * Los lugares que caen: sin soldados suyos en pie (los escoltas están con su jugador, y un arquero en lo alto no sostiene
@@ -185,7 +193,7 @@ class DefenseLines(
 		if (sites.size == 1) return
 		for (i in sites.indices) {
 			if (fallen[i] || battle.defenders.any { it.isAlive && it.unit.ranged == null && it.site == i && it.escort == null }) continue
-			if (!left[i] && battle.invaders.none { it.isAlive && zones[i]?.inside(it.x, it.y, it.z) == true && (i != Places.BASE || battle.inside(it)) }) continue
+			if (!left[i] && battle.invaders.none { it.isAlive && zones[i]?.inside(it.x, it.y, it.z) == true && (!walled(i) || battle.inside(it)) }) continue
 			fallen[i] = true
 			Bastion.LOGGER.info("[bastion] Lugares: cae ${sites[i].name}; siguen en pie ${sites.indices.filter { !fallen[it] }.joinToString { sites[it].name }.ifEmpty { "ninguno" }}")
 			val text = Component.literal("§cHa caído ${sites[i].name}.")

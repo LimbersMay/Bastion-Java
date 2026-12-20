@@ -103,6 +103,13 @@ class MapFormatTest {
 	}
 
 	@Test
+	fun `los aliados del principio caben bajo el tope`() {
+		val allies = """"allies": [{ "unit": "ally_warrior", "at": [0, 0, 1] }, { "unit": "ally_warrior", "at": [1, 0, 1] }, { "unit": "ally_warrior", "at": [-1, 0, 1] }],"""
+		assertTrue(problems(map(allies + """"fieldCap": 2,""")).single().contains("fieldCap"))
+		MapFormat.parse(map(allies + """"fieldCap": 3,"""), "prueba.json")
+	}
+
+	@Test
 	fun `un campo con errata es un error`() {
 		assertTrue(problems(map(""""keeep": [0, 0, 0],""")).single().contains("keeep"))
 	}

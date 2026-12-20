@@ -38,6 +38,14 @@ class MapScaleTest {
 	}
 
 	@Test
+	fun `el presupuesto de la oleada tambien se multiplica`() {
+		val map = maps.first()
+		val withBudget = map.copy(waves = map.waves.map { it.copy(budget = 10) })
+		assertEquals(listOf(30), MapScale.scaled(withBudget, 3).waves.map { it.budget }.distinct())
+		assertEquals(map.waves.map { it.budget }, MapScale.scaled(map, 3).waves.map { it.budget })
+	}
+
+	@Test
 	fun `por 0 no vale`() {
 		assertThrows<IllegalArgumentException> { MapScale.scaled(maps.first(), 0) }
 	}

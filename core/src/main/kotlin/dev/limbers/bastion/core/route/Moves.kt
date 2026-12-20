@@ -109,9 +109,23 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 	/** En (x, y, z) no cabe el casco de un barco: no hay agua debajo, o algo ocupa la casilla. */
 	private fun shut(x: Int, y: Int, z: Int): Boolean = !cellAt.at(x, y - 1, z).water || !clear(cellAt.at(x, y, z))
 
+	/**
+	 * Lo que hay que picar sobre la cabeza para caber de pie en (x, y, z) con su capa fina (`Surface.fits`): nada, el bloque
+	 * de la tercera casilla, o nulo si no se puede quitar (revisión de cierre de la Fase 7: la nieve gruesa bajo un techo).
+	 */
+	private fun overHead(x: Int, y: Int, z: Int): List<Cell>? {
+		val feet = cellAt.at(x, y, z)
+		if (Surface.fits(feet) { clear(cellAt.at(x, y + 2, z)) }) return emptyList()
+		val over = cellAt.at(x, y + 2, z)
+		return if (over.cost.isFinite() && over.cost > 0) listOf(Cell(x, y + 2, z)) else null
+	}
+
+	private fun overCost(over: List<Cell>): Double = over.sumOf { cellAt.at(it.x, it.y, it.z).cost }
+
 	/** Se puede estar de pie en (x, y, z) sin quitar nada: suelo debajo y sitio para el cuerpo. */
 	private fun standable(x: Int, y: Int, z: Int): Boolean =
-		cellAt.at(x, y - 1, z).ground && clear(cellAt.at(x, y, z)) && clear(cellAt.at(x, y + 1, z))
+		cellAt.at(x, y - 1, z).ground && clear(cellAt.at(x, y, z)) && clear(cellAt.at(x, y + 1, z)) &&
+			Surface.fits(cellAt.at(x, y, z)) { clear(cellAt.at(x, y + 2, z)) }
 
 	/**
 	 * Desde una casilla a flote: remar a la de al lado, o desembarcar en la orilla de al lado si está a su altura (el
@@ -147,16 +161,18 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 			// Al mismo nivel, o cayendo si no hay suelo.
 			if (feet.cost.isFinite() && head.cost.isFinite()) {
 				val land = landing(nx, y, nz)
-				if (land != null) {
+				val over = land?.let { overHead(nx, it, nz) }
+				if (land != null && over != null) {
 					var breaks: List<Cell> = emptyList()
-					if (head.cost > 0 || feet.cost > 0) {
-						breaks = ArrayList<Cell>(2).also {
+					if (head.cost > 0 || feet.cost > 0 || over.isNotEmpty()) {
+						breaks = ArrayList<Cell>(3).also {
 							if (head.cost > 0) it.add(Cell(nx, y + 1, nz))
 							if (feet.cost > 0) it.add(Cell(nx, y, nz))
+							it.addAll(over)
 						}
 					}
 					// Sin picar nada, el paso tiene que poder darse de un salto (`Surface`); picando, el suelo cambia.
-					if (breaks.isNotEmpty() || Surface.climbable(cellAt, x, y, z, nx, land, nz)) sink.offer(nx, land, nz, 1 + feet.cost + head.cost + (y - land), breaks, null)
+					if (breaks.isNotEmpty() || Surface.climbable(cellAt, x, y, z, nx, land, nz)) sink.offer(nx, land, nz, 1 + feet.cost + head.cost + overCost(over) + (y - land), breaks, null)
 				}
 			}
 
@@ -164,16 +180,18 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 			if (feet.ground && !feet.climb && !feet.noStep && headroom.cost.isFinite()) {
 				val upperFeet = head
 				val upperHead = cellAt.at(nx, y + 2, nz)
-				if (upperFeet.cost.isFinite() && upperHead.cost.isFinite()) {
+				val over = overHead(nx, y + 1, nz)
+				if (upperFeet.cost.isFinite() && upperHead.cost.isFinite() && over != null) {
 					var breaks: List<Cell> = emptyList()
-					if (headroom.cost > 0 || upperHead.cost > 0 || upperFeet.cost > 0) {
-						breaks = ArrayList<Cell>(3).also {
+					if (headroom.cost > 0 || upperHead.cost > 0 || upperFeet.cost > 0 || over.isNotEmpty()) {
+						breaks = ArrayList<Cell>(4).also {
 							if (headroom.cost > 0) it.add(Cell(x, y + 2, z))
 							if (upperHead.cost > 0) it.add(Cell(nx, y + 2, nz))
 							if (upperFeet.cost > 0) it.add(Cell(nx, y + 1, nz))
+							it.addAll(over)
 						}
 					}
-					if (breaks.isNotEmpty() || Surface.climbable(cellAt, x, y, z, nx, y + 1, nz)) sink.offer(nx, y + 1, nz, STEP_UP_COST + headroom.cost + upperHead.cost + upperFeet.cost, breaks, null)
+					if (breaks.isNotEmpty() || Surface.climbable(cellAt, x, y, z, nx, y + 1, nz)) sink.offer(nx, y + 1, nz, STEP_UP_COST + headroom.cost + upperHead.cost + upperFeet.cost + overCost(over), breaks, null)
 				}
 			}
 

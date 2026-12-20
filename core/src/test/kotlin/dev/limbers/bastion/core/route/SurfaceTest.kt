@@ -68,4 +68,34 @@ class SurfaceTest {
 		val straight = FlowField.compute(box, goal, world(2))
 		assertEquals(Cell(5, 3, 0), straight.next(4, 2, 0))
 	}
+
+	@Test
+	fun `bajo un techo de dos bloques no se pasa por la nieve gruesa`() {
+		// Pasillo en x con suelo en y 0 y techo en y 3 (en z 0), con nieve en x 5. Por z -1, sin techo, se rodea.
+		fun tunnel(layers: Int) = CellAt { x, y, z ->
+			when {
+				y <= 0 -> SOLID
+				z == 1 -> SOLID
+				z == 0 && y >= 3 -> SOLID
+				z == 0 && x == 5 && y == 1 -> snow(layers)
+				else -> FREE
+			}
+		}
+		val box = Box(0, 1, -1, 10, 4, 1)
+		val goal = listOf(Cell(10, 1, 0))
+		for ((layers, through) in listOf(2 to true, 3 to false, 4 to false)) {
+			val w = tunnel(layers)
+			val field = FlowField.compute(box, goal, w)
+			var c = Cell(0, 1, 0)
+			val path = mutableListOf(c)
+			while (true) { c = field.next(c.x, c.y, c.z) ?: break; path.add(c) }
+			assertEquals(goal.single(), path.last(), "$layers capas, no llega: $path")
+			if (!through) assertTrue(Cell(5, 1, 0) !in path, "$layers capas, pasa por la nieve: $path")
+			val route = RoutePlanner.plan(0.5, 1.0, 0.5, 10.5, 1.0, 0.5, w, RouteOptions())
+			assertTrue(route != null && route.complete, "$layers capas, sin ruta: $route")
+			if (!through) assertTrue(route!!.steps.none { it.x == 5 && it.z == 0 }, "$layers capas, la ruta pasa: ${route.steps}")
+		}
+		// Con 2 capas (0,125) sí se cabe: la casilla de la nieve es parte del campo.
+		assertTrue(FlowField.compute(box, goal, tunnel(2)).distance(5, 1, 0) >= 0)
+	}
 }

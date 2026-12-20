@@ -65,8 +65,24 @@ class WaveRelease(
 	/** Cuántas unidades faltan por salir. */
 	val pending: Int get() = queues.sumOf { it.size }
 
-	/** Las que faltan, por grupo (para la escolta de los arqueros, que espera a los cuerpo a cuerpo). */
-	fun pendingUnits(): List<UnitCount> = queues.flatten()
+	/** Cuántas de las que faltan cumplen `test` (la escolta de los arqueros cuenta los cuerpo a cuerpo), sin copiar la reserva. */
+	fun pendingCount(test: (UnitCount) -> Boolean): Int = queues.sumOf { q -> q.count(test) }
+
+	/**
+	 * La tanda que toca no cabe bajo el tope con `alive` en pie, y no cabrá mientras no caiga alguno. La red de seguridad
+	 * (`WaveStall`) lo cuenta como «no sale nadie más»: si los que hay están atascados, no esperan a la reserva que nunca
+	 * sale (revisión de cierre de la Fase 7).
+	 */
+	fun blocked(alive: Int, cap: Int): Boolean {
+		val queue = when (stage) {
+			WaveStage.SKIRMISH -> queues[0]
+			WaveStage.CLASH -> queues[1]
+			WaveStage.PUSH -> queues[2]
+			WaveStage.BREATHER, WaveStage.DONE -> return false
+		}
+		if (queue.isEmpty()) return false
+		return cap - alive < minOf(batchSize, queue.size, cap.coerceAtLeast(1))
+	}
 
 	/** Tick en que puede salir la siguiente tanda; -1 hasta la primera llamada. */
 	private var nextAt = -1L

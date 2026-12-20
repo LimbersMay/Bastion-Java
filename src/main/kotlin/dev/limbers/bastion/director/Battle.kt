@@ -246,7 +246,28 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 		val w = walls ?: return false
 		if (!breached || w.gates.size < 2) return false
 		val gate = w.nearest(e.position()) ?: return false
-		return gate.id !in openGates && castle?.let { reaches(it, e) } != true
+		return (gate.id !in openGates || !crossable(gate)) && castle?.let { reaches(it, e) } != true
+	}
+
+	/**
+	 * Por esa puerta abierta se pasa andando: el campo de andar la cruza, en vez de llegar a ella rodeando el castillo por
+	 * otra. Con un hueco en alto en la del este y la del oeste abierta a ras de suelo, el mago del este se iba a rodear
+	 * el castillo en vez de seguir con su muro (revisión de cierre de la Fase 7). Se da por cruzada si desde fuera hay
+	 * como mucho el doble de pasos que de fuera a dentro en línea recta, más un margen, de lo que hay desde dentro.
+	 */
+	private fun crossable(gate: dev.limbers.bastion.core.map.Gate): Boolean {
+		val out = stepsAt(flow, gate.outside)
+		val ins = stepsAt(flow, gate.inside)
+		// Sin el punto de dentro en el campo no se sabe: como antes, abierta. Sin el de fuera, desde fuera no se llega a nada.
+		if (ins < 0) return true
+		if (out < 0) return false
+		val span = abs(gate.outside.x - gate.inside.x) + abs(gate.outside.y - gate.inside.y) + abs(gate.outside.z - gate.inside.z)
+		return out - ins <= 2 * span + CROSSING_SLACK
+	}
+
+	private fun stepsAt(field: FlowField, p: dev.limbers.bastion.core.map.Pos): Int {
+		for (dy in HERE) field.distance(p.blockX, p.blockY + dy, p.blockZ).let { if (it >= 0) return it }
+		return -1
 	}
 
 	/** Los muros de las puertas de la partida, si los tiene: los magos invasores los atacan hasta la brecha. */
@@ -347,6 +368,15 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 
 		/** Las alturas donde se mira si un campo llega a una unidad: a sus pies y, en el aire, debajo y encima. */
 		private val HERE = intArrayOf(0, -1, 1)
+
+		/**
+		 * Tan cerca de la meta de su campo, el arquero que entraba ha llegado: pelea allí. En un lugar de fuera del muro (una
+		 * aldea) no hay puerta que cruzar, y se quedaba en el centro sin blanco (revisión de cierre de la Fase 7).
+		 */
+		const val ARRIVED_STEPS = 6
+
+		/** Pasos de margen para dar una puerta por cruzada (`crossable`): rodeos cortos dentro del hueco y el patio. */
+		private const val CROSSING_SLACK = 8
 
 		/** Cada cuánto, como mucho, un atascado hace releer su zona. */
 		const val STUCK_REVISIT_TICKS = 40L
@@ -512,7 +542,7 @@ object BattleDirector {
 	 */
 	private fun invaderArcherTarget(b: Battle, u: InvaderArcher): LivingEntity? {
 		val state = u.advance.update(b.ticks, b.escorted, b.flowReaches(u))
-		if (state == ArcherAdvance.State.ADVANCE && u.pastGate()) {
+		if (state == ArcherAdvance.State.ADVANCE && (u.pastGate() || b.steps(b.flow, u) in 0..Battle.ARRIVED_STEPS)) {
 			u.advance.crossed()
 			Bastion.LOGGER.info("[bastion] Batalla: el arquero ${u.id} ha entrado; pelea dentro")
 		}

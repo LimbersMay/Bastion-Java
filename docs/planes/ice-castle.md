@@ -88,10 +88,9 @@ que en la medida del bloque C):
 En la última medida las dos puertas caen y la del oeste se cierra y se vuelve a abrir. La red de seguridad, que
 retira a los atascados, no se usó ni una vez.
 
-**Pendiente** (para Limbers):
+**Decidido por Limbers (2026-12-20):**
 
-- **La puerta del este no se repara cuando cae su patio:** con el patio caído no queda ningún soldado a 32 bloques o
-  menos. Los del gran salón podrían ir a repararla, pero sería salir del castillo a una puerta perdida. Hoy se queda
-  abierta, y me parece lo realista.
-- **Reparar desde dentro no llega a la capa de fuera del muro** («46 fuera de alcance desde dentro»). Ya pasaba antes
-  de este bloque.
+- **La puerta de un patio caído no se repara:** con el patio caído no queda ningún soldado a 32 bloques o menos, y los
+  del gran salón no salen a una puerta perdida. Se queda abierta.
+- **Reparar desde dentro no llega a la capa de fuera del muro** («46 fuera de alcance desde dentro»): ya pasaba antes
+  de este bloque, y se deja para más adelante.

@@ -13,9 +13,9 @@ nevado. **Revisión de cierre** de toda la fase ([planes/revision-fase-7.md](pla
 15 puntos, 14 ciertos; se arreglan 13 (el más serio, un invasor atascado con el campo lleno podía colgar la oleada), uno
 lo para el validador y uno se descarta. **Medido** después, con el PC despejado: Ice Castle 600 s a 20 ticks/s con
 2,28 / 6,01 / 42 ms (media, p95 y peor), dos oleadas vencidas y ningún atascado retirado. **Para jugar:** `tools/mundo.sh reponer ice-castle && tools/mundo.sh usar ice-castle` y `/bastion partida
-empezar ice-castle` (y lo mismo con `stonehill` para el bloque B). **Pendiente**, para que Limbers decida: la
-puerta del este no se repara si cae su patio (no quedan soldados cerca), y reparar desde dentro no llega a la capa de
-fuera del muro. **Siguiente:** que Limbers juegue las Fases 6 y 7; después, la Fase 8 (unidades nuevas). El push, los
+empezar ice-castle` (y lo mismo con `stonehill` para el bloque B). Limbers decidió dejar
+sin reparar la puerta de un patio caído, y dejar para más adelante que reparar desde dentro no llegue a la capa de fuera
+del muro. **Siguiente:** que Limbers juegue las Fases 6 y 7; después, la Fase 8 (unidades nuevas). El push, los
 PR y la fusión, cuando él lo pida.
 Antes, 2026-12-20: **Fase 7, bloque C (lugares) hecho** ([planes/lugares.md](planes/lugares.md)), con las tres
 decisiones de Limbers: un mapa puede tener varios lugares que defender, con retirada andando de uno a otro.
@@ -952,6 +952,8 @@ Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
 - **Presupuesto y ritmo de las oleadas (Limbers, 2026-12-15):** soldado 1 punto, arquero y mago 2; el presupuesto se
   ajusta como mucho un 20 % por los jugadores y los aliados vivos; cuatro etapas (escaramuza, choque, respiro de 20-30 s
   y empuje); y se pierde también sin aliados ni refuerzos. Ver [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md).
+- **La puerta de un patio caído no se repara (Limbers, 2026-12-20):** no quedan soldados cerca, y los de la base no
+  salen a una puerta perdida. Ver [planes/ice-castle.md](planes/ice-castle.md).
 - **Tope de 400 unidades por bando en el campo (2026-12-15),** de la medida del techo: la mitad de las unas 800 que
   aguanta el servidor. Ver [planes/techo.md](planes/techo.md).
 

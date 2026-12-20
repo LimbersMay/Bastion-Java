@@ -5,10 +5,20 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-20. **Fase 7, bloque C (lugares) hecho** ([planes/lugares.md](planes/lugares.md)), con las
-tres decisiones de Limbers: un mapa puede tener varios lugares que defender, con retirada andando de uno a otro. Los mapas
-de hoy son de un solo lugar y se juegan igual, así que **en el juego aún no se ve**: se verá con Ice Castle. **Siguiente:
-el bloque D** (Ice Castle y varios frentes) y, al acabarlo, la revisión de cierre de la fase.
+*Última actualización: 2026-12-20. **Fase 7 cerrada** (rama `feature/fase-7-guerra`, sin push), a falta de que
+Limbers la juegue. **Bloque D, Ice Castle** ([planes/ice-castle.md](planes/ice-castle.md)): dos puertas que caen y se
+reparan cada una por su cuenta, cuatro lugares (la aldea, los dos patios y el gran salón), invasores por el oeste y
+por el este, y la nieve fina y las alfombras con su altura real en los campos, que ya no atascan a nadie en el camino
+nevado. **Revisión de cierre** de toda la fase ([planes/revision-fase-7.md](planes/revision-fase-7.md)): Astra encontró
+15 puntos, 14 ciertos; se arreglan 13 (el más serio, un invasor atascado con el campo lleno podía colgar la oleada), uno
+lo para el validador y uno se descarta. **Medido** después, con el PC despejado: Ice Castle 600 s a 20 ticks/s con
+2,28 / 6,01 / 42 ms (media, p95 y peor), dos oleadas vencidas y ningún atascado retirado. **Para jugar:** `tools/mundo.sh reponer ice-castle && tools/mundo.sh usar ice-castle` y `/bastion partida
+empezar ice-castle` (y lo mismo con `stonehill` para el bloque B). **Pendiente**, para que Limbers decida: la
+puerta del este no se repara si cae su patio (no quedan soldados cerca), y reparar desde dentro no llega a la capa de
+fuera del muro. **Siguiente:** que Limbers juegue las Fases 6 y 7; después, la Fase 8 (unidades nuevas). El push, los
+PR y la fusión, cuando él lo pida.
+Antes, 2026-12-20: **Fase 7, bloque C (lugares) hecho** ([planes/lugares.md](planes/lugares.md)), con las tres
+decisiones de Limbers: un mapa puede tener varios lugares que defender, con retirada andando de uno a otro.
 Antes, 2026-12-15: **Fase 7, bloques A y B hechos** (rama `feature/fase-7-guerra`, sobre
 `feature/fase-6-agua`, sin push). Plan de la fase en [planes/fase-7.md](planes/fase-7.md). **A, el techo**
 ([planes/techo.md](planes/techo.md)): 2.000 unidades en el llano y unas 1.000 en Stonehill van a 20 ticks/s con el p95
@@ -38,7 +48,24 @@ zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombro
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
 
-- **Fase 7, bloque C: lugares (2026-12-20). Hecho; nada que jugar hasta el bloque D.**
+- **Fase 7, bloque D: Ice Castle y varios frentes (2026-12-20). Hecho, falta que Limbers lo juegue.**
+  - **El mapa:** dos puertas (oeste y este) con su tropa de brecha de 12 cada una, la aldea fuera del muro, un patio tras
+    cada puerta y el gran salón de base; invasores alternando oeste y este; oleadas de 50, 92 y 136 (las de Stonehill
+    por frente). `comprobar`: 124 de 124 puntos bien.
+  - **Varias puertas:** cada una se vigila, avisa con su nombre, trae su tropa y tiene su equipo de reparación (los
+    soldados a 32 bloques o menos). Los magos y arqueros de una puerta cerrada siguen con su muro aunque otra esté
+    abierta, y también si el hueco de la suya queda en alto y no se cruza a pie.
+  - **El suelo real:** la nieve fina y las alfombras ya no cuentan como bloque entero, el campo no ofrece subidas de más
+    de 1,25 y las unidades andan hasta la altura real del suelo (saltan de una losa a la nieve).
+  - **Los campos, por páginas:** solo ocupan las páginas que se pisan; tope de la caja, 8 millones de casillas.
+  - **Pruebas:** `SurfaceTest`, el mapa en `RealMapsTest` y 4 GameTest nuevas (87 en total), 5 pasadas de 5.
+  - **Medido** (2026-12-20, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, **con Notion gastando un 11 % de
+    la CPU**): Ice Castle 600 s, **20,00 ticks/s, 2,44 ms de media, p95 6,23 ms, peor 47 ms**, con hasta 85 invasores y
+    las oleadas 1 y 2 vencidas. Stonehill 240 s: 1,52 / 3,22 / 57 y 1,25 / 2,36 / 39, igual que en el bloque C.
+  - **Revisión de cierre de la fase** ([planes/revision-fase-7.md](planes/revision-fase-7.md)): 13 arreglos. Medido
+    después con el **PC despejado** (Chrome y Notion cerrados): Ice Castle 600 s, **20,00 ticks/s, 2,28 / 6,01 / 42 ms**.
+
+- **Fase 7, bloque C: lugares (2026-12-20). Hecho; se ve en Ice Castle (bloque D).**
   - **Formato:** `places` en el mapa añade lugares a la base principal, cada uno con su guarnición, sus puestos, su punto
     de reunión y su último reducto. Los mapas de siempre no se tocan.
   - **Decisiones de Limbers:** las órdenes van al lugar donde está el jugador (fuera de todos, a todo el mapa); un lugar
@@ -793,9 +820,8 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
       sobre el mundo.
 - [ ] Convertir Old Fallen Castle, The Combat Castle e Ice Castle con `tools/mundo.sh` y comprobar sus
       coordenadas. **Old Fallen Castle, hecho y con su mapa JSON (2026-12-15).** Los otros dos ya están en
-      `../Bastion/assets/worlds/` (Ice Castle, `.mcworld`; The Combat Castle, carpeta): Ice Castle se convierte en la
-      Fase 7, bloque D. Sus mapas JSON, cuando se
-      jueguen.
+      `../Bastion/assets/worlds/` (Ice Castle, `.mcworld`; The Combat Castle, carpeta). **Ice Castle, hecho y con su
+      mapa JSON (2026-12-20, Fase 7, bloque D).** The Combat Castle, cuando se juegue.
 - [x] Copia limpia de cada mundo convertido (`tools/mundo.sh`): hecha la de Stonehill.
 - [x] Ver rutas y campos de flujo en el juego (`/bastion ver`). Falta que Limbers lo vea.
 
@@ -864,7 +890,8 @@ Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
       [planes/techo.md](planes/techo.md)).
 - [x] Batallas con más unidades, para ver el techo (bloque A, 2026-12-15, [planes/techo.md](planes/techo.md)): tope de
       400 por bando.
-- [ ] Varios frentes (Ice Castle, bloque D).
+- [x] Varios frentes (Ice Castle, bloque D, 2026-12-20, [planes/ice-castle.md](planes/ice-castle.md)). Falta que Limbers
+      lo juegue.
 
 ### Fase 8: unidades nuevas
 

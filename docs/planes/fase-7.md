@@ -3,8 +3,9 @@
 *2026-12-15. Plan de la fase entera; cada bloque tiene su plan detallado aparte cuando empieza.*
 
 **Cómo va (2026-12-20):** A y B hechos ([techo.md](techo.md), [tope-y-ritmo.md](tope-y-ritmo.md)); E no hace falta por
-ahora (el techo está hacia las 800 por bando y el tope es 400). El C (lugares), hecho el 2026-12-20
-([lugares.md](lugares.md)). Sigue el D (Ice Castle).
+ahora (el techo está hacia las 800 por bando y el tope es 400). El C (lugares) y el D (Ice Castle), hechos el
+2026-12-20 ([lugares.md](lugares.md), [ice-castle.md](ice-castle.md)), con la revisión de cierre
+([revision-fase-7.md](revision-fase-7.md)). **Fase cerrada a falta de que Limbers la juegue.**
 
 La Fase 7 del [ROADMAP](../ROADMAP.md) son cuatro puntos:
 
@@ -78,6 +79,10 @@ De Bedrock se mira `hunt` (parte). La regla de [PORTAR-DESDE-BEDROCK.md](../PORT
    - Campos de flujo por lugar si la caja entera no cabe (el «plan grueso por zonas» de
      [ARQUITECTURA.md](../ARQUITECTURA.md)): entre lugares, el camino grueso; dentro, el campo fino.
    - La batalla larga de la fase, medida.
+   - **Hecho el 2026-12-20** ([ice-castle.md](ice-castle.md)): dos puertas que caen cada una por su cuenta, cuatro
+     lugares, la nieve fina y las alfombras con su altura real en los campos. No hizo falta partir el campo por lugar:
+     las tablas van por páginas y solo ocupan lo que se pisa. 600 s de Ice Castle, a 20 ticks/s con 2,44 / 6,23 / 47 ms
+     (media, p95 y peor tick) y hasta 85 invasores en pie.
 5. **Bloque E, solo si A o D lo piden: nivel de detalle.** Las unidades lejanas a todos los jugadores piensan menos:
    sus tareas y su navegación del juego, cada pocos ticks en vez de en cada uno, y el director les busca enemigo con
    menos frecuencia. Sin teletransportes ni atajos: siguen andando y peleando, solo deciden más despacio. Si el

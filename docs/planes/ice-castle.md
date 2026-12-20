@@ -48,3 +48,50 @@ La partida admite varias puertas en el mapa, pero da por hecho que solo hay una:
 - JUnit: los campos por páginas (las pruebas de `FlowField` y `FlowGraph` de siempre), y el mapa en `RealMapsTest`.
 - GameTest `dosPuertasCadaUnaPorSuCuenta`.
 - En el servidor: `/bastion mapa ice-castle comprobar`, una partida entera y la medida.
+
+## Lo hecho y lo medido (2026-12-20)
+
+Commits `231158b` (Ice Castle, varias puertas y el suelo real) y `78ba353` (el hueco en alto).
+
+- **El mapa** (`data/bastion/maps/ice-castle.json`): `comprobar` da 124 de 124 puntos bien. Con las dos puertas tapadas
+  el interior queda cerrado, y de puerta a puerta por fuera hay 426 pasos.
+- **Varias puertas:** cada una se vigila, avisa con su nombre («¡Han abierto la puerta del este!»), trae su tropa de
+  brecha por los puntos de salida de su lado y tiene su equipo de reparación. Lo reparan los soldados que tienen el
+  puesto a 32 bloques o menos de detrás de esa puerta (`SiegeGame.REPAIR_REACH`). Antes salía de los soldados del gran
+  salón, que estaban lejos, y la puerta del este no se reparaba nunca.
+- **Los campos, por páginas** (`core/flow/Pages.kt`): las tablas guardan solo las páginas de 256 casillas que se
+  pisan. El tope de la caja sube a 8 millones de casillas.
+- **El atasco en el camino nevado** tenía tres causas, y cada una tiene su GameTest (`campoEnLaderaNevada`), que falla
+  sin el arreglo:
+  1. La nieve fina (1 a 4 capas) y las alfombras contaban como bloque entero. Ahora tienen su altura real
+     (`RouteCell.top`), y se puede pasar por encima.
+  2. Un paso de alfombra a 4 capas de nieve sube 1,31 bloques, más que el salto del juego (1,25). El campo ya no lo
+     ofrece (`core/route/Surface.kt`).
+  3. Al ir de una losa a la nieve no saltaban: el destino estaba a la altura entera de la casilla, y además miraban
+     una casilla más allá. Ahora el destino es la altura real del suelo (`world/Floor.kt`), y solo miran más allá si el
+     paso no sube más de lo que el juego deja subir sin saltar.
+- **El hueco en alto** (GameTest `brechaEnAltoNoSeCruza`): en la primera medida, 8 magos y arqueros se quedaron quietos
+  delante de la puerta del oeste. Había brecha, pero el hueco estaba en alto y a pie no se cruzaba. Se daban por
+  dentro y dejaban de tirar al muro, y la oleada no terminaba. Ahora siguen con el muro mientras el campo del castillo
+  no llegue hasta ellos (`Battle.shutOut`). Además, el campo se rehace cuando el muro cambia tras la brecha.
+
+**Medidas** (`/bastion medir`, servidor de desarrollo con Lithium, Windows, Notion abierto con un 11 % de CPU, igual
+que en la medida del bloque C):
+
+| Mapa | Tiempo | ms por tick (media / p95 / peor) | Ticks/s | Notas |
+|---|---|---|---|---|
+| Stonehill | 240 s | 1,52 / 3,22 / 57 y 1,25 / 2,36 / 39 | 20 | Dos tandas; igual que el C (1,32 / 2,93 / 58) |
+| Ice Castle, antes del hueco en alto | 600 s | 1,38 / 2,93 / 45 | 20 | La oleada 1 no terminó; 57 invasores como mucho |
+| Ice Castle, con `78ba353` | 600 s | 2,44 / 6,23 / 47 | 20 | Las oleadas 1 y 2 vencidas, la 3 en curso con 85 invasores |
+| Ice Castle, tras la revisión de cierre, **PC despejado** | 600 s | 2,28 / 6,01 / 42 | 20 | Las oleadas 1 y 2 vencidas ([revision-fase-7.md](revision-fase-7.md)) |
+
+En la última medida las dos puertas caen y la del oeste se cierra y se vuelve a abrir. La red de seguridad, que
+retira a los atascados, no se usó ni una vez.
+
+**Pendiente** (para Limbers):
+
+- **La puerta del este no se repara cuando cae su patio:** con el patio caído no queda ningún soldado a 32 bloques o
+  menos. Los del gran salón podrían ir a repararla, pero sería salir del castillo a una puerta perdida. Hoy se queda
+  abierta, y me parece lo realista.
+- **Reparar desde dentro no llega a la capa de fuera del muro** («46 fuera de alcance desde dentro»). Ya pasaba antes
+  de este bloque.

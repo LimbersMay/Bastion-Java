@@ -1,5 +1,6 @@
 package dev.limbers.bastion.unit.ai
 
+import dev.limbers.bastion.world.Floor
 import dev.limbers.bastion.unit.SiegeUnit
 import dev.limbers.bastion.core.route.Cell
 import net.minecraft.core.BlockPos
@@ -42,7 +43,12 @@ class FlowFieldGoal(
 		val after = flow.next(next.x, next.y, next.z) ?: return next
 		if (!swimming && BoatGoal.afloat(level, after)) return next
 		val straight = after.x - next.x == next.x - x && after.z - next.z == next.z - z
-		return if (straight && after.y == here && next.y == here) after else next
+		if (!straight || after.y != here || next.y != here) return next
+		// Y si no hay que saltar: el juego solo salta si el destino está a menos de un bloque, y con el de más allá no lo
+		// haría. Las casillas al mismo nivel pueden no serlo (una losa, nieve: `Floor`).
+		val step = unit.maxUpStep().toDouble()
+		val nextFloor = Floor.height(level, next.x, next.y, next.z)
+		return if (nextFloor - unit.y <= step && Floor.height(level, after.x, after.y, after.z) - nextFloor <= step) after else next
 	}
 
 	override fun canUse(): Boolean = unit.battle != null && !unit.isPassenger && !engaged() && nextCell() != null
@@ -78,7 +84,8 @@ class FlowFieldGoal(
 		}
 		// Atascado con otros en un paso estrecho: si no le toca, deja de empujar un momento.
 		if (still >= YIELD_AFTER && still % YIELD_CYCLE < YIELD_TICKS && mustYield(next)) return
-		unit.moveControl.setWantedPosition(next.x + 0.5, next.y.toDouble(), next.z + 0.5, 1.0)
+		// A la altura real del suelo (`Floor`): así el juego sabe cuándo tiene que saltar.
+		unit.moveControl.setWantedPosition(next.x + 0.5, Floor.height(unit.level(), next.x, next.y, next.z), next.z + 0.5, 1.0)
 	}
 
 	/**

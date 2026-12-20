@@ -155,7 +155,8 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 							if (feet.cost > 0) it.add(Cell(nx, y, nz))
 						}
 					}
-					sink.offer(nx, land, nz, 1 + feet.cost + head.cost + (y - land), breaks, null)
+					// Sin picar nada, el paso tiene que poder darse de un salto (`Surface`); picando, el suelo cambia.
+					if (breaks.isNotEmpty() || Surface.climbable(cellAt, x, y, z, nx, land, nz)) sink.offer(nx, land, nz, 1 + feet.cost + head.cost + (y - land), breaks, null)
 				}
 			}
 
@@ -172,7 +173,7 @@ class Moves(private val cellAt: CellAt, private val maxFall: Int = 3, private va
 							if (upperFeet.cost > 0) it.add(Cell(nx, y + 1, nz))
 						}
 					}
-					sink.offer(nx, y + 1, nz, STEP_UP_COST + headroom.cost + upperHead.cost + upperFeet.cost, breaks, null)
+					if (breaks.isNotEmpty() || Surface.climbable(cellAt, x, y, z, nx, y + 1, nz)) sink.offer(nx, y + 1, nz, STEP_UP_COST + headroom.cost + upperHead.cost + upperFeet.cost, breaks, null)
 				}
 			}
 

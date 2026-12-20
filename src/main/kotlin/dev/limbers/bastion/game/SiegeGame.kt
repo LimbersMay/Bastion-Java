@@ -200,14 +200,14 @@ class SiegeGame(
 	private val assaultFields = ArrayList<AssaultField>()
 
 	/**
-	 * Si se vigila la puerta: hay muro y, con él levantado, la puerta queda cerrada. Si aun con el muro hay paso (un
-	 * mapa mal medido), la puerta está abierta desde el principio y eso no es una brecha.
+	 * Las puertas que se vigilan (`Gate.id`): tienen muro y, con él levantado, quedan cerradas. Si aun con el muro hay paso
+	 * (un mapa mal medido), esa puerta está abierta desde el principio y eso no es una brecha.
 	 */
-	private var watchGate = false
+	private var watched: Set<String> = emptySet()
 
 	/** La tropa de brecha ya ha sido llamada (sale una vez por partida), o espera a que empiece la oleada. */
-	private var breachTroopsCalled = false
-	private var breachTroopsWaiting: Gate? = null
+	private val breachTroopsCalled = HashSet<String>()
+	private val breachTroopsWaiting = LinkedHashSet<Gate>()
 
 	/** Dónde nació cada invasor de la tropa de brecha, para las pruebas. */
 	val breachTroopSpawns = ArrayList<Pos>()
@@ -299,11 +299,11 @@ class SiegeGame(
 		// 36 ms en un tick en Stonehill.
 		sites.forEachIndexed { i, s -> s.allies.forEach { allyQueue.add(i to it) } }
 		BattleDirector.start(battle)
-		val opening = walls?.opening()
-		watchGate = walls != null && opening == null
+		val openings = walls?.openings().orEmpty()
+		watched = walls?.gates.orEmpty().map { it.id }.toSet() - openings.map { it.gate.id }.toSet()
 		// Con la puerta ya abierta, la batalla empieza como tras una brecha (el pirómano, a su alcance de combate).
-		battle.breached = opening != null
-		if (opening != null) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la puerta ya está abierta (hueco en ${opening.at.toShortString()}); no se vigila")
+		battle.openGates = openings.map { it.gate.id }.toSet()
+		for (opening in openings) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la puerta ${opening.gate.id} ya está abierta (hueco en ${opening.at.toShortString()}); no se vigila")
 		apply(Siege.step(state, SiegeEvent.Start, config))
 		updateBar()
 		fun ms(a: Long, b: Long) = (b - a) / 1_000_000
@@ -377,14 +377,18 @@ class SiegeGame(
 		// La brecha se mira cada segundo (los soldados pican) y en cuanto un proyectil ha roto muro.
 		val w = walls
 		val bitten = w?.takeChange() == true
-		if (w != null && watchGate && (bitten || ticks % 20 == 0L)) {
-			val opening = w.opening()
-			if (!state.breached && opening != null) {
+		if (w != null && watched.isNotEmpty() && (bitten || ticks % 20 == 0L)) {
+			val open = w.openings().filter { it.gate.id in watched }
+			val before = battle.openGates
+			for (opening in open) if (opening.gate.id !in before) {
 				Bastion.LOGGER.info("[bastion] Partida en ${map.id}: hueco en la puerta ${opening.gate.id} en ${opening.at.toShortString()}; quedaba el ${w.integrity} % del muro")
-				breachedGate = opening.gate
-				apply(Siege.step(state, SiegeEvent.GateDestroyed, config))
-			} else if (state.breached && opening == null) {
-				apply(Siege.step(state, SiegeEvent.GateRepaired, config))
+				changedGate = opening.gate
+				// La cuenta de la partida solo sabe si hay brecha: la segunda puerta que se abre se atiende directamente.
+				if (state.breached) breach() else apply(Siege.step(state, SiegeEvent.GateDestroyed, config))
+			}
+			for (gate in w.gates) if (gate.id in before && gate.id in watched && open.none { it.gate.id == gate.id }) {
+				changedGate = gate
+				if (open.isEmpty() && state.breached) apply(Siege.step(state, SiegeEvent.GateRepaired, config)) else gateClosed()
 			}
 		}
 		if (ticks % 10 == 0L) updateBar()
@@ -503,7 +507,7 @@ class SiegeGame(
 			"${"%.2f".format(factor)}: $players jugadores, ${battle.defenders.size} aliados de ${map.garrison}), ${map.pacing.name.lowercase()}" +
 			if (map.pacing == dev.limbers.bastion.core.map.Pacing.STAGES) ", respiro de ${breather / 20} s" else "")
 		// Si la puerta se abrió fuera de una oleada, la tropa de brecha sale con esta.
-		breachTroopsWaiting?.let { callBreachTroops(it) }
+		for (gate in breachTroopsWaiting.toList()) callBreachTroops(gate)
 		battle.pendingMelee = meleePending()
 		reserve = map.reinforcements?.reservePerWave ?: 0
 		nextReinforcement = ticks + ticks(map.reinforcements?.everySeconds ?: 0.0)
@@ -512,14 +516,14 @@ class SiegeGame(
 	}
 
 	private fun breach() {
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: brecha en la puerta; se recalcula el campo de flujo")
-		battle.breached = true
+		val gate = changedGate ?: return
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: brecha en ${gate.name}; se recalcula el campo de flujo")
+		battle.openGates += gate.id
 		// El campo nuevo se calcula en varios ticks; mientras, siguen con el anterior.
 		startFlow()
 		siteQueue.addAll(siteIndices())
-		title("", "¡Han abierto la puerta!")
-		val gate = breachedGate ?: map.gates.firstOrNull() ?: return
-		if (state.phase == Phase.WAVE) callBreachTroops(gate) else breachTroopsWaiting = gate
+		title("", "¡Han abierto ${gate.name}!")
+		if (state.phase == Phase.WAVE) callBreachTroops(gate) else breachTroopsWaiting.add(gate)
 	}
 
 	/**
@@ -528,17 +532,18 @@ class SiegeGame(
 	 * vuelve a salir: es una por partida.
 	 */
 	private fun gateClosed() {
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los aliados han cerrado la puerta; se recalcula el campo de flujo")
-		battle.breached = false
+		val gate = changedGate ?: return
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los aliados han cerrado ${gate.name}; se recalcula el campo de flujo")
+		battle.openGates -= gate.id
 		startFlow()
 		siteQueue.addAll(siteIndices())
-		title("", "¡Puerta cerrada!")
+		title("", if (map.gates.size > 1) "¡Cerrada ${gate.name}!" else "¡Puerta cerrada!")
 	}
 
 	// --- La reparación del muro en el descanso (docs/planes/reparar-muro.md) ---
 
-	/** La reparación del descanso en curso, o nula. */
-	private var repairJob: WallRepairJob? = null
+	/** Las reparaciones del descanso en curso: una por puerta a la que le faltan bloques. */
+	private val repairJobs = ArrayList<WallRepairJob>()
 
 	/** Bloques puestos por los aliados en toda la partida (para las pruebas y el registro). */
 	var mended = 0
@@ -550,15 +555,20 @@ class SiegeGame(
 	 */
 	private fun startRepairs() {
 		val w = walls ?: return
-		val holes = w.holes()
+		for (gate in w.gates) startRepairs(WallRepairJob(w, gate) { !alliesOutside() })
+	}
+
+	private fun startRepairs(job: WallRepairJob) {
+		val holes = job.holes()
 		if (holes.isEmpty()) return
-		val inside = holes.first().gate.inside.let { BlockPos.containing(it.x, it.y, it.z) }
-		val job = WallRepairJob(w, inside) { !alliesOutside() }
+		val inside = job.inside
 		val first = Vec3.atCenterOf(holes.first().at)
 		// Sin los que no tienen camino hasta detrás del muro: en Stonehill uno tiene el puesto en el huerto vallado del
 		// pasaje, cerca del hueco pero sin salida, y se quedaba todo el descanso sin poner un bloque. Al que está en el aire
 		// no se le sabe: entra, y lo mira él al pisar suelo (`RepairWallGoal`).
-		val soldiers = battle.defenders.filter { it.isAlive && it.unit.id == Units.ALLY_SOLDIER.id && it.sortieTarget == null && walled(it.site) }
+		val soldiers = battle.defenders.filter { it.isAlive && it.unit.id == Units.ALLY_SOLDIER.id && it.sortieTarget == null && it.repair == null && walled(it.site) &&
+			// Con su puesto cerca de esa puerta: desde el salón no van a una puerta lejana en un descanso (docs/planes/ice-castle.md).
+			(it.post ?: it.blockPosition()).distSqr(inside) <= REPAIR_REACH * REPAIR_REACH }
 			.sortedBy { it.distanceToSqr(first) }
 		// Del más cercano al más lejano, hasta tener el equipo: no se busca camino a todos.
 		val left = ArrayList<Defender>()
@@ -571,22 +581,25 @@ class SiegeGame(
 			d.repair = job
 			d.planks = REPAIR_BLOCKS
 		}
-		repairJob = job
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: descanso; faltan ${holes.size} bloques del muro y reparan ${crew.size} soldados con $REPAIR_BLOCKS cada uno" +
+		repairJobs.add(job)
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: descanso; faltan ${holes.size} bloques en ${job.gate.name} y reparan ${crew.size} soldados con $REPAIR_BLOCKS cada uno" +
 			(if (left.isEmpty()) "" else "; sin camino a ${inside.toShortString()}: ${left.joinToString { "${it.id} en ${it.blockPosition().toShortString()}" }}"))
 	}
 
 	/** Al empezar la oleada (o al terminar la partida): vuelven a su puesto aunque quede hueco. */
 	private fun endRepairs() {
-		val job = repairJob ?: return
-		repairJob = null
+		for (job in repairJobs) endRepairs(job)
+		repairJobs.clear()
+	}
+
+	private fun endRepairs(job: WallRepairJob) {
 		mended += job.placed
 		for (d in battle.defenders) if (d.repair === job) {
 			d.repair = null
 			d.planks = 0
 			d.repairClaim = null
 		}
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: fin de la reparación: ${job.placed} bloques puestos, faltan ${walls?.holes()?.size ?: 0}" +
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: fin de la reparación: ${job.placed} bloques puestos en ${job.gate.name}, faltan ${job.holes().size}" +
 			(if (job.unreachable.isEmpty()) "" else ", ${job.unreachable.size} fuera de alcance desde dentro"))
 	}
 
@@ -606,23 +619,25 @@ class SiegeGame(
 		}
 	}
 
-	/** La puerta por la que se ha abierto la brecha (lo apunta `tick` al ver el hueco). */
-	private var breachedGate: Gate? = null
+	/** La puerta que se acaba de abrir o cerrar (lo apunta `tick` al verlo, para `breach` y `gateClosed`). */
+	private var changedGate: Gate? = null
 
 	/**
-	 * La tropa de brecha de esa puerta (`Gate.breachTroops`): una vez por partida, sale por los puntos de aparición del
-	 * mapa en tandas como las de la oleada en curso y sube andando, como el resto (Limbers, 2026-12-06; en Bedrock
+	 * La tropa de brecha de esa puerta (`Gate.breachTroops`): una vez por partida, sale por los puntos de aparición de su
+	 * lado en tandas como las de la oleada en curso y sube andando, como el resto (Limbers, 2026-12-06; en Bedrock
 	 * aparecía dentro, detrás del muro). Cuenta para la oleada: no está vencida hasta que caiga también.
 	 */
 	private fun callBreachTroops(gate: Gate) {
-		breachTroopsWaiting = null
-		if (breachTroopsCalled) return
-		breachTroopsCalled = true
+		breachTroopsWaiting.remove(gate)
+		if (!breachTroopsCalled.add(gate.id)) return
 		val current = map.waves.getOrNull(state.wave) ?: return
 		if (gate.breachTroops.isEmpty() || map.invaderSpawns.isEmpty()) return
 		val troop = Wave("Tropa de brecha", gate.breachTroops, current.batchSize, current.batchIntervalTicks)
 		var called = 0
-		for (order in WavePlan.plan(troop, map.invaderSpawns.size)) {
+		// Sale por los puntos de su lado: los que tienen esa puerta más cerca. Si no hay ninguno, por todos.
+		val points = map.invaderSpawns.indices.filter { gateNear(map.invaderSpawns[it]) === gate }.ifEmpty { map.invaderSpawns.indices.toList() }
+		for (planned in WavePlan.plan(troop, points.size)) {
+			val order = planned.copy(pointIndex = points[planned.pointIndex])
 			if (BastionEntities.byId(order.unit) == null) skipped.merge(order.unit, 1, Int::plus)
 			else {
 				pending.add(ticks + order.delayTicks to order)
@@ -634,6 +649,9 @@ class SiegeGame(
 		battle.pendingMelee = meleePending()
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: tropa de brecha, $called invasores más salen del valle")
 	}
+
+	/** La puerta más cercana a ese punto del mapa: la del invasor que nace en él. */
+	private fun gateNear(p: Pos): Gate? = map.gates.minByOrNull { Vec3(p.x, p.y, p.z).distanceToSqr(it.outside.x, it.outside.y, it.outside.z) }
 
 	/** Las órdenes de aparición que son de la tropa de brecha (por identidad), para apuntar dónde nacen. */
 	private val breachOrders = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<SpawnOrder, Boolean>())
@@ -661,13 +679,13 @@ class SiegeGame(
 		}
 		if (due.isEmpty() && released.isEmpty()) return
 		battle.pendingMelee = meleePending()
-		val gate = map.gates.firstOrNull()
 		spawnCells.clear()
 		for (order in due.map { it.second } + released) {
 			// Los que cruzan en barco salen en la orilla, si el mapa la tiene.
 			val points = if (order.boat && map.boatSpawns.isNotEmpty()) map.boatSpawns else map.invaderSpawns
 			val at = spawnPoint(points[order.pointIndex % points.size])
 			val invader = spawn(order.unit, at) as? Invader ?: continue
+			val gate = gateNear(at)
 			if (breachOrders.remove(order)) breachTroopSpawns.add(at)
 			if (!invader.hasAssault) {
 				// El arquero y el mago no pican: con la puerta cerrada se acercan hasta delante de ella y disparan desde
@@ -1124,8 +1142,8 @@ class SiegeGame(
 		val toKeep = layer == Layer.KEEP && sites[site].keep.isNotEmpty() && sites[site].rallyPoints.isNotEmpty()
 		if (toKeep == flowToKeep[site]) return
 		flowToKeep[site] = toKeep
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los campos de flujo pasan a llevar ${if (toKeep) "a la torre" else "al patio"}" +
-			if (sites.size > 1) " de ${sites[site].name}" else "")
+		val where = if (sites.size > 1) (if (toKeep) "al último reducto " else "al centro ") + sites[site].ofName else if (toKeep) "a la torre" else "al patio"
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los campos de flujo pasan a llevar $where")
 		if (sites.size > 1) siteQueue.add(site)
 		goalsChanged()
 	}
@@ -1178,7 +1196,7 @@ class SiegeGame(
 			Phase.WAVE -> {
 				val left = battle.invaders.size + waiting
 				val name = map.waves[s.wave].name.ifEmpty { "Oleada" }
-				val gate = if (s.breached) " · ¡puerta abierta!" else if (watchGate) " · muro ${walls?.integrity ?: 0} %" else ""
+				val gate = if (s.breached) openText() else if (watched.isNotEmpty()) " · muro ${walls?.integrity ?: 0} %" else ""
 				val pause = if (release?.stage == WaveStage.BREATHER) " · respiro" else ""
 				bar.setName(Component.literal("Oleada ${s.wave + 1}/${map.waves.size} ($name): quedan $left invasores · $lives$gate$pause"))
 				bar.setColor(BossEvent.BossBarColor.RED)
@@ -1186,6 +1204,11 @@ class SiegeGame(
 			}
 			else -> {}
 		}
+	}
+
+	private fun openText(): String {
+		val open = battle.openGates.size
+		return if (map.gates.size < 2) " · ¡puerta abierta!" else " · $open de ${map.gates.size} puertas abiertas"
 	}
 
 	private fun title(title: String, subtitle: String) {
@@ -1212,6 +1235,12 @@ class SiegeGame(
 		const val REPAIR_CREW = 4
 		const val REPAIR_BLOCKS = 64
 
+		/**
+		 * Hasta dónde de detrás de la puerta tiene el puesto quien la repara: lo que se anda en unos 8 s, menos de la mitad
+		 * del descanso. Más lejos, el que no sabe si llega vuelve a su puesto a mirarlo y nunca llegaba a ponerse.
+		 */
+		const val REPAIR_REACH = 32
+
 		/** Hasta dónde de su puesto sale a pelear un aliado de la partida. */
 		const val POST_RADIUS = 6.0
 
@@ -1224,8 +1253,11 @@ class SiegeGame(
 		 */
 		const val WATER_SETTLE_TICKS = 60
 
-		/** Tope de casillas de la caja del campo de flujo (unos 50 MB de memoria). Stonehill usa 482.000. */
-		const val MAX_FLOW_CELLS = 4_000_000L
+		/**
+		 * Tope de casillas de la caja del campo de flujo. Los campos solo ocupan lo que se pisa (`core.flow.Pages`). Stonehill
+		 * usa 482.000 e Ice Castle, unos 5 millones.
+		 */
+		const val MAX_FLOW_CELLS = 8_000_000L
 
 		/** Tiempo por tick para calcular el campo de flujo (4 ms de los 50 de un tick). */
 		const val FLOW_BUDGET_NANOS = 4_000_000L

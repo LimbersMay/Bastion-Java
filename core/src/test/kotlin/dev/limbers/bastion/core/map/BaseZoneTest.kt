@@ -35,13 +35,14 @@ class BaseZoneTest {
 	}
 
 	@Test
-	fun `los mapas de hoy tienen un solo lugar, con los datos de siempre, y cada lugar nuevo trae su zona`() {
-		for (map in maps) {
+	fun `un mapa sin lugares tiene uno solo, con los datos de siempre, y cada lugar nuevo trae su zona`() {
+		val single = maps.filter { it.places.isEmpty() }
+		for (map in single) {
 			val base = map.sites.single()
 			assertTrue(base.allies == map.allies && base.rallyPoints == map.rallyPoints && base.keep == map.keep && base.defensePosts == map.defensePosts)
 			assertTrue(BaseZone.ofSites(map) == listOf(BaseZone.of(map)))
 		}
-		val map = maps.first()
+		val map = single.first()
 		val away = map.invaderSpawns.first()
 		val two = map.copy(places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(away))))
 		val zones = BaseZone.ofSites(two)

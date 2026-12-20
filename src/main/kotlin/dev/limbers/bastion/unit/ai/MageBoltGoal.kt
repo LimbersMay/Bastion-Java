@@ -42,7 +42,7 @@ class MageBoltGoal(private val mage: SiegeUnit) : Goal() {
 		setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK))
 	}
 
-	private val breached: Boolean get() = mage.battle?.breached == true
+	private val breached: Boolean get() = mage.battle?.let { it.breached && !it.atClosedGate(mage) } == true
 
 	private val radiusSqr: Double get() = ranged.radius(breached).let { it * it }
 

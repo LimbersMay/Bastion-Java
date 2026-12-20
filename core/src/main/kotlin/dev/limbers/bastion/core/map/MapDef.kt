@@ -184,6 +184,8 @@ data class Gate(
 	 * mapa, como el resto (Limbers, 2026-12-06); en Bedrock aparecían dentro, detrás del muro (`breachSpawns`).
 	 */
 	val breachTroops: List<UnitCount> = emptyList(),
+	/** Cómo se la nombra en los avisos, con su artículo («la puerta del oeste»): hace falta con más de una. */
+	val name: String = "la puerta",
 )
 
 /**

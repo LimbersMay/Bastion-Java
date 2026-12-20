@@ -1,0 +1,219 @@
+// Ice Castle 1.1 (mapa de terceros; el mundo no va en el repositorio). Convertido de Bedrock con Chunker 1.21.0. El
+// mapa de los varios frentes (Fase 7, bloque D, docs/planes/ice-castle.md): las posiciones salen de leer los bloques del
+// mundo, y se comprueban con `/bastion mapa ice-castle comprobar`.
+//
+// Un castillo de hielo y piedra en una meseta nevada (suelo a y 116), con dos puertas iguales: la del oeste (x -2745), por
+// la que sube el camino de la aldea, y la del este (x -2593). Detrás de cada una, un patio; los dos dan al gran salón
+// (x -2672). Con las dos tapadas no hay otra entrada a pie. Sin escaleras de mano: la muralla mide 16.
+{
+	"id": "ice-castle",
+	"name": "Ice Castle",
+	"description": "Castillo de hielo con dos puertas y una aldea al pie: dos frentes a la vez.",
+
+	"area": { "from": [-2995, 62, 60], "to": [-2495, 170, 195] },
+
+	"gates": [
+		{
+			"id": "oeste",
+			"name": "la puerta del oeste",
+			"outside": [-2749.5, 115, 126.5],
+			"inside": [-2739.5, 116, 126.5],
+			// Las tres capas del arco, abierto en el mapa.
+			"walls": [{ "from": [-2746, 116, 121], "to": [-2744, 122, 131], "block": "bastion:reinforced_gate" }],
+			"breachTroops": [{ "unit": "invader_soldier", "count": 12 }],
+		},
+		{
+			"id": "este",
+			"name": "la puerta del este",
+			"outside": [-2587.5, 116, 126.5],
+			"inside": [-2597.5, 116, 126.5],
+			// En medio (x -2593) el mapa tiene bajado un rastrillo de muretes: se cambia por la puerta reforzada, como la
+			// hoja de madera de Stonehill, para que las tres capas cuesten lo mismo que en la otra.
+			"walls": [{
+				"from": [-2594, 116, 121], "to": [-2592, 122, 131], "block": "bastion:reinforced_gate",
+				"replace": { "from": [-2593, 116, 121], "to": [-2593, 122, 131], "blocks": ["minecraft:stone_brick_wall"] },
+			}],
+			"breachTroops": [{ "unit": "invader_soldier", "count": 12 }],
+		},
+	],
+
+	// En el paso de ronda, encima de la puerta del oeste: se ve el camino de la aldea.
+	"playerSpawns": [[-2744.5, 132, 126.5], [-2744.5, 132, 124.5], [-2744.5, 132, 128.5]],
+
+	// Salen alternando un lado y el otro: media oleada por frente. Al oeste, en el llano del otro lado de la aldea (a unos
+	// 70 pasos de su centro); al este, en la meseta (a unos 70 pasos de la puerta).
+	"invaderSpawns": [[-2974.5, 72, 114.5], [-2520.5, 115, 122.5], [-2974.5, 72, 120.5], [-2521.5, 115, 127.5], [-2971.5, 72, 126.5], [-2520.5, 115, 134.5], [-2974.5, 71, 134.5], [-2526.5, 117, 140.5]],
+
+	// --- La base: el gran salón, a donde dan los dos patios ---
+
+	"baseName": "el gran salón",
+	"allies": [
+		{ "unit": "ally_warrior", "at": [-2695.5, 116, 126.5] },
+		{ "unit": "ally_warrior", "at": [-2643.5, 116, 126.5] },
+		{ "unit": "ally_soldier", "at": [-2689.5, 116, 124.5] },
+		{ "unit": "ally_soldier", "at": [-2649.5, 116, 128.5] },
+		{ "unit": "ally_archer", "at": [-2677.5, 116, 128.5] },
+		{ "unit": "ally_archer", "at": [-2661.5, 116, 124.5] },
+	],
+	"defensePosts": [
+		{ "at": [-2695.5, 116, 126.5], "kind": "front" },
+		{ "at": [-2643.5, 116, 126.5], "kind": "front" },
+		{ "at": [-2689.5, 116, 124.5], "kind": "front" },
+		{ "at": [-2649.5, 116, 128.5], "kind": "front" },
+		{ "at": [-2683.5, 116, 125.5], "kind": "side" },
+		{ "at": [-2655.5, 116, 127.5], "kind": "side" },
+		{ "at": [-2683.5, 116, 127.5], "kind": "side" },
+		{ "at": [-2656.5, 116, 124.5], "kind": "side" },
+		{ "at": [-2677.5, 116, 128.5], "kind": "high" },
+		{ "at": [-2661.5, 116, 124.5], "kind": "high" },
+	],
+	"rallyPoints": [[-2671.5, 116, 122.5], [-2671.5, 116, 125.5], [-2667.5, 116, 130.5]],
+	// El último reducto: la galería del primer piso del salón.
+	"keep": [[-2684.5, 136, 126.5]],
+	"sortiePoint": [-2695.5, 116, 126.5],
+
+	"places": [
+		{
+			// Fuera del muro, en el cruce de caminos del pie de la meseta: lo primero que encuentra el frente del oeste.
+			"id": "aldea",
+			"name": "la aldea",
+			"allies": [
+				{ "unit": "ally_warrior", "at": [-2923.5, 72, 126.5] },
+				{ "unit": "ally_soldier", "at": [-2923.5, 72, 122.5] },
+				{ "unit": "ally_soldier", "at": [-2923.5, 72, 130.5] },
+				{ "unit": "ally_soldier", "at": [-2917.5, 72, 120.5] },
+				{ "unit": "ally_soldier", "at": [-2919.5, 72, 132.5] },
+				{ "unit": "ally_archer", "at": [-2898.5, 80, 120.5] },
+				{ "unit": "ally_archer", "at": [-2899.5, 76, 130.5] },
+				{ "unit": "ally_pyromancer", "at": [-2902.5, 75, 131.5] },
+			],
+			"defensePosts": [
+				{ "at": [-2923.5, 72, 122.5], "kind": "front" },
+				{ "at": [-2923.5, 72, 126.5], "kind": "front" },
+				{ "at": [-2923.5, 72, 130.5], "kind": "front" },
+				{ "at": [-2923.5, 72, 118.5], "kind": "front" },
+				{ "at": [-2917.5, 72, 120.5], "kind": "side" },
+				{ "at": [-2917.5, 72, 124.5], "kind": "side" },
+				{ "at": [-2917.5, 72, 128.5], "kind": "side" },
+				{ "at": [-2919.5, 72, 132.5], "kind": "side" },
+				{ "at": [-2898.5, 80, 120.5], "kind": "high" },
+				{ "at": [-2899.5, 76, 130.5], "kind": "high" },
+			],
+			"rallyPoints": [[-2911.5, 72, 125.5], [-2910.5, 72, 122.5], [-2902.5, 75, 131.5]],
+			"sortiePoint": [-2923.5, 72, 126.5],
+		},
+		{
+			// Detrás de la puerta del oeste. La guarnición, la de Stonehill.
+			"id": "patio-oeste",
+			"name": "el patio del oeste",
+			"allies": [
+				{ "unit": "ally_warrior", "at": [-2740.5, 116, 124.5] },
+				{ "unit": "ally_warrior", "at": [-2740.5, 116, 128.5] },
+				{ "unit": "ally_soldier", "at": [-2736.5, 116, 118.5] },
+				{ "unit": "ally_soldier", "at": [-2736.5, 116, 134.5] },
+				{ "unit": "ally_soldier", "at": [-2733.5, 116, 122.5] },
+				{ "unit": "ally_soldier", "at": [-2733.5, 116, 130.5] },
+				{ "unit": "ally_soldier", "at": [-2730.5, 116, 118.5] },
+				{ "unit": "ally_soldier", "at": [-2730.5, 116, 134.5] },
+				{ "unit": "ally_pyromancer", "at": [-2723.5, 116, 121.5] },
+				{ "unit": "ally_pyromancer", "at": [-2723.5, 116, 131.5] },
+				{ "unit": "ally_archer", "at": [-2725.5, 116, 124.5] },
+				{ "unit": "ally_archer", "at": [-2725.5, 116, 128.5] },
+			],
+			"defensePosts": [
+				{ "at": [-2740.5, 116, 122.5], "kind": "front" },
+				{ "at": [-2740.5, 116, 124.5], "kind": "front" },
+				{ "at": [-2740.5, 116, 126.5], "kind": "front" },
+				{ "at": [-2740.5, 116, 128.5], "kind": "front" },
+				{ "at": [-2740.5, 116, 130.5], "kind": "front" },
+				{ "at": [-2736.5, 116, 118.5], "kind": "side" },
+				{ "at": [-2736.5, 116, 134.5], "kind": "side" },
+				{ "at": [-2733.5, 116, 122.5], "kind": "side" },
+				{ "at": [-2733.5, 116, 130.5], "kind": "side" },
+				{ "at": [-2730.5, 116, 118.5], "kind": "side" },
+				{ "at": [-2730.5, 116, 134.5], "kind": "side" },
+				{ "at": [-2725.5, 116, 124.5], "kind": "high" },
+				{ "at": [-2725.5, 116, 128.5], "kind": "high" },
+				{ "at": [-2723.5, 116, 121.5], "kind": "high" },
+				{ "at": [-2723.5, 116, 131.5], "kind": "high" },
+			],
+			"rallyPoints": [[-2721.5, 116, 126.5], [-2721.5, 116, 123.5], [-2721.5, 116, 129.5]],
+			"sortiePoint": [-2740.5, 116, 126.5],
+		},
+		{
+			// Detrás de la puerta del este, igual que el otro.
+			"id": "patio-este",
+			"name": "el patio del este",
+			"allies": [
+				{ "unit": "ally_warrior", "at": [-2597.5, 116, 124.5] },
+				{ "unit": "ally_warrior", "at": [-2597.5, 116, 128.5] },
+				{ "unit": "ally_soldier", "at": [-2601.5, 116, 118.5] },
+				{ "unit": "ally_soldier", "at": [-2601.5, 116, 134.5] },
+				{ "unit": "ally_soldier", "at": [-2604.5, 116, 122.5] },
+				{ "unit": "ally_soldier", "at": [-2604.5, 116, 130.5] },
+				{ "unit": "ally_soldier", "at": [-2607.5, 116, 118.5] },
+				{ "unit": "ally_soldier", "at": [-2607.5, 116, 134.5] },
+				{ "unit": "ally_pyromancer", "at": [-2614.5, 116, 121.5] },
+				{ "unit": "ally_pyromancer", "at": [-2614.5, 116, 131.5] },
+				{ "unit": "ally_archer", "at": [-2612.5, 116, 124.5] },
+				{ "unit": "ally_archer", "at": [-2612.5, 116, 128.5] },
+			],
+			"defensePosts": [
+				{ "at": [-2597.5, 116, 122.5], "kind": "front" },
+				{ "at": [-2597.5, 116, 124.5], "kind": "front" },
+				{ "at": [-2597.5, 116, 126.5], "kind": "front" },
+				{ "at": [-2597.5, 116, 128.5], "kind": "front" },
+				{ "at": [-2597.5, 116, 130.5], "kind": "front" },
+				{ "at": [-2601.5, 116, 118.5], "kind": "side" },
+				{ "at": [-2601.5, 116, 134.5], "kind": "side" },
+				{ "at": [-2604.5, 116, 122.5], "kind": "side" },
+				{ "at": [-2604.5, 116, 130.5], "kind": "side" },
+				{ "at": [-2607.5, 116, 118.5], "kind": "side" },
+				{ "at": [-2607.5, 116, 134.5], "kind": "side" },
+				{ "at": [-2612.5, 116, 124.5], "kind": "high" },
+				{ "at": [-2612.5, 116, 128.5], "kind": "high" },
+				{ "at": [-2614.5, 116, 121.5], "kind": "high" },
+				{ "at": [-2614.5, 116, 131.5], "kind": "high" },
+			],
+			"rallyPoints": [[-2616.5, 116, 126.5], [-2616.5, 116, 123.5], [-2616.5, 116, 129.5]],
+			"sortiePoint": [-2597.5, 116, 126.5],
+		},
+	],
+
+	// El doble que en Stonehill, porque son dos frentes: salen en las alas del salón y van andando al lugar que más los
+	// necesita.
+	"reinforcements": {
+		"spawns": [[-2681.5, 116, 111.5], [-2665.5, 116, 112.5], [-2681.5, 116, 142.5], [-2665.5, 116, 142.5]],
+		"units": ["ally_soldier", "ally_warrior", "ally_soldier", "ally_archer", "ally_soldier", "ally_pyromancer", "ally_soldier", "ally_warrior", "ally_soldier", "ally_archer"],
+		"minField": 24,
+		"reservePerWave": 60,
+		"batch": 6,
+		"everySeconds": 5,
+	},
+
+	// Las oleadas de Stonehill por frente: el doble en total. Los que allí llevan escaleras, aquí son soldados.
+	"waves": [
+		{
+			"name": "Exploradores",
+			"groups": [{ "unit": "invader_soldier", "count": 30 }, { "unit": "invader_archer", "count": 10 }, { "unit": "invader_wizard", "count": 10 }],
+			"batchSize": 10,
+			"batchIntervalTicks": 50,
+		},
+		{
+			"name": "Asalto por los dos lados",
+			"groups": [{ "unit": "invader_soldier", "count": 68 }, { "unit": "invader_archer", "count": 12 }, { "unit": "invader_wizard", "count": 12 }],
+			"batchSize": 12,
+			"batchIntervalTicks": 50,
+		},
+		{
+			"name": "Gran ofensiva",
+			"groups": [{ "unit": "invader_soldier", "count": 104 }, { "unit": "invader_archer", "count": 16 }, { "unit": "invader_wizard", "count": 16 }],
+			"batchSize": 16,
+			"batchIntervalTicks": 50,
+		},
+	],
+
+	"lives": 5,
+	"countdownSeconds": 15,
+	"intermissionSeconds": 20,
+}

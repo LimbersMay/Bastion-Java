@@ -32,6 +32,11 @@ data class RouteCell(
 	val flammable: Boolean = false,
 	/** Agua (no lava): ni se cruza a pie ni se pisa, pero un barco flota encima (`Moves`, con `boats`). */
 	val water: Boolean = false,
+	/**
+	 * Hasta dónde llega su forma, de 0 a 1: un bloque entero, 1; una losa de abajo, 0,5. En una casilla que se atraviesa, el
+	 * grosor de la capa fina que cubre el suelo (nieve, alfombra), o 0 (`Surface`).
+	 */
+	val top: Double = if (ground) 1.0 else 0.0,
 ) {
 	val breakable: Boolean get() = cost > 0 && cost.isFinite()
 

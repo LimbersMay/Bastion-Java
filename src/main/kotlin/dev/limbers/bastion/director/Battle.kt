@@ -144,10 +144,16 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 		unit.boat && unit.hasAssault && boatFlow != null && !unit.ladderFieldFailed -> boatFlow!!
 		(unit.boat || unit.rowed) && !unit.hasAssault && passengerFlow?.let { reaches(it, unit) } == true -> passengerFlow!!
 		// Quien no pica ni trepa: el de andar si llega hasta él (puerta abierta); si no, el de acercarse a la puerta.
-		!unit.hasAssault -> approachFlow?.takeUnless { reaches(flow, unit) } ?: flow
+		// Con otra puerta abierta (o un lugar en pie al otro lado), el de andar le haría rodear el castillo: sigue con la
+		// suya mientras apoya desde fuera.
+		!unit.hasAssault -> approachFlow?.takeUnless { reaches(flow, unit) && !keepsToGate(unit) } ?: flow
 		unit.ladders > 0 && !unit.ladderFieldFailed -> ladderFlow ?: assaultFlow ?: flow
 		else -> assaultFlow ?: flow
 	}
+
+	/** El arquero o el mago se queda en su puerta cerrada, aunque el campo de andar le llegue dando un rodeo. */
+	private fun keepsToGate(unit: Invader): Boolean =
+		shutOut(unit) && !nearerSite(unit) && (unit !is InvaderArcher || unit.advance.state == ArcherAdvance.State.SUPPORT)
 
 	/** Si ese campo llega a donde está la unidad (en el aire mira también la casilla de arriba y la de abajo). */
 	fun reaches(field: FlowField, unit: LivingEntity): Boolean = steps(field, unit) >= 0
@@ -224,10 +230,24 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	val sortie = GuardSortie()
 
 	/**
-	 * La puerta está abierta (lo pone la partida al abrirse la brecha, o al empezar si ya lo estaba). Con ella, el
+	 * Alguna puerta está abierta (lo pone la partida al abrirse la brecha, o al empezar si ya lo estaba). Con ella, el
 	 * pirómano dispara más lejos (`Ranged.breachRadius`), como en Bedrock al pasar de patrulla a combate.
 	 */
-	var breached = false
+	val breached: Boolean get() = openGates.isNotEmpty()
+
+	/** Las puertas abiertas (`Gate.id`). Cada una va por su cuenta (docs/planes/ice-castle.md). */
+	var openGates: Set<String> = emptySet()
+
+	/**
+	 * Hay brecha, pero no en su puerta (la más cercana): `e` está fuera, delante de una que sigue cerrada. Para él el
+	 * asedio sigue; entrar por la otra sería rodear el castillo. Con una sola puerta, nunca.
+	 */
+	fun atClosedGate(e: LivingEntity): Boolean {
+		val w = walls ?: return false
+		if (!breached || w.gates.size < 2) return false
+		val gate = w.nearest(e.position()) ?: return false
+		return gate.id !in openGates && castle?.let { reaches(it, e) } != true
+	}
 
 	/** Los muros de las puertas de la partida, si los tiene: los magos invasores los atacan hasta la brecha. */
 	var walls: GateWalls? = null
@@ -236,10 +256,23 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	val sieging: Boolean get() = !breached && walls != null
 
 	/**
-	 * Ese mago ataca el muro. Si el campo de andar le lleva a otro lugar en pie (una aldea fuera del muro,
-	 * docs/planes/lugares.md), no: pelea allí, y al muro va cuando caiga.
+	 * Ese mago ataca el muro de su puerta, que sigue cerrada. Si antes de llegar a ella hay otro lugar en pie (una aldea
+	 * fuera del muro, docs/planes/lugares.md), no: pelea allí, y al muro va cuando caiga.
 	 */
-	fun siegesWall(mage: SiegeUnit): Boolean = sieging && !(severalSites && reaches(flow, mage))
+	fun siegesWall(mage: SiegeUnit): Boolean = shutOut(mage) && !nearerSite(mage)
+
+	/** Hay muro y la puerta de `e` sigue cerrada. */
+	private fun shutOut(e: LivingEntity): Boolean = walls != null && (!breached || atClosedGate(e))
+
+	/**
+	 * El campo de andar le lleva a algún sitio más cerca que su puerta: un lugar en pie de fuera del muro. Más lejos no
+	 * cuenta: sería rodear el castillo hasta otra puerta abierta, o hasta una aldea del otro lado.
+	 */
+	private fun nearerSite(unit: SiegeUnit): Boolean {
+		val toSite = steps(flow, unit)
+		val toGate = approachFlow?.let { steps(it, unit) } ?: -1
+		return toSite >= 0 && (toGate < 0 || toSite < toGate)
+	}
 
 	/**
 	 * Un arquero ha soltado la flecha `arrowId` hacia `target`. Cuenta para saber si el fuego del arquero invasor sirve
@@ -255,9 +288,13 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 * El invasor está a este lado del muro: sin muro, con la puerta abierta, o el campo de andar (que no cruza el muro)
 	 * llega hasta él. Los del otro lado del muro cerrado no amenazan a nadie de dentro (la moral, el cuerno).
 	 */
-	fun inside(e: LivingEntity): Boolean = walls == null || breached ||
+	fun inside(e: LivingEntity): Boolean = when {
+		walls == null -> true
+		breached -> !atClosedGate(e)
 		// Con otro lugar fuera del muro, el campo de andar también llega a los de fuera: cuenta el interior del castillo.
-		(if (severalSites) castle?.let { reaches(it, e) } ?: true else e is SiegeUnit && reaches(flow, e))
+		severalSites -> castle?.let { reaches(it, e) } ?: true
+		else -> e is SiegeUnit && reaches(flow, e)
+	}
 
 	/** `e` amenaza a `to`: está a este lado del muro, o los dos están fuera (docs/planes/lugares.md). */
 	fun threatens(e: LivingEntity, to: LivingEntity): Boolean = inside(e) || (severalSites && !inside(to))

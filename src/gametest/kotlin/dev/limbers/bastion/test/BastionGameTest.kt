@@ -55,9 +55,11 @@ import dev.limbers.bastion.core.orders.Rescue
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
 import net.fabricmc.fabric.api.gametest.v1.GameTest
+import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.entity.EntitySpawnReason
@@ -75,6 +77,7 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.entity.item.ItemEntity
@@ -204,6 +207,41 @@ class BastionGameTest {
 			val behind = invaders.count { it.x >= origin.x + 14 }
 			helper.assertTrue(behind == invaders.size, "solo $behind de ${invaders.size} han cruzado la puerta")
 			report(helper, "campoDeFlujo", "${invaders.size} invasores al otro lado del muro")
+		}
+	}
+
+	/**
+	 * Una ladera nevada, como el camino de Ice Castle: de una losa (x 7) a 3 capas de nieve (x 8), 0,75 más arriba, que hay
+	 * que saltar; luego una alfombra (x 9) y, un bloque más arriba (x 10), 4 capas de nieve en la mitad norte (z 0..5), que
+	 * piden un salto de 1,31, imposible, y 2 en la sur. Luego más nieve y alfombra, y bajar. Los diez invasores, que salen
+	 * por el norte, la cruzan por el sur siguiendo el campo, en 30 s o menos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun campoEnLaderaNevada(helper: GameTestHelper) {
+		val origin = flat(helper)
+		// Por x: los bloques de piedra y las capas de nieve encima (-1, una alfombra; -2, una losa).
+		val slope = listOf(5 to (0 to 1), 6 to (0 to 2), 7 to (0 to -2), 8 to (1 to 3), 9 to (1 to -1), 10 to (2 to 4), 11 to (2 to 3), 12 to (2 to -1), 13 to (2 to 2), 14 to (1 to 3), 15 to (1 to 1), 16 to (0 to 3), 17 to (0 to 2))
+		for ((x, ground) in slope) for (z in 0..10) {
+			val (stone, layers) = ground
+			val cover = if (x == 10 && z > 5) 2 else layers
+			for (y in 1..stone) helper.level.setBlock(origin.offset(x, y, z), Blocks.STONE.defaultBlockState(), 2)
+			helper.level.setBlock(origin.offset(x, stone + 1, z), when (cover) {
+				-1 -> BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:brown_carpet")).defaultBlockState()
+				-2 -> Blocks.SPRUCE_SLAB.defaultBlockState()
+				else -> Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, cover)
+			}, 2)
+		}
+		val box = Box(origin.x, origin.y + 1, origin.z, origin.x + 22, origin.y + 6, origin.z + 10)
+		val flow = FlowField.compute(box, (0..10).map { Cell(origin.x + 21, origin.y + 1, origin.z + it) }, LevelCells(helper.level, ItemStack(Items.IRON_AXE)))
+		val battle = Battle(helper.level, flow)
+		val invaders = (0 until 10).map { i ->
+			BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(2 + i % 2, 1, i / 2), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		}
+		BattleDirector.start(battle)
+		invaders.forEach { watchNoTeleport(helper, it) }
+		helper.succeedWhen {
+			helper.assertTrue(invaders.all { it.x >= origin.x + 18 }, "van por x ${invaders.map { (it.x - origin.x).toInt() }}")
+			report(helper, "campoEnLaderaNevada", "los ${invaders.size} al otro lado de la ladera")
 		}
 	}
 
@@ -1497,6 +1535,59 @@ class BastionGameTest {
 			helper.assertTrue(game.battle.siegesWall(mage!!), "con la aldea caída, el mago no ataca el muro")
 			game.stop(discard = true)
 			report(helper, "aldeaFueraDelMuro", "antes: $before; después, el mago va al muro")
+		}
+	}
+
+	/**
+	 * Un castillo (x 8..15, z 2..10) con una puerta al oeste y otra al este, y paso por fuera de una a la otra (z 0..1). Se
+	 * abre la del oeste: el mago del este, aunque el campo de andar ya le llega rodeando, sigue con su puerta y no cuenta
+	 * como dentro. Luego se abre la suya, y sale su tropa de brecha por su lado. Al cerrar la del oeste, la otra sigue
+	 * abierta (docs/planes/ice-castle.md).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun dosPuertasCadaUnaPorSuCuenta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (x in 8..15) for (z in 2..10) for (y in 1..4) if (x == 8 || x == 15 || z == 2 || z == 10) helper.level.setBlock(origin.offset(x, y, z), bricks, 2)
+		fun gate(id: String, x: Int, outside: Int, inside: Int, troops: List<UnitCount> = emptyList()): Gate {
+			for (z in 5..7) for (y in 1..3) helper.level.setBlock(origin.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2)
+			return Gate(id, outside = at(origin, outside, 6), inside = at(origin, inside, 6), breachTroops = troops, name = "la puerta del $id",
+				walls = listOf(Wall(Pos(origin.x + x.toDouble(), origin.y + 1.0, origin.z + 5.0), Pos(origin.x + x.toDouble(), origin.y + 3.0, origin.z + 7.0), "minecraft:dark_oak_planks")))
+		}
+		val gates = listOf(gate("oeste", 8, 6, 10), gate("este", 15, 17, 13, listOf(UnitCount("invader_soldier", 2))))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 2)), batchSize = 2, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 6), at(origin, 20, 6)), rally = at(origin, 12, 4), wave = wave, gates = gates, intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val b = game.battle
+		var mage: SiegeUnit? = null
+		var step = 0
+		fun around() = b.reaches(b.flow, mage!!)
+		helper.succeedWhen {
+			val walls = game.walls ?: error("la partida no tiene muros")
+			if (step == 0) {
+				helper.assertTrue(game.state.phase == Phase.WAVE && b.invaders.size == 2 && b.approachFlow != null && b.castle != null, "esperando a la oleada y a los campos")
+				mage = game.spawnAt("invader_wizard", at(origin, 19, 8).let { Vec3(it.x, it.y, it.z) })!!
+				helper.assertTrue(b.siegesWall(mage!!) && b.invaders.none { b.inside(it) }, "con todo cerrado, el mago no va al muro o alguien cuenta como dentro")
+				walls.forceOpening()
+				step = 1
+			}
+			if (step == 1) {
+				helper.assertTrue(b.openGates == setOf("oeste") && around(), "abiertas ${b.openGates}; el campo rodea hasta el mago: ${around()}")
+				helper.assertTrue(b.siegesWall(mage!!) && b.flowFor(mage!!) === b.approachFlow, "el mago del este deja su puerta")
+				helper.assertTrue(b.invaders.filter { b.inside(it) }.map { it.x < origin.x + 11 } == listOf(true), "dentro: ${b.invaders.filter { b.inside(it) }.map { it.x - origin.x }}")
+				walls.forceOpening()
+				step = 2
+			}
+			if (step == 2) {
+				helper.assertTrue(b.openGates == setOf("oeste", "este"), "la segunda brecha no se nota: ${b.openGates}")
+				helper.assertTrue(!b.siegesWall(mage!!) && b.invaders.all { b.inside(it) }, "con las dos abiertas, sigue el asedio")
+				helper.assertTrue(b.invaders.size == 5 && b.invaders.count { it.x > origin.x + 15 } == 4, "tropa de brecha en x ${b.invaders.map { (it.x - origin.x).toInt() }}")
+				for (hole in walls.holes(gates[0])) walls.mend(hole.at, mage!!)
+				step = 3
+			}
+			helper.assertTrue(b.openGates == setOf("este") && game.state.breached, "al cerrar la del oeste: abiertas ${b.openGates}, brecha ${game.state.breached}")
+			game.stop(discard = true)
+			report(helper, "dosPuertasCadaUnaPorSuCuenta", "oeste, este y oeste cerrada otra vez, cada una por su cuenta")
 		}
 	}
 

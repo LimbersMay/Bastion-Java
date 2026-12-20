@@ -1,6 +1,7 @@
 package dev.limbers.bastion.unit.ai
 
 import dev.limbers.bastion.Bastion
+import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wall.WallRepair
 import dev.limbers.bastion.unit.Defender
@@ -20,10 +21,15 @@ import kotlin.math.abs
 
 /**
  * La reparación del muro en un descanso (docs/planes/reparar-muro.md), compartida por los soldados que la hacen: el
- * muro, detrás de él (`inside`, la meta de los invasores en el mapa), los bloques a los que nadie llega en este descanso
+ * muro, la puerta que reparan, detrás de ella (`inside`, la meta de los invasores en el mapa), los bloques a los que nadie llega en este descanso
  * y si se puede cerrar la puerta (no, con un aliado fuera).
  */
-class WallRepairJob(val walls: GateWalls, val inside: BlockPos, val canClose: () -> Boolean) {
+class WallRepairJob(val walls: GateWalls, val gate: Gate, val canClose: () -> Boolean) {
+	val inside: BlockPos = BlockPos.containing(gate.inside.x, gate.inside.y, gate.inside.z)
+
+	/** Los bloques que le faltan a su puerta, en el orden en que se ponen. */
+	fun holes(): List<GateWalls.Hole> = walls.holes(gate)
+
 	/** Bloques a los que no se llega desde dentro (sin sitio desde el que ponerlos, o sin camino) en este descanso. */
 	val unreachable = HashSet<BlockPos>()
 
@@ -212,7 +218,7 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 
 	private fun choose(job: WallRepairJob, except: BlockPos?, skipClosing: Boolean): Boolean {
 		val taken = claimedByOthers()
-		for (hole in job.walls.holes()) {
+		for (hole in job.holes()) {
 			val at = hole.at
 			if (at == except || at in job.unreachable || at in taken || !supported(at)) continue
 			if (skipClosing && job.walls.wouldClose(at)) continue

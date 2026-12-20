@@ -124,10 +124,10 @@ class DefenseLines(
 			routed += who.size
 			moved += goes.size
 			val place = sites[rout.site]
-			// En la base, como siempre: al patio o a la torre. En los demás, con el nombre del lugar.
+			// Con un solo lugar, como siempre: al patio o a la torre. Con varios, con el nombre del lugar.
 			val where = when {
 				stays.isEmpty() -> place.toName
-				rout.site == Places.BASE -> if (rout.to == Layer.KEEP) "a la torre" else "al patio"
+				sites.size == 1 -> if (rout.to == Layer.KEEP) "a la torre" else "al patio"
 				else -> (if (rout.to == Layer.KEEP) "al último reducto " else "al centro ") + place.ofName
 			}
 			Bastion.LOGGER.info("[bastion] Moral: ${who.size} aliados se repliegan $where (vida ${rout.own.toInt()} de ${rout.peak.toInt()}, " +

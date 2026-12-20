@@ -1,5 +1,6 @@
 package dev.limbers.bastion.core.map
 
+import dev.limbers.bastion.core.wave.WavePlan
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -41,6 +42,20 @@ class RealMapsTest {
 		// Los pirómanos, al lado de los arqueros del patio (el de lo alto de la torre no veía la puerta, 2026-12-06).
 		assertEquals("allies[8] (ally_pyromancer)", map.standingPoints().first { it.second == Pos(-312.5, 129.0, 208.5) }.first)
 		assertEquals(0, map.allies.count { it.at.y >= 149.0 })
+	}
+
+	@Test
+	fun `Ice Castle, con dos puertas, tres lugares y la base`() {
+		val map = MapFormat.parse(File(dir, "ice-castle.json").readText(), "ice-castle.json")
+		assertEquals(listOf("oeste", "este"), map.gates.map { it.id })
+		assertEquals(listOf("el gran salón", "la aldea", "el patio del oeste", "el patio del este"), map.sites.map { it.name })
+		assertEquals(38, map.garrison)
+		// Las oleadas de Stonehill por frente: el doble.
+		assertEquals(listOf(50, 92, 136), map.waves.map { WavePlan.totalUnits(it) })
+		// Los puntos de salida alternan el oeste y el este: media oleada por frente.
+		assertEquals(listOf("oeste", "este", "oeste", "este", "oeste", "este", "oeste", "este"), map.invaderSpawns.map { p ->
+			map.gates.minBy { kotlin.math.abs(it.outside.x - p.x) }.id
+		})
 	}
 
 	@Test

@@ -1,5 +1,6 @@
 package dev.limbers.bastion.unit.ai
 
+import dev.limbers.bastion.world.Floor
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.unit.Invader
 import dev.limbers.bastion.core.flow.FlowField
@@ -189,7 +190,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 	 * Abre su propia columna y la termina, aunque el campo, desde donde está, le mande andar hacia la de siempre (la
 	 * dejaría a medias para volver a una cogida, y vuelta a empezar). Se suelta cuando la acaba o si ya hay brecha.
 	 */
-	private fun committed(): Boolean = spread && index < route.size && unit.battle?.breached != true
+	private fun committed(): Boolean = spread && index < route.size && unit.battle?.let { it.breached && !it.atClosedGate(unit) } != true
 
 	/** Tiene a su enemigo delante, a la vista y a distancia de pelea: no se pone a picar, pelea. */
 	private fun fighting(): Boolean {
@@ -455,7 +456,7 @@ class AssaultGoal(private val unit: Invader) : Goal() {
 		if (walkTarget != target || unit.navigation.isDone) {
 			walkTarget = target
 			val moving = unit.navigation.moveTo(target.x + 0.5, target.y.toDouble(), target.z + 0.5, 1.0)
-			if (!moving) unit.moveControl.setWantedPosition(step.x + 0.5, step.y.toDouble(), step.z + 0.5, 1.0)
+			if (!moving) unit.moveControl.setWantedPosition(step.x + 0.5, Floor.height(unit.level(), step.x, step.y, step.z), step.z + 0.5, 1.0)
 		}
 		watchProgress()
 	}

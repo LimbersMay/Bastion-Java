@@ -35,6 +35,9 @@ object WalkTo {
 	/** Como mucho un aviso de «no avanza» por unidad cada tanto (10 s). */
 	const val REPORT_TICKS = 200
 
+	/** Desde aquí, lejos: el alcance de búsqueda del aliado (`Defender.createAttributes`). */
+	const val FAR = 32.0
+
 	/** Un camino que no llega «avanza» si acaba al menos tantos bloques más cerca de la casilla. */
 	const val ADVANCE = 2.0
 
@@ -44,6 +47,9 @@ object WalkTo {
 	 */
 	fun start(mob: PathfinderMob, target: BlockPos, speed: Double, preferFlow: Boolean = false): Boolean {
 		val navigation = mob.navigation
+		// A otro lugar del mapa, lejos: el buscador del juego no llega tan allá, y pedírselo cada segundo a todo un grupo
+		// cuesta. Directo por el campo de ese lugar (docs/planes/lugares.md).
+		if (farAway(mob, target)) flowStep(mob, target, FLOW_STEPS)?.let { return navigation.moveTo(it.x + 0.5, it.y.toDouble(), it.z + 0.5, speed) }
 		if (preferFlow) flowStep(mob, target, STUCK_STEPS)?.let { return navigation.moveTo(it.x + 0.5, it.y.toDouble(), it.z + 0.5, speed) }
 		val path = navigation.createPath(target, 0)
 		if (path != null && path.canReach()) return navigation.moveTo(path, speed)
@@ -59,6 +65,10 @@ object WalkTo {
 		return path != null && navigation.moveTo(path, speed)
 	}
 
+	/** En un mapa con varios lugares, `target` queda fuera del alcance del buscador del juego. */
+	private fun farAway(mob: PathfinderMob, target: BlockPos): Boolean =
+		(mob as? SiegeUnit)?.battle?.severalSites == true && mob.distanceToSqr(target.x + 0.5, target.y.toDouble(), target.z + 0.5) > FAR * FAR
+
 	/** Cuándo se apuntó por última vez a cada unidad sin manera de avanzar: una vez cada [REPORT_TICKS] como mucho. */
 	private val reported = java.util.WeakHashMap<PathfinderMob, Int>()
 
@@ -67,7 +77,7 @@ object WalkTo {
 		val last = reported[mob]
 		if (last != null && mob.tickCount - last < REPORT_TICKS) return
 		reported[mob] = mob.tickCount
-		val flow = (mob as? SiegeUnit)?.battle?.flow
+		val flow = (mob as? SiegeUnit)?.let { it.battle?.flowOf(it) }
 		val here = mob.blockPosition()
 		fun d(p: BlockPos) = flow?.let { f -> listOf(p.y, p.y - 1, p.y + 1).map { f.distance(p.x, it, p.z) }.firstOrNull { it >= 0 } ?: -1 }
 		Bastion.LOGGER.info("[bastion] Andar: ${mob.id} en ${here.toShortString()} no avanza hacia ${target.toShortString()}: el camino del juego " +
@@ -89,7 +99,7 @@ object WalkTo {
 	 * hacia la meta del campo, hasta llegar a ella.
 	 */
 	private fun flowStep(mob: PathfinderMob, target: BlockPos?, steps: Int): Cell? {
-		val flow = (mob as? SiegeUnit)?.battle?.flow ?: return null
+		val flow = (mob as? SiegeUnit)?.let { it.battle?.flowOf(it) } ?: return null
 		val x = floor(mob.x).toInt()
 		val z = floor(mob.z).toInt()
 		val y = floor(mob.y + 0.01).toInt()

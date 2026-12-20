@@ -56,6 +56,13 @@ data class MapDef(
 	val keep: List<Pos> = emptyList(),
 	/** Con la orden de ataque, adónde marchan los soldados si no alcanzan a nadie: junto a la puerta, por dentro. */
 	val sortiePoint: Pos? = null,
+	/** Cómo se llama la base principal en los avisos, con su artículo. */
+	val baseName: String = "el castillo",
+	/**
+	 * Los demás lugares del mapa (aldeas, torres de vigía...; docs/planes/lugares.md). Los datos de arriba (aliados,
+	 * puestos, patio, torre y salida) son los de la base principal. Vacío: un mapa con un solo lugar.
+	 */
+	val places: List<Place> = emptyList(),
 	val reinforcements: Reinforcements? = null,
 	val waves: List<Wave>,
 	/** Vidas del equipo: cada muerte de un jugador gasta una. */
@@ -72,6 +79,12 @@ data class MapDef(
 	val countdownSeconds: Double,
 	val intermissionSeconds: Double,
 ) {
+	/** Todos los lugares del mapa: el primero (`Places.BASE`), la base principal. */
+	val sites: List<Place> get() = listOf(Place("base", baseName, allies, defensePosts, rallyPoints, keep, sortiePoint)) + places
+
+	/** Aliados con los que empieza el mapa, en todos sus lugares. */
+	val garrison: Int get() = allies.size + places.sumOf { it.allies.size }
+
 	/**
 	 * Los puntos donde se pone de pie una unidad o un jugador, con su nombre en el mapa (`allies[3]`). Sirven para
 	 * comprobar el mapa sobre el mundo: en cada uno debe caber alguien de pie.
@@ -91,8 +104,44 @@ data class MapDef(
 		add("rallyPoints", rallyPoints)
 		add("keep", keep)
 		sortiePoint?.let { add("sortiePoint" to it) }
+		for (place in places) {
+			val label = "places.${place.id}"
+			place.allies.forEachIndexed { i, a -> add("$label.allies[$i] (${a.unit})" to a.at) }
+			place.defensePosts.forEachIndexed { i, p -> add("$label.defensePosts[$i] (${p.kind.name.lowercase()})" to p.at) }
+			add("$label.rallyPoints", place.rallyPoints)
+			add("$label.keep", place.keep)
+			place.sortiePoint?.let { add("$label.sortiePoint" to it) }
+		}
 		reinforcements?.let { add("reinforcements.spawns", it.spawns) }
 	}
+}
+
+/**
+ * Un lugar del mapa que defienden sus propios aliados (docs/planes/lugares.md): la base principal o una aldea, una torre
+ * de vigía... Sus datos son los mismos que los de la base en `MapDef`.
+ */
+@Serializable
+data class Place(
+	val id: String,
+	/** Cómo se llama en los avisos, con su artículo: «la aldea», «el molino». */
+	val name: String,
+	/** Su guarnición al empezar. */
+	val allies: List<UnitSpawn> = emptyList(),
+	val defensePosts: List<DefensePost> = emptyList(),
+	/** Su punto de reunión: donde aguantan los replegados y adonde van los invasores. */
+	val rallyPoints: List<Pos> = emptyList(),
+	/** Su último reducto, si lo tiene: un punto por piso, del primero al último. */
+	val keep: List<Pos> = emptyList(),
+	val sortiePoint: Pos? = null,
+) {
+	/** «a la aldea», «al castillo». */
+	val toName: String get() = if (name.startsWith("el ")) "al " + name.drop(3) else "a $name"
+
+	/** «de la aldea», «del castillo». */
+	val ofName: String get() = if (name.startsWith("el ")) "del " + name.drop(3) else "de $name"
+
+	/** Los puntos de lo que se defiende aquí. */
+	fun points(): List<Pos> = allies.map { it.at } + defensePosts.map { it.at } + rallyPoints + listOfNotNull(sortiePoint) + keep
 }
 
 /** Un punto del mundo. En el JSON, `[x, y, z]`. */

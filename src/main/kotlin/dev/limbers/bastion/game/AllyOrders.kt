@@ -11,7 +11,8 @@ import dev.limbers.bastion.unit.ai.FallBackGoal
 import net.minecraft.core.BlockPos
 
 /**
- * Las órdenes del jugador a todos los aliados (docs/planes/ordenes-y-cuerno.md), como `AllyOrders` de Bedrock
+ * Las órdenes del jugador a los aliados del lugar donde está, o a todos si no está en ninguno
+ * (docs/planes/ordenes-y-cuerno.md, docs/planes/lugares.md), como `AllyOrders` de Bedrock
  * (`../Bastion/scripts/systems/orders.ts`):
  * - Retirada: cada uno corre a su puesto sin pararse a pelear (`FallBackGoal`) y, al llegar, lo defiende. Su puesto es
  *   el de ahora: el replegado por la moral vuelve a su casilla del patio o de la torre, no a la puerta.
@@ -21,19 +22,27 @@ import net.minecraft.core.BlockPos
  * Los escoltas del cuerno no obedecen: van con su jugador y, al terminar, retoman la orden vigente (`resume`).
  */
 class AllyOrders(
-	private val map: MapDef,
+	map: MapDef,
 	private val battle: Battle,
 	/** Si en esa casilla cabe alguien de pie (seca, con suelo y sitio para el cuerpo). */
 	private val standable: (BlockPos) -> Boolean,
 ) {
-	var order = Order.DEFEND
-		private set
+	private val sites = map.sites
+
+	/** La orden vigente en cada lugar (Limbers, 2026-12-20: se dan al lugar donde está el jugador). */
+	private val orders = Array(sites.size) { Order.DEFEND }
+
+	/** Si en algún lugar se ha dado la orden de ataque. */
+	val order: Order get() = if (orders.any { it == Order.SORTIE }) Order.SORTIE else Order.DEFEND
+
+	private fun give(order: Order, site: Int?) = orders.indices.filter { site == null || it == site }.forEach { orders[it] = order }
 
 	/** Tick (de la partida) de la última orden: como mucho una cada [COOLDOWN_TICKS]. */
 	private var lastOrder = -COOLDOWN_TICKS
 
-	/** Los que obedecen: cuerpo a cuerpo, vivos y sin escoltar a nadie. */
-	private fun followers(): List<Defender> = battle.defenders.filter { it.isAlive && it.unit.ranged == null && it.escort == null }
+	/** Los que obedecen: cuerpo a cuerpo, vivos y sin escoltar a nadie; los del lugar `site` o, si es nulo, todos. */
+	private fun followers(site: Int?): List<Defender> =
+		battle.defenders.filter { it.isAlive && it.unit.ranged == null && it.escort == null && (site == null || it.site == site) }
 
 	/** ¿Se puede dar otra orden ya? Si sí, cuenta esta. */
 	fun ready(now: Long): Boolean {
@@ -43,10 +52,10 @@ class AllyOrders(
 	}
 
 	/** La retirada: todos a su puesto, corriendo. Devuelve a cuántos llega. */
-	fun retreat(): Int {
-		order = Order.DEFEND
+	fun retreat(site: Int? = null): Int {
+		give(Order.DEFEND, site)
 		var count = 0
-		for (d in followers()) {
+		for (d in followers(site)) {
 			d.hunting = false
 			d.huntSpot = null
 			d.via = null
@@ -57,30 +66,33 @@ class AllyOrders(
 			val p = d.post ?: continue
 			if (d.distanceToSqr(p.x + 0.5, p.y.toDouble(), p.z + 0.5) <= FallBackGoal.ARRIVED * FallBackGoal.ARRIVED) continue
 			d.fallBackTo = p
+			d.fallBackLimit = FallBackGoal.MAX_TICKS
 			d.fallBackStart = d.tickCount
 			d.target = null
 		}
-		Bastion.LOGGER.info("[bastion] Orden: retirada, $count aliados a sus puestos")
+		Bastion.LOGGER.info("[bastion] Orden: retirada${where(site)}, $count aliados a sus puestos")
 		return count
 	}
 
 	/** Al ataque: salen los cuerpo a cuerpo. Devuelve a cuántos llega. */
-	fun sortie(): Int {
-		order = Order.SORTIE
-		val all = followers()
+	fun sortie(site: Int? = null): Int {
+		give(Order.SORTIE, site)
+		val all = followers(site)
 		for (d in all) hunt(d)
-		Bastion.LOGGER.info("[bastion] Orden: al ataque, salen ${all.size} aliados")
+		Bastion.LOGGER.info("[bastion] Orden: al ataque${where(site)}, salen ${all.size} aliados")
 		return all.size
 	}
 
+	private fun where(site: Int?): String = if (site == null) "" else " en ${sites[site].name}"
+
 	/** Un refuerzo nuevo: con la orden de ataque, sale también (Bedrock, `deploy`). */
 	fun deploy(d: Defender) {
-		if (order == Order.SORTIE && d.unit.ranged == null) hunt(d)
+		if (orders[d.site] == Order.SORTIE && d.unit.ranged == null) hunt(d)
 	}
 
 	/** Un escolta del cuerno vuelve a la orden vigente. */
 	fun resume(d: Defender) {
-		if (order == Order.SORTIE && d.unit.ranged == null) hunt(d)
+		if (orders[d.site] == Order.SORTIE && d.unit.ranged == null) hunt(d)
 	}
 
 	/** Fin de la oleada: nadie sigue a la caza; vuelven andando a su puesto. Devuelve si había orden de ataque. */
@@ -90,7 +102,7 @@ class AllyOrders(
 			d.hunting = false
 			d.huntSpot = null
 		}
-		order = Order.DEFEND
+		give(Order.DEFEND, null)
 		return was
 	}
 
@@ -119,7 +131,7 @@ class AllyOrders(
 	 * (espera en su puesto).
 	 */
 	private fun waitSpot(d: Defender): BlockPos? {
-		val point = map.sortiePoint ?: return null
+		val point = sites[d.site].sortiePoint ?: return null
 		val center = Cell(point.blockX, point.blockY, point.blockZ)
 		val cells = SpawnCells()
 		for (other in battle.defenders) if (other !== d && other.isAlive && other.hunting) other.huntSpot?.let { cells.reserve(Cell(it.x, it.y, it.z)) }

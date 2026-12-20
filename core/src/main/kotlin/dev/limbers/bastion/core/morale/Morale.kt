@@ -12,6 +12,9 @@ import kotlin.math.hypot
 /** Dónde aguanta un aliado: `FIELD` es cualquier sitio por delante del patio (su puesto). */
 enum class Layer { FIELD, COURTYARD, KEEP }
 
+/** Un sitio donde aguantar: una capa de un lugar del mapa (docs/planes/lugares.md). */
+data class Station(val site: Int, val layer: Layer)
+
 data class MoraleOptions(
 	/** Enemigos a esta distancia (en horizontal) de algún miembro cuentan como amenaza. */
 	val radius: Double = 12.0,
@@ -63,12 +66,12 @@ object MoraleLogic {
  * aliado. `check` se llama una vez por segundo de oleada con los grupos de `core.squad.Squads`.
  */
 class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
-	data class Member(val id: Int, val x: Double, val z: Double, val health: Double, val maxHealth: Double, val layer: Layer)
+	data class Member(val id: Int, val x: Double, val z: Double, val health: Double, val maxHealth: Double, val layer: Layer, val site: Int = 0)
 
 	data class SquadState(val slot: Int, val members: List<Member>)
 
-	/** Un repliegue: quiénes y a qué capa. */
-	data class Rout(val members: List<Int>, val to: Layer, val own: Double, val peak: Double, val threat: Double)
+	/** Un repliegue: quiénes, a qué capa y de qué lugar. */
+	data class Rout(val members: List<Int>, val to: Layer, val own: Double, val peak: Double, val threat: Double, val site: Int = 0)
 
 	/** Mayor vida que llegó a tener cada grupo, por su número. */
 	private val peaks = HashMap<Int, Double>()
@@ -90,7 +93,14 @@ class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
 	 * Bedrock): en la comprobación siguiente su mayor vida pasa a ser la vida máxima de los que quedan, así que los caídos
 	 * dejan de contar y para romperse otra vez tiene que volver a sufrir.
 	 */
-	fun check(now: Long, squads: List<SquadState>, enemies: List<Fighter>, hasCourtyard: Boolean, hasKeep: Boolean): List<Rout> {
+	fun check(now: Long, squads: List<SquadState>, enemies: List<Fighter>, hasCourtyard: Boolean, hasKeep: Boolean): List<Rout> =
+		check(now, squads, { enemies }) { m -> MoraleLogic.nextLayer(m.layer, hasCourtyard, hasKeep)?.let { Station(m.site, it) } }
+
+	/**
+	 * Lo mismo con varios lugares (docs/planes/lugares.md): `enemies` da los que amenazan a cada grupo, y `next`, adónde se
+	 * repliega cada miembro (nulo: resiste donde está).
+	 */
+	fun check(now: Long, squads: List<SquadState>, enemies: (SquadState) -> List<Fighter>, next: (Member) -> Station?): List<Rout> {
 		val live = HashSet<Int>()
 		val routs = ArrayList<Rout>()
 		for (squad in squads) {
@@ -103,17 +113,17 @@ class MoraleTracker(private val options: MoraleOptions = MoraleOptions()) {
 			val peak = maxOf(peaks[squad.slot] ?: 0.0, full)
 			peaks[squad.slot] = peak
 			if (squad.members.any { m -> brokeAt[m.id]?.let { now - it < options.cooldownTicks } == true }) continue
-			val threat = MoraleLogic.threatAround(squad.members.map { Fighter(it.x, it.z, it.health) }, enemies, options.radius)
+			val threat = MoraleLogic.threatAround(squad.members.map { Fighter(it.x, it.z, it.health) }, enemies(squad), options.radius)
 			if (!MoraleLogic.isBroken(Strength(own, peak, threat), options)) continue
 
 			peaks[squad.slot] = own
-			val byLayer = LinkedHashMap<Layer, MutableList<Int>>()
+			val byStation = LinkedHashMap<Station, MutableList<Int>>()
 			for (m in squad.members) {
-				val to = MoraleLogic.nextLayer(m.layer, hasCourtyard, hasKeep) ?: continue
+				val to = next(m) ?: continue
 				brokeAt[m.id] = now
-				byLayer.getOrPut(to) { ArrayList() }.add(m.id)
+				byStation.getOrPut(to) { ArrayList() }.add(m.id)
 			}
-			for ((to, ids) in byLayer) routs.add(Rout(ids, to, own, peak, threat))
+			for ((to, ids) in byStation) routs.add(Rout(ids, to.layer, own, peak, threat, to.site))
 		}
 		peaks.keys.retainAll(live)
 		lastMembers.keys.retainAll(live)

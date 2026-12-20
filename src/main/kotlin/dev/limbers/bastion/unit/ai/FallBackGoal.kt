@@ -12,7 +12,7 @@ import java.util.EnumSet
  * el aliado corre él mismo, por su camino, a su casilla del patio o de
  * la torre (`Defender.fallBackTo`, que pone `game.DefenseLines`). No se para a pelear: al invasor que tenga al alcance del
  * brazo y a la vista le da un tajo al pasar (en Bedrock respondía solo al enemigo a 5 bloques). Al llegar, defiende esa
- * casilla como su puesto; si a los 45 s no ha llegado, se queda donde está y pelea (como en Bedrock).
+ * casilla como su puesto; si a los 45 s no ha llegado (más, si va a otro lugar: `Defender.fallBackLimit`), se queda donde está y pelea (como en Bedrock).
  */
 class FallBackGoal(private val guard: Defender) : Goal() {
 	private var repathIn = 0
@@ -50,8 +50,8 @@ class FallBackGoal(private val guard: Defender) : Goal() {
 			guard.fallBackTo = null
 			return
 		}
-		if (guard.tickCount - guard.fallBackStart >= MAX_TICKS) {
-			Bastion.LOGGER.info("[bastion] Moral: el aliado ${guard.id} no ha llegado a ${spot.toShortString()} en ${MAX_TICKS / 20} s; se queda en ${guard.blockPosition().toShortString()}")
+		if (guard.tickCount - guard.fallBackStart >= guard.fallBackLimit) {
+			Bastion.LOGGER.info("[bastion] Moral: el aliado ${guard.id} no ha llegado a ${spot.toShortString()} en ${guard.fallBackLimit / 20} s; se queda en ${guard.blockPosition().toShortString()}")
 			// Su puesto de antes, para volver a él en el descanso (`DefenseLines.recall`).
 			if (guard.homePost == null) guard.homePost = guard.post
 			guard.post = guard.blockPosition()

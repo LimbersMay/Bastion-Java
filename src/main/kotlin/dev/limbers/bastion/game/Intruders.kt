@@ -12,15 +12,16 @@ import net.minecraft.world.phys.AABB
 
 /**
  * Los monstruos del juego en el castillo (docs/planes/intrusos.md), como `Intruders` de Bedrock
- * (`../Bastion/scripts/systems/intruders.ts`). Son intrusos los monstruos dentro de la zona del castillo (`BaseZone`) y
+ * (`../Bastion/scripts/systems/intruders.ts`). Son intrusos los monstruos dentro de la zona de un lugar (`BaseZone`) y
  * los que han herido a un jugador hace menos de 30 s, estén donde estén. La lista va a la batalla (`Battle.intruders`) y
  * el director se los da a los aliados que no tienen ningún invasor al que atacar.
  */
 class Intruders(private val level: ServerLevel, map: MapDef, private val battle: Battle) {
-	private val zone = BaseZone.of(map)
+	/** La zona de cada lugar del mapa (docs/planes/lugares.md): una sola en los mapas de un castillo. */
+	private val zones = BaseZone.ofSites(map).filterNotNull()
 
-	/** La caja que envuelve la zona, para buscar en ella. */
-	private val box = zone?.let { AABB(it.centerX - it.radius, it.minY, it.centerZ - it.radius, it.centerX + it.radius, it.maxY, it.centerZ + it.radius) }
+	/** La caja que envuelve cada zona, para buscar en ella. */
+	private val boxes = zones.map { AABB(it.centerX - it.radius, it.minY, it.centerZ - it.radius, it.centerX + it.radius, it.maxY, it.centerZ + it.radius) }
 
 	/** Monstruos que han herido a un jugador, y hasta qué tick de la partida siguen siendo intrusos. */
 	private val threats = HashMap<Mob, Long>()
@@ -36,7 +37,7 @@ class Intruders(private val level: ServerLevel, map: MapDef, private val battle:
 	/** Una vez por segundo: la lista de intrusos de la batalla. */
 	fun tick(now: Long) {
 		val found = LinkedHashSet<Mob>()
-		if (zone != null && box != null) {
+		for ((zone, box) in zones.zip(boxes)) {
 			for (mob in level.getEntitiesOfClass(Mob::class.java, box) { isMonster(it) }) if (zone.inside(mob.x, mob.y, mob.z)) found.add(mob)
 		}
 		threats.entries.removeIf { (mob, until) -> !mob.isAlive || mob.isRemoved || now > until }

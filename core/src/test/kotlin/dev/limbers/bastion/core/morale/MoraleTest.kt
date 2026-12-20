@@ -129,4 +129,15 @@ class MoraleTest {
 		val far = (0 until 5).map { Fighter(40.0, it.toDouble(), 80.0) }
 		assertTrue(tracker.check(0, listOf(SquadState(0, listOf(member(1, 5.0)))), far, true, true).isEmpty())
 	}
+
+	@Test
+	fun `con varios lugares cada miembro va adonde le toca y solo cuentan los que le amenazan`() {
+		val tracker = MoraleTracker()
+		val broken = SquadState(0, listOf(member(1, 30.0).copy(site = 1), member(2, 30.0).copy(site = 1), member(3, 30.0)))
+		assertTrue(tracker.check(0, listOf(broken), { emptyList() }) { Station(0, Layer.KEEP) }.isEmpty(), "nadie le amenaza")
+		// Los de la aldea, a la base; el de la base no tiene adónde ir y resiste.
+		val routs = tracker.check(20, listOf(broken), { horde }) { m -> if (m.site == 1) Station(0, Layer.COURTYARD) else null }
+		assertEquals(listOf(listOf(1, 2)), routs.map { it.members })
+		assertEquals(0 to Layer.COURTYARD, routs.single().let { it.site to it.to })
+	}
 }

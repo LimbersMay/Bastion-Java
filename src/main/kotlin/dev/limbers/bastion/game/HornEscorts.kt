@@ -81,7 +81,9 @@ class HornEscorts(
 		for (d in battle.defenders) d.escort?.let { old -> if (old.isRemoved) level.getPlayerByUUID(old.uuid)?.let { d.escort = it } }
 		val players = level.players().filter(::eligible)
 		// Solo los de este lado del muro: los de fuera, con la puerta cerrada, no rodean a nadie de dentro.
-		val invaders = battle.invaders.filter { it.isAlive && !it.isInWater && battle.inside(it) }.map(::point)
+		// Con un jugador en un lugar de fuera del muro (docs/planes/lugares.md), los de fuera también.
+		val outside = battle.severalSites && players.any { !battle.inside(it) }
+		val invaders = battle.invaders.filter { it.isAlive && !it.isInWater && (outside || battle.inside(it)) }.map(::point)
 		val result = escorts.tick(players.associate { it.uuid to point(it) }, invaders, candidates(), ::alive)
 		for ((_, ids) in result.released) ids.forEach(::release)
 		for ((uuid, ids) in result.rescues) {

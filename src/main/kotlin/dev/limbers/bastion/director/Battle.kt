@@ -102,7 +102,19 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 * (`WalkTo` necesita el campo), y en Stonehill dos soldados se quedaron en una cornisa sin reparar la puerta. Sin
 	 * interior conocido, nunca.
 	 */
-	fun inCastle(unit: SiegeUnit): Boolean = castle?.let { reaches(it, unit) } == true && reaches(flow, unit)
+	fun inCastle(unit: SiegeUnit): Boolean = castle?.let { reaches(it, unit) } == true && reaches(siteFlows.getOrNull(0) ?: flow, unit)
+
+	/**
+	 * En un mapa con varios lugares (docs/planes/lugares.md), el campo de andar hasta cada uno, en el orden de
+	 * `MapDef.sites`: por él van los aliados de un lugar a otro. Los invasores siguen `flow`, que lleva al lugar en pie más
+	 * cercano. Vacío: un solo lugar, y `flow` sirve para todos. Los pone la partida; nulo, el que aún no está calculado.
+	 */
+	var siteFlows: Array<FlowField?> = emptyArray()
+
+	val severalSites: Boolean get() = siteFlows.size > 1
+
+	/** El campo de andar por el que se mueve un aliado: el de su lugar o, con un solo lugar, el de todos. */
+	fun flowOf(unit: SiegeUnit): FlowField = (unit as? Defender)?.let { siteFlows.getOrNull(it.site) } ?: flow
 
 	/**
 	 * En el hueco de un tramo del muro de la puerta (la brecha) y al alcance del campo de andar. El interior del castillo
@@ -138,11 +150,15 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	}
 
 	/** Si ese campo llega a donde está la unidad (en el aire mira también la casilla de arriba y la de abajo). */
-	fun reaches(field: FlowField, unit: SiegeUnit): Boolean {
+	fun reaches(field: FlowField, unit: LivingEntity): Boolean = steps(field, unit) >= 0
+
+	/** Los pasos que hay por ese campo desde donde está la unidad hasta su meta, o -1 si no llega. */
+	fun steps(field: FlowField, unit: LivingEntity): Int {
 		val x = floor(unit.x).toInt()
 		val z = floor(unit.z).toInt()
 		val y = floor(unit.y + 0.01).toInt()
-		return field.distance(x, y, z) >= 0 || field.distance(x, y - 1, z) >= 0 || field.distance(x, y + 1, z) >= 0
+		for (dy in HERE) field.distance(x, y + dy, z).let { if (it >= 0) return it }
+		return -1
 	}
 
 	/** Una unidad ha roto o puesto el bloque de `pos` (ha picado, ha colocado un tramo de escalera, un proyectil ha mordido el muro). */
@@ -220,6 +236,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	val sieging: Boolean get() = !breached && walls != null
 
 	/**
+	 * Ese mago ataca el muro. Si el campo de andar le lleva a otro lugar en pie (una aldea fuera del muro,
+	 * docs/planes/lugares.md), no: pelea allí, y al muro va cuando caiga.
+	 */
+	fun siegesWall(mage: SiegeUnit): Boolean = sieging && !(severalSites && reaches(flow, mage))
+
+	/**
 	 * Un arquero ha soltado la flecha `arrowId` hacia `target`. Cuenta para saber si el fuego del arquero invasor sirve
 	 * (`ArcherAdvance`) y, si iba a un soldado en su puesto que no le alcanza desde allí, para la salida de la guardia.
 	 */
@@ -233,7 +255,12 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	 * El invasor está a este lado del muro: sin muro, con la puerta abierta, o el campo de andar (que no cruza el muro)
 	 * llega hasta él. Los del otro lado del muro cerrado no amenazan a nadie de dentro (la moral, el cuerno).
 	 */
-	fun inside(e: LivingEntity): Boolean = walls == null || breached || (e is SiegeUnit && reaches(flow, e))
+	fun inside(e: LivingEntity): Boolean = walls == null || breached ||
+		// Con otro lugar fuera del muro, el campo de andar también llega a los de fuera: cuenta el interior del castillo.
+		(if (severalSites) castle?.let { reaches(it, e) } ?: true else e is SiegeUnit && reaches(flow, e))
+
+	/** `e` amenaza a `to`: está a este lado del muro, o los dos están fuera (docs/planes/lugares.md). */
+	fun threatens(e: LivingEntity, to: LivingEntity): Boolean = inside(e) || (severalSites && !inside(to))
 
 	/** El defensor está en su puesto (a su radio o menos). */
 	internal fun atPost(d: Defender): Boolean = d.post != null && nearPost(d, d)
@@ -276,6 +303,9 @@ class Battle(val level: ServerLevel, flow: FlowField) {
 	companion object {
 		/** Lado de las casillas de la rejilla, en bloques. */
 		const val GRID_CELL = 8
+
+		/** Las alturas donde se mira si un campo llega a una unidad: a sus pies y, en el aire, debajo y encima. */
+		private val HERE = intArrayOf(0, -1, 1)
 
 		/** Cada cuánto, como mucho, un atascado hace releer su zona. */
 		const val STUCK_REVISIT_TICKS = 40L
@@ -468,7 +498,7 @@ object BattleDirector {
 	private fun meleeDefenderTarget(b: Battle, u: Defender): LivingEntity? {
 		val invader = b.invaderGrid.nearest(u.x, u.z, ENGAGE_RADIUS) { it.isAlive && reachable(u, it) }
 		if (invader != null && b.nearPost(u, invader)) return invader
-		if (u.layer != Layer.FIELD) castleTarget(b, u)?.let { return it }
+		if (u.layer != Layer.FIELD && u.site == 0) castleTarget(b, u)?.let { return it }
 		return intruderTarget(b, u) ?: invader
 	}
 
@@ -512,7 +542,7 @@ object BattleDirector {
 	 * de él y a su altura. Sin ninguno, ninguno: el escolta sigue a su jugador.
 	 */
 	private fun escortTarget(b: Battle, player: Player): LivingEntity? =
-		b.invaderGrid.nearest(player.x, player.z, Rescue.GUARD_RANGE) { it.isAlive && abs(it.y - player.y) <= MELEE_HEIGHT && b.inside(it) }
+		b.invaderGrid.nearest(player.x, player.z, Rescue.GUARD_RANGE) { it.isAlive && abs(it.y - player.y) <= MELEE_HEIGHT && b.threatens(it, player) }
 
 	/**
 	 * Enemigo del que sale a la caza con la orden de ataque (docs/planes/ordenes-y-cuerno.md): el invasor más cercano al que
@@ -520,7 +550,7 @@ object BattleDirector {
 	 * el muro, así que con la puerta cerrada no se va a por los de fuera. Sin ninguno, espera en su sitio de la salida.
 	 */
 	private fun huntTarget(b: Battle, u: Defender): LivingEntity? =
-		b.invaderGrid.nearest(u.x, u.z, HUNT_RADIUS) { it.isAlive && b.reaches(b.flow, it) }
+		b.invaderGrid.nearest(u.x, u.z, HUNT_RADIUS) { it.isAlive && b.reaches(b.flowOf(u), it) }
 
 	/**
 	 * La salida de la guardia (`GuardSortie`): la pone en marcha cuando un tirador lo merece, la termina (tirador caído,
@@ -597,7 +627,7 @@ object BattleDirector {
 				val u = b.invaders[i]
 				u.target = if (u is InvaderArcher) invaderArcherTarget(b, u)
 				// El mago, con la puerta cerrada, ataca el muro (`MageBoltGoal`) y no mira a nadie.
-				else if (u is InvaderMage && b.sieging) null
+				else if (u is InvaderMage && b.siegesWall(u)) null
 				else if (u.unit.ranged != null) archerTarget(b, u, b.defenderGrid, players = true)
 				else meleeTarget(b, u)
 			} else {

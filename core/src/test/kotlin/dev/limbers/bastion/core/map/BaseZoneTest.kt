@@ -33,4 +33,24 @@ class BaseZoneTest {
 		assertFalse(zone.inside(zone.centerX, zone.minY - 1, zone.centerZ))
 		assertFalse(zone.inside(zone.centerX + zone.radius + 1, zone.centerY, zone.centerZ))
 	}
+
+	@Test
+	fun `los mapas de hoy tienen un solo lugar, con los datos de siempre, y cada lugar nuevo trae su zona`() {
+		for (map in maps) {
+			val base = map.sites.single()
+			assertTrue(base.allies == map.allies && base.rallyPoints == map.rallyPoints && base.keep == map.keep && base.defensePosts == map.defensePosts)
+			assertTrue(BaseZone.ofSites(map) == listOf(BaseZone.of(map)))
+		}
+		val map = maps.first()
+		val away = map.invaderSpawns.first()
+		val two = map.copy(places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(away))))
+		val zones = BaseZone.ofSites(two)
+		assertTrue(zones[0] == BaseZone.of(map), "la zona de la base no cambia")
+		assertTrue(zones[1]!!.inside(away.x, away.y, away.z))
+		assertTrue(two.places.single().toName == "a la aldea" && map.sites.single().toName == "al castillo" && map.sites.single().ofName == "del castillo")
+		assertTrue(MapValidator.validate(two).isEmpty(), "${MapValidator.validate(two)}")
+		val bad = map.copy(places = listOf(Place("aldea", "la aldea"), Place("aldea", "", rallyPoints = listOf(Pos(9e6, 0.0, 0.0)))))
+		val errors = MapValidator.validate(bad)
+		for (e in listOf("places[0].rallyPoints", "places[1].id", "places[1].name", "places[1].rallyPoints[0]")) assertTrue(errors.any { it.startsWith(e) }, "falta $e en $errors")
+	}
 }

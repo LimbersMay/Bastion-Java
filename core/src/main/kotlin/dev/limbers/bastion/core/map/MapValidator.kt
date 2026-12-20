@@ -96,17 +96,34 @@ object MapValidator {
 			point("digZones[$i].from", z.from)
 			point("digZones[$i].to", z.to)
 		}
-		map.allies.forEachIndexed { i, a ->
-			unit("allies[$i].unit", a.unit, Side.ALLY)
-			point("allies[$i].at", a.at)
+		/** Lo que tiene cualquier lugar (docs/planes/lugares.md); `at`, el principio de la etiqueta: vacío en la base. */
+		fun place(at: String, p: Place) {
+			p.allies.forEachIndexed { i, a ->
+				unit("${at}allies[$i].unit", a.unit, Side.ALLY)
+				point("${at}allies[$i].at", a.at)
+			}
+			p.defensePosts.forEachIndexed { i, post ->
+				point("${at}defensePosts[$i].at", post.at)
+				post.capacity?.let { count("${at}defensePosts[$i].capacity", it, 1) }
+			}
+			points("${at}rallyPoints", p.rallyPoints)
+			points("${at}keep", p.keep)
+			p.sortiePoint?.let { point("${at}sortiePoint", it) }
 		}
-		map.defensePosts.forEachIndexed { i, p ->
-			point("defensePosts[$i].at", p.at)
-			p.capacity?.let { count("defensePosts[$i].capacity", it, 1) }
+		val sites = map.sites
+		place("", sites.first())
+		if (map.baseName.isBlank()) err("baseName: falta el nombre")
+		// Con varios lugares, la base también necesita un sitio al que retirarse.
+		if (map.places.isNotEmpty() && map.rallyPoints.isEmpty()) err("rallyPoints: con places hace falta al menos un punto")
+		val placeIds = hashSetOf(sites.first().id)
+		map.places.forEachIndexed { i, p ->
+			val label = "places[$i]"
+			if (!p.id.matches(ID)) err("$label.id: solo minúsculas, números, _ y -")
+			if (!placeIds.add(p.id)) err("$label.id: repetido «${p.id}»")
+			if (p.name.isBlank()) err("$label.name: falta el nombre")
+			if (p.rallyPoints.isEmpty()) err("$label.rallyPoints: hace falta al menos un punto")
+			place("$label.", p)
 		}
-		points("rallyPoints", map.rallyPoints)
-		points("keep", map.keep)
-		map.sortiePoint?.let { point("sortiePoint", it) }
 
 		map.reinforcements?.let { r ->
 			points("reinforcements.spawns", r.spawns, required = true)

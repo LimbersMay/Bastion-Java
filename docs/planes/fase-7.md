@@ -3,7 +3,8 @@
 *2026-12-15. Plan de la fase entera; cada bloque tiene su plan detallado aparte cuando empieza.*
 
 **Cómo va (2026-12-15):** A y B hechos ([techo.md](techo.md), [tope-y-ritmo.md](tope-y-ritmo.md)); E no hace falta por
-ahora (el techo está hacia las 800 por bando y el tope es 400). Siguen C (lugares) y D (Ice Castle).
+ahora (el techo está hacia las 800 por bando y el tope es 400). El C (lugares), hecho el 2026-12-20
+([lugares.md](lugares.md)). Sigue el D (Ice Castle).
 
 La Fase 7 del [ROADMAP](../ROADMAP.md) son cuatro puntos:
 
@@ -92,7 +93,7 @@ en Ice Castle), Limbers lo juega.
 ## Lo que decide Limbers
 
 Cifras que no existen en el juego ni en Bedrock, o cosas que cambian cómo se juega. Cada una con la recomendación.
-**Las del bloque B, decididas el 2026-12-15: las cuatro recomendaciones.** Las del bloque C, al empezarlo.
+**Las del bloque B, decididas el 2026-12-15, y las del C, el 2026-12-20: todas, las recomendadas.**
 
 | Bloque | Pregunta | Recomendación |
 |---|---|---|

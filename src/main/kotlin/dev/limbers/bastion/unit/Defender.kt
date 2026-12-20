@@ -64,6 +64,15 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 	/** Su puesto de antes de replegarse, al que vuelve en el descanso; nulo si no se ha replegado. */
 	var homePost: BlockPos? = null
 
+	/** El lugar del mapa que defiende (`MapDef.sites`, docs/planes/lugares.md): 0, la base principal. */
+	var site = 0
+
+	/** Su lugar de antes de retirarse a otro, al que vuelve en el descanso; nulo si sigue en el suyo. */
+	var homeSite: Int? = null
+
+	/** Cuánto se le deja para llegar al replegarse: más si va a otro lugar, según los pasos que haya. */
+	var fallBackLimit = FallBackGoal.MAX_TICKS
+
 	/** La casilla del patio o de la torre a la que corre al replegarse (`FallBackGoal`); nula si no corre. */
 	var fallBackTo: BlockPos? = null
 
@@ -114,7 +123,7 @@ open class Defender(type: EntityType<out Defender>, level: Level, unit: UnitDef)
 		val t = target as? Invader ?: return false
 		val b = battle ?: return false
 		// En el hueco de la brecha también: no se suelta al que un golpe devuelve al muro (`Battle.inBreach`).
-		return layer != Layer.FIELD && (b.inCastle(t) || b.inBreach(t))
+		return layer != Layer.FIELD && site == 0 && (b.inCastle(t) || b.inBreach(t))
 	}
 
 	/**

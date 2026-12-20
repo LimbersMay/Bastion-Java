@@ -37,6 +37,7 @@ import dev.limbers.bastion.core.map.DefensePost
 import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.map.MapDef
 import dev.limbers.bastion.core.map.Pacing
+import dev.limbers.bastion.core.map.Place
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostKind
 import dev.limbers.bastion.core.map.Reinforcements
@@ -1307,6 +1308,195 @@ class BastionGameTest {
 			helper.assertTrue(flow.distance(rally.blockX, rally.blockY, rally.blockZ) > 0, "el patio sigue siendo meta")
 			game.stop(discard = true)
 			report(helper, "invasoresVanTrasLaTorre", "en la torre a ${far.joinToString { "%.1f".format(it) }}; el campo lleva a la torre")
+		}
+	}
+
+	// --- Los lugares (docs/planes/lugares.md) ---
+
+	/** Una partida en el llano con la base en `rally` y los `places` que se den; los invasores salen de (2, 5). */
+	private fun placesGame(helper: GameTestHelper, origin: BlockPos, rally: Pos, places: List<Place>, invaders: Int = 6, waves: Int = 1,
+		gates: List<Gate> = emptyList(), allies: List<UnitSpawn> = emptyList(), reinforcements: Reinforcements? = null): SiegeGame {
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", invaders)), batchSize = invaders, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = rally, wave = wave, waves = List(waves) { wave },
+			intermission = 10.0, gates = gates, allies = allies, reinforcements = reinforcements).copy(places = places)
+		return SiegeGames.start(SiegeGame(helper.level, map))
+	}
+
+	/** Tres soldados de la aldea (x 9) al 30 % de vida, ya replegados en su centro: si los superan, les toca irse a otro lugar. */
+	private fun villageGuards(helper: GameTestHelper, origin: BlockPos, game: SiegeGame) = listOf(4, 5, 6).map { z ->
+		moraleGuard(helper, origin.offset(9, 1, z), game.battle, 0.3f).also {
+			it.site = 1
+			it.layer = Layer.COURTYARD
+		}
+	}
+
+	/**
+	 * Los 3 de la aldea, superados por 6 invasores, se van corriendo al molino (x 21, z 1), que resiste con un soldado
+	 * entero, aunque la base (x 20, z 8), vacía, les quede más cerca. Andando, sin saltos, y al llegar son de los suyos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun superadosLleganAlOtroLugar(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val mill = at(origin, 21, 1)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 8), places = listOf(
+			Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 9, 5))), Place("molino", "el molino", rallyPoints = listOf(mill))))
+		val guards = villageGuards(helper, origin, game)
+		moraleGuard(helper, origin.offset(21, 1, 2), game.battle, 1f).site = 2
+		watchNoTeleport(helper, guards)
+		helper.succeedWhen {
+			helper.assertTrue(guards.all { it.site == 2 && it.homeSite == 1 }, "lugares: ${guards.map { it.site }}")
+			helper.assertTrue(guards.all { it.fallBackTo == null && it.layer == Layer.COURTYARD }, "alguno aún corre")
+			val far = guards.map { distance(it, mill) }
+			helper.assertTrue(far.all { it <= 3.5 }, "lejos del molino: ${far.map { "%.1f".format(it) }}")
+			helper.assertTrue(game.lines.moved == 3, "retirados a otro lugar: ${game.lines.moved}")
+			helper.assertTrue(game.lines.line == Layer.FIELD, "la línea de la base se ha movido: ${game.lines.line}")
+			game.stop(discard = true)
+			report(helper, "superadosLleganAlOtroLugar", "en el molino a ${far.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/** Al irse los de la aldea, la aldea cae y los invasores, que iban a ella, siguen andando hasta la base. */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun invasoresSiguenAlSiguienteLugar(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val village = at(origin, 9, 5)
+		val base = at(origin, 20, 5)
+		val game = placesGame(helper, origin, rally = base, places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(village))))
+		val guards = villageGuards(helper, origin, game)
+		var villageFirst = false
+		helper.onEachTick {
+			val flow = game.battle.flow
+			if (!game.lines.fallen(1) && flow.distance(village.blockX, village.blockY, village.blockZ) == 0) villageFirst = true
+			// Ya en la base, quietos: si pelearan, tumbarían a los invasores antes de que llegasen.
+			for (g in guards) if (g.site == 0 && g.fallBackTo == null) g.isNoAi = true
+		}
+		helper.succeedWhen {
+			helper.assertTrue(villageFirst, "la aldea no ha sido meta de los invasores")
+			helper.assertTrue(game.lines.fallen(1) && !game.lines.fallen(0), "caídos: aldea ${game.lines.fallen(1)}, base ${game.lines.fallen(0)}")
+			helper.assertTrue(guards.all { it.site == 0 }, "lugares: ${guards.map { it.site }}")
+			helper.assertTrue(game.battle.flow.distance(village.blockX, village.blockY, village.blockZ) > 0, "la aldea caída sigue siendo meta")
+			val far = game.battle.invaders.map { distance(it, base) }
+			helper.assertTrue(far.size == 6 && far.all { it <= 5.0 }, "invasores lejos de la base: ${far.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			report(helper, "invasoresSiguenAlSiguienteLugar", "los 6 en la base a ${far.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/** Vencida la oleada, los que se fueron a la base vuelven andando a la aldea, que deja de estar caída. */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun vuelvenASuLugarEnElDescanso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 5), waves = 2,
+			places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 9, 5)))))
+		val guards = villageGuards(helper, origin, game)
+		val posts = guards.map { it.post }
+		watchNoTeleport(helper, guards)
+		var arrived = false
+		helper.onEachTick {
+			if (!arrived && game.lines.fallen(1) && guards.all { it.site == 0 && it.fallBackTo == null }) {
+				arrived = true
+				game.battle.invaders.forEach { it.discard() }
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(arrived, "no llegaron a la base")
+			helper.assertTrue(game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.site == 1 && it.homeSite == null && it.layer == Layer.FIELD }, "lugares: ${guards.map { it.site }}")
+			helper.assertTrue(guards.map { it.post } == posts, "puestos: ${guards.map { it.post?.toShortString() }}")
+			helper.assertTrue(!game.lines.fallen(1), "la aldea sigue caída en el descanso")
+			val away = guards.map(::awayFromPost)
+			helper.assertTrue(away.all { it < 1.5 }, "aún no han vuelto: ${away.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			report(helper, "vuelvenASuLugarEnElDescanso", "de vuelta en la aldea a ${away.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/** La orden de ataque de un jugador que está en la aldea (x 5) solo mueve a los de la aldea; sin jugador, a todos. */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun ordenSoloEnSuLugar(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 5), invaders = 1,
+			places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 5, 5)))))
+		stillInvaders(helper, game)
+		val villager = moraleGuard(helper, origin.offset(6, 1, 9), game.battle, 1f).also { it.site = 1 }
+		val keeper = moraleGuard(helper, origin.offset(20, 1, 5), game.battle, 1f)
+		var local = -1L
+		helper.onEachTick {
+			if (local >= 0 || game.state.phase != Phase.WAVE) return@onEachTick
+			val player = hornPlayer(helper, game, origin, 5.5, 5.5)
+			helper.assertTrue(game.order(OrderItems.Kind.SORTIE, player), "no se ha dado la orden")
+			helper.assertTrue(villager.hunting && !keeper.hunting, "cazan: aldea ${villager.hunting}, base ${keeper.hunting}")
+			local = helper.tick
+			player.discard()
+		}
+		helper.succeedWhen {
+			helper.assertTrue(local >= 0 && helper.tick - local >= 20, "aún no toca la segunda orden")
+			helper.assertTrue(keeper.hunting || game.order(OrderItems.Kind.SORTIE, null), "no se ha dado la segunda orden")
+			helper.assertTrue(villager.hunting && keeper.hunting, "con la orden a todos no salen los dos")
+			game.stop(discard = true)
+			report(helper, "ordenSoloEnSuLugar", "primero solo la aldea y después todos")
+		}
+	}
+
+	/**
+	 * La base (x 20) y la aldea (x 10) tienen un soldado cada una y un invasor quieto junto a la aldea: el refuerzo, que nace
+	 * en la base, es para la aldea y va andando a su puesto.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun refuerzoAlLugarQueLoNecesita(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val post = at(origin, 12, 8)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 5), invaders = 1, allies = listOf(UnitSpawn("ally_soldier", at(origin, 20, 5))),
+			reinforcements = Reinforcements(listOf(at(origin, 21, 2)), listOf("ally_soldier"), minField = 3, reservePerWave = 1, batch = 1, everySeconds = 1.0),
+			places = listOf(Place("aldea", "la aldea", allies = listOf(UnitSpawn("ally_soldier", at(origin, 11, 2))),
+				defensePosts = listOf(DefensePost(post, PostKind.FRONT, 1)), rallyPoints = listOf(at(origin, 10, 5)))))
+		stillInvaders(helper, game)
+		helper.succeedWhen {
+			val all = game.battle.defenders
+			helper.assertTrue(all.size == 3, "aliados: ${all.size}")
+			helper.assertTrue(all.take(2).map { it.site } == listOf(0, 1), "guarnición: ${all.map { it.site }}")
+			val fresh = all.last()
+			helper.assertTrue(fresh.site == 1, "el refuerzo es del lugar ${fresh.site}")
+			helper.assertTrue(distance(fresh, post) < 1.5, "aún no está en su puesto: a %.1f".format(distance(fresh, post)))
+			game.stop(discard = true)
+			report(helper, "refuerzoAlLugarQueLoNecesita", "el refuerzo, en el puesto de la aldea")
+		}
+	}
+
+	/**
+	 * Una aldea (x 7) fuera del muro (x 12) y la base (x 19) dentro, con la puerta cerrada. Los invasores de fuera amenazan
+	 * al de la aldea, que se repliega a su centro y ahí resiste (a la base no se llega), y no al de la base, igual de herido.
+	 * El mago pelea en la aldea y no tira al muro; al caer ella, sí.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun aldeaFueraDelMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val gate = gateArena(helper, origin, thickness = 2)
+		val game = placesGame(helper, origin, rally = at(origin, 19, 5), gates = listOf(gate),
+			places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 7, 5)))))
+		stillInvaders(helper, game)
+		val villager = moraleGuard(helper, origin.offset(9, 1, 5), game.battle, 0.3f).also { it.site = 1 }
+		val keeper = moraleGuard(helper, origin.offset(14, 1, 5), game.battle, 0.3f)
+		var mage: SiegeUnit? = null
+		var before = ""
+		helper.onEachTick {
+			if (keeper.layer != Layer.FIELD) helper.fail("el de la base se repliega por los de fuera del muro")
+			if (villager.site != 1) helper.fail("el de la aldea se va a un lugar al que no se llega")
+			if (mage == null && game.state.phase == Phase.WAVE && game.battle.invaders.size == 6) mage = game.spawnAt("invader_wizard", at(origin, 3, 8).let { Vec3(it.x, it.y, it.z) })
+			// Ya replegado en su centro: se mira cómo está todo y cae.
+			if (before.isEmpty() && mage != null && villager.layer == Layer.COURTYARD && villager.fallBackTo == null) {
+				val b = game.battle
+				before = "dentro ${b.invaders.count { b.inside(it) }}, al muro ${b.siegesWall(mage!!)}, aldea caída ${game.lines.fallen(1)}"
+				helper.assertTrue(b.invaders.none { b.inside(it) } && !b.siegesWall(mage!!) && !game.lines.fallen(1), before)
+				villager.discard()
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(before.isNotEmpty(), "el de la aldea aún no se ha replegado (${villager.layer})")
+			helper.assertTrue(game.lines.fallen(1), "la aldea no ha caído")
+			helper.assertTrue(game.battle.siegesWall(mage!!), "con la aldea caída, el mago no ataca el muro")
+			game.stop(discard = true)
+			report(helper, "aldeaFueraDelMuro", "antes: $before; después, el mago va al muro")
 		}
 	}
 

@@ -17,14 +17,18 @@ import dev.limbers.bastion.core.game.SiegeEffect
 import dev.limbers.bastion.core.game.SiegeEvent
 import dev.limbers.bastion.core.game.SiegeState
 import dev.limbers.bastion.core.game.WaveStall
+import dev.limbers.bastion.core.map.BaseZone
 import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.map.SpawnCells
 import dev.limbers.bastion.core.map.MapDef
+import dev.limbers.bastion.core.map.Place
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostAssignment
+import dev.limbers.bastion.core.map.UnitSpawn
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
 import dev.limbers.bastion.core.morale.Layer
+import dev.limbers.bastion.core.place.Places
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wave.FieldCap
 import dev.limbers.bastion.core.wave.SpawnOrder
@@ -117,8 +121,12 @@ class SiegeGame(
 	lateinit var intruders: Intruders
 		private set
 
-	/** Los campos de flujo llevan a la torre: la línea ha caído hasta ella en esta oleada. */
-	private var flowToKeep = false
+	/** Los lugares del mapa (docs/planes/lugares.md): el primero, la base principal. */
+	private val sites: List<Place> = map.sites
+	private val zones = BaseZone.ofSites(map)
+
+	/** En qué lugares los campos de flujo llevan a la torre: su línea ha caído hasta ella en esta oleada. */
+	private val flowToKeep = BooleanArray(sites.size)
 
 	/** Ticks desde que empezó la partida. */
 	var ticks = 0L
@@ -230,8 +238,14 @@ class SiegeGame(
 	 */
 	fun start() {
 		val box = flowBox()
-		battle = Battle(level, FlowField.empty(box)).also { it.persistent = true }
-		lines = DefenseLines(level, map, battle, POST_RADIUS, ::goodSpawn).also { it.onLineChanged = ::lineChanged }
+		battle = Battle(level, FlowField.empty(box)).also {
+			it.persistent = true
+			if (sites.size > 1) it.siteFlows = arrayOfNulls(sites.size)
+		}
+		lines = DefenseLines(level, map, battle, POST_RADIUS, ::goodSpawn).also {
+			it.onLineChanged = ::lineChanged
+			it.onFallenChanged = ::goalsChanged
+		}
 		orders = AllyOrders(map, battle, ::goodSpawn)
 		horns = HornEscorts(level, map, battle, orders, lines)
 		intruders = Intruders(level, map, battle)
@@ -275,6 +289,7 @@ class SiegeGame(
 		walls?.let { Bastion.LOGGER.info("[bastion] Partida en ${map.id}: muro de la puerta levantado, ${it.place()} bloques") }
 		battle.walls = walls
 		startFlow()
+		siteQueue.addAll(siteIndices())
 		startApproachFlow()
 		startAssaultFlow()
 		val tFlow = System.nanoTime()
@@ -282,7 +297,7 @@ class SiegeGame(
 		val tClear = System.nanoTime()
 		// Los aliados nacen de dos en dos, en los primeros ticks de la cuenta atrás (`spawnAllies`): todos a la vez eran
 		// 36 ms en un tick en Stonehill.
-		allyQueue.addAll(map.allies)
+		sites.forEachIndexed { i, s -> s.allies.forEach { allyQueue.add(i to it) } }
 		BattleDirector.start(battle)
 		val opening = walls?.opening()
 		watchGate = walls != null && opening == null
@@ -300,15 +315,16 @@ class SiegeGame(
 		for (player in level.players()) OrderItems.give(player, level)
 	}
 
-	/** Aliados del mapa que faltan por nacer. */
-	private val allyQueue = ArrayDeque<dev.limbers.bastion.core.map.UnitSpawn>()
+	/** Aliados del mapa que faltan por nacer, con su lugar. */
+	private val allyQueue = ArrayDeque<Pair<Int, UnitSpawn>>()
 
 	/** Hace nacer a los siguientes aliados del mapa en su puesto; con el último, avisa de que la partida está lista. */
 	private fun spawnAllies() {
 		if (allyQueue.isEmpty()) return
 		repeat(ALLIES_PER_TICK) {
-			val ally = allyQueue.removeFirstOrNull() ?: return@repeat
+			val (site, ally) = allyQueue.removeFirstOrNull() ?: return@repeat
 			val defender = spawn(ally.unit, ally.at) as? Defender ?: return@repeat
+			defender.site = site
 			defender.post = ally.at.toBlockPos()
 			defender.postRadius = POST_RADIUS
 		}
@@ -391,6 +407,8 @@ class SiegeGame(
 		pending.clear()
 		release = null
 		flowBuilder = null
+		siteQueue.clear()
+		siteBuilder = null
 		approachBuilder = null
 		assaultFields.clear()
 		battle.onBlockChanged = null
@@ -463,7 +481,7 @@ class SiegeGame(
 
 	private fun startWave(index: Int) {
 		// Los invasores necesitan el campo: si aún no está (cuenta atrás muy corta), se termina ahora de una vez.
-		if (flowBuilder != null || approachBuilder != null || assaultFields.any { it.graph.version == 0 }) {
+		if (flowBuilder != null || siteQueue.isNotEmpty() || siteBuilder != null || approachBuilder != null || assaultFields.any { it.graph.version == 0 }) {
 			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: la oleada empieza antes de terminar el campo de flujo; se termina ahora")
 			advanceFlow(Long.MAX_VALUE)
 		}
@@ -471,7 +489,7 @@ class SiegeGame(
 		pending.clear()
 		// El presupuesto de la oleada, ajustado por los jugadores y los aliados vivos, y gastado con la mezcla del mapa.
 		val players = level.players().count { !it.isSpectator && !it.isCreative }
-		val factor = if (map.adjustBudget) WaveBudget.factor(players, battle.defenders.size, map.allies.size) else 1.0
+		val factor = if (map.adjustBudget) WaveBudget.factor(players, battle.defenders.size, map.garrison) else 1.0
 		val budget = WaveBudget.adjusted(wave, factor)
 		val bought = WaveBudget.spend(wave.groups, budget)
 		// Las unidades sin rol se cuentan como saltadas ya: si no, la oleada esperaría a su turno sin nadie que sacar.
@@ -482,7 +500,7 @@ class SiegeGame(
 		loggedStage = null
 		waveTotal = next.pending
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: oleada ${index + 1}, presupuesto $budget puntos (${WaveBudget.base(wave)} del mapa por " +
-			"${"%.2f".format(factor)}: $players jugadores, ${battle.defenders.size} aliados de ${map.allies.size}), ${map.pacing.name.lowercase()}" +
+			"${"%.2f".format(factor)}: $players jugadores, ${battle.defenders.size} aliados de ${map.garrison}), ${map.pacing.name.lowercase()}" +
 			if (map.pacing == dev.limbers.bastion.core.map.Pacing.STAGES) ", respiro de ${breather / 20} s" else "")
 		// Si la puerta se abrió fuera de una oleada, la tropa de brecha sale con esta.
 		breachTroopsWaiting?.let { callBreachTroops(it) }
@@ -498,6 +516,7 @@ class SiegeGame(
 		battle.breached = true
 		// El campo nuevo se calcula en varios ticks; mientras, siguen con el anterior.
 		startFlow()
+		siteQueue.addAll(siteIndices())
 		title("", "¡Han abierto la puerta!")
 		val gate = breachedGate ?: map.gates.firstOrNull() ?: return
 		if (state.phase == Phase.WAVE) callBreachTroops(gate) else breachTroopsWaiting = gate
@@ -512,6 +531,7 @@ class SiegeGame(
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los aliados han cerrado la puerta; se recalcula el campo de flujo")
 		battle.breached = false
 		startFlow()
+		siteQueue.addAll(siteIndices())
 		title("", "¡Puerta cerrada!")
 	}
 
@@ -538,7 +558,7 @@ class SiegeGame(
 		// Sin los que no tienen camino hasta detrás del muro: en Stonehill uno tiene el puesto en el huerto vallado del
 		// pasaje, cerca del hueco pero sin salida, y se quedaba todo el descanso sin poner un bloque. Al que está en el aire
 		// no se le sabe: entra, y lo mira él al pisar suelo (`RepairWallGoal`).
-		val soldiers = battle.defenders.filter { it.isAlive && it.unit.id == Units.ALLY_SOLDIER.id && it.sortieTarget == null }
+		val soldiers = battle.defenders.filter { it.isAlive && it.unit.id == Units.ALLY_SOLDIER.id && it.sortieTarget == null && walled(it.site) }
 			.sortedBy { it.distanceToSqr(first) }
 		// Del más cercano al más lejano, hasta tener el equipo: no se busca camino a todos.
 		val left = ArrayList<Defender>()
@@ -579,7 +599,10 @@ class SiegeGame(
 		val w = walls
 		val field = battle.approachFlow
 		return battle.defenders.any { d ->
-			d.isAlive && ((field != null && battle.reaches(field, d)) || w?.contains(d.blockPosition().x, d.blockPosition().y, d.blockPosition().z) == true)
+			// El de un lugar de fuera del muro (docs/planes/lugares.md) no espera a entrar: con él, al revés, no se cierra
+			// mientras siga dentro.
+			val wrongSide = if (walled(d.site)) field != null && battle.reaches(field, d) else battle.castle?.let { battle.reaches(it, d) } == true
+			d.isAlive && (wrongSide || w?.contains(d.blockPosition().x, d.blockPosition().y, d.blockPosition().z) == true)
 		}
 	}
 
@@ -750,9 +773,12 @@ class SiegeGame(
 			return false
 		}
 		if (!orders.ready(ticks)) return false
+		// A los del lugar donde está el jugador; fuera de todos, a todo el mapa (Limbers, 2026-12-20). Con un solo lugar, a todos.
+		val site = if (sites.size == 1 || by == null) null else Places.siteAt(zones, by.x, by.y, by.z)
+		val where = site?.let { " en ${sites[it].name}" } ?: ""
 		val text = when (kind) {
-			OrderItems.Kind.RETREAT -> orders.retreat().let { n -> "§e¡Retirada! $n ${if (n == 1) "aliado corre a su puesto" else "aliados corren a sus puestos"}." }
-			OrderItems.Kind.SORTIE -> orders.sortie().let { n -> "§c¡Al ataque! $n ${if (n == 1) "aliado sale" else "aliados salen"} a buscar al enemigo." }
+			OrderItems.Kind.RETREAT -> orders.retreat(site).let { n -> "§e¡Retirada! $n ${if (n == 1) "aliado corre a su puesto" else "aliados corren a sus puestos"}$where." }
+			OrderItems.Kind.SORTIE -> orders.sortie(site).let { n -> "§c¡Al ataque! $n ${if (n == 1) "aliado sale" else "aliados salen"} a buscar al enemigo$where." }
 			OrderItems.Kind.HORN -> return false
 		}
 		tellAll(text)
@@ -805,7 +831,7 @@ class SiegeGame(
 	 * al empezar o refuerzos): una partida de prueba sin ninguno no se pierde por eso.
 	 */
 	private fun routed(): Boolean =
-		(map.allies.isNotEmpty() || map.reinforcements != null) && allyQueue.isEmpty() && battle.defenders.isEmpty() &&
+		(map.garrison > 0 || map.reinforcements != null) && allyQueue.isEmpty() && battle.defenders.isEmpty() &&
 			(reserve <= 0 || reinforcementUnits.isEmpty() || map.reinforcements?.spawns.isNullOrEmpty())
 
 	private fun reinforce() {
@@ -822,16 +848,19 @@ class SiegeGame(
 			// demás, a la puerta. Sin sitio, espera en el patio. Si los soldados se han replegado, se suma a ellos (al patio
 			// o a la torre) y va a ese puesto en el descanso.
 			defender.postRadius = POST_RADIUS
-			lines.join(defender, postFor(defender) ?: map.rallyPoints.getOrNull(i % map.rallyPoints.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition())
+			// Con varios lugares, al que más lo necesite (docs/planes/lugares.md).
+			defender.site = lines.neediest(defender)
+			val rally = sites[defender.site].rallyPoints
+			lines.join(defender, postFor(defender) ?: rally.getOrNull(i % rally.size.coerceAtLeast(1))?.toBlockPos() ?: defender.blockPosition())
 			// Con la orden de ataque, sale también.
 			orders.deploy(defender)
 		}
 		if (count > 0) Bastion.LOGGER.info("[bastion] Partida en ${map.id}: $count refuerzos (quedan $reserve)")
 	}
 
-	/** Puesto con plaza para un aliado nuevo (`PostAssignment`), contando a los aliados que ya lo tienen; nulo si no hay. */
+	/** Puesto de su lugar con plaza para un aliado nuevo (`PostAssignment`), contando a los aliados que ya lo tienen; nulo si no hay. */
 	private fun postFor(defender: Defender): BlockPos? {
-		val posts = map.defensePosts
+		val posts = sites[defender.site].defensePosts
 		// Cada uno cuenta en el puesto al que vuelve: el replegado (y el refuerzo que se sumó a la línea), en el suyo de antes.
 		val occupied = posts.map { p -> p.at.toBlockPos().let { pos -> battle.defenders.count { it !== defender && (it.homePost ?: it.post) == pos } } }
 		val from = defender.position().let { Pos(it.x, it.y, it.z) }
@@ -872,7 +901,7 @@ class SiegeGame(
 	private fun keepLoaded(box: Box) {
 		val chunks = LinkedHashSet<Long>()
 		for (cx in (box.minX shr 4)..(box.maxX shr 4)) for (cz in (box.minZ shr 4)..(box.maxZ shr 4)) chunks.add(ChunkPos.pack(cx, cz))
-		val points = map.allies.map { it.at } + map.reinforcements?.spawns.orEmpty()
+		val points = sites.flatMap { s -> s.allies.map { it.at } } + map.reinforcements?.spawns.orEmpty()
 		for (p in points) chunks.add(ChunkPos.pack(p.blockX shr 4, p.blockZ shr 4))
 		for (key in chunks) toLoad.add(ChunkPos.unpack(key))
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: ${toLoad.size} chunks por cargar mientras dure")
@@ -924,6 +953,7 @@ class SiegeGame(
 	private fun advanceFlow(budgetNanos: Long = FLOW_BUDGET_NANOS) {
 		val start = System.nanoTime()
 		advanceWalkFlow(start, budgetNanos)
+		advanceSiteFlows(start, budgetNanos)
 		advanceApproachFlow(start, budgetNanos)
 		// Los campos de asalto, con lo que quede del presupuesto del tick.
 		for (f in assaultFields) advanceAssaultFlow(f, start, budgetNanos)
@@ -1022,7 +1052,8 @@ class SiegeGame(
 		val reached = map.invaderSpawns.count { flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
 		// Con la puerta cerrada, el campo de andar es el interior del castillo: se guarda para los replegados, que van a
 		// por los invasores de dentro (`Battle.castle`). El de después de la brecha llega al valle y no sirve.
-		if (walls != null && reached == 0 && map.invaderSpawns.isNotEmpty()) battle.castle = flow
+		// Con varios lugares, este campo lleva también a los de fuera: el interior es el de la base (`advanceSiteFlows`).
+		if (sites.size == 1 && walls != null && reached == 0 && map.invaderSpawns.isNotEmpty()) battle.castle = flow
 		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo de flujo de ${flow.reachable} casillas (caja ${b.sizeX}x${b.sizeY}x${b.sizeZ}) " +
 			"en ${flowNanos / 1_000_000} ms repartidos en $flowTicks ticks; llega a $reached de ${map.invaderSpawns.size} puntos de salida")
 	}
@@ -1040,11 +1071,48 @@ class SiegeGame(
 	 * La meta de los campos de flujo: el patio (o la torre, si el mapa no tiene patio); la torre, si la línea de la
 	 * defensa ha caído hasta ella (`lineChanged`). De la torre, su último piso: los invasores suben por los de abajo y
 	 * pelean con los replegados de cada piso por el camino (docs/planes/torre-por-pisos.md).
+	 *
+	 * Con varios lugares (docs/planes/lugares.md), los de todos los que siguen en pie: cada invasor va al que le queda más
+	 * cerca y, cuando cae, al siguiente. Sin ninguno en pie, la base.
 	 */
-	private fun flowGoals(): List<Cell> {
-		val keepTop = listOfNotNull(map.keep.lastOrNull())
-		return (if (flowToKeep) keepTop else map.rallyPoints.ifEmpty { keepTop }).map { Cell(it.blockX, it.blockY, it.blockZ) }
+	private fun flowGoals(): List<Cell> = sites.indices.filter { !lines.fallen(it) }.ifEmpty { listOf(Places.BASE) }.flatMap(::siteGoals)
+
+	private fun siteGoals(site: Int): List<Cell> {
+		val s = sites[site]
+		val keepTop = listOfNotNull(s.keep.lastOrNull())
+		return (if (flowToKeep[site]) keepTop else s.rallyPoints.ifEmpty { keepTop }).map { Cell(it.blockX, it.blockY, it.blockZ) }
 	}
+
+	/** Los lugares que tienen campo propio: todos, si hay más de uno; con uno solo basta el de andar. */
+	private fun siteIndices(): IntRange = if (sites.size > 1) sites.indices else IntRange.EMPTY
+
+	/** Los campos de lugar (`Battle.siteFlows`) por calcular, y el que se está calculando por tandas. */
+	private val siteQueue = LinkedHashSet<Int>()
+	private var siteBuilder: Pair<Int, FlowFieldBuilder>? = null
+
+	private fun advanceSiteFlows(start: Long, budgetNanos: Long) {
+		while (System.nanoTime() - start < budgetNanos) {
+			// Si hay que volver a calcular el que está a medias, se empieza otra vez.
+			siteBuilder?.let { if (it.first in siteQueue) siteBuilder = null }
+			val (site, builder) = siteBuilder ?: run {
+				val next = siteQueue.firstOrNull() ?: return
+				siteQueue.remove(next)
+				(next to FlowFieldBuilder(flowBox(), siteGoals(next), LevelCells(level, ItemStack(Items.IRON_AXE)))).also { siteBuilder = it }
+			}
+			if (!builder.step(FLOW_STEP)) continue
+			siteBuilder = null
+			val flow = builder.result()
+			battle.siteFlows[site] = flow
+			val reached = map.invaderSpawns.count { flow.distance(it.blockX, it.blockY, it.blockZ) >= 0 }
+			// El de la base con la puerta cerrada es el interior del castillo.
+			if (site == Places.BASE && walls != null && !battle.breached && reached == 0) battle.castle = flow
+			Bastion.LOGGER.info("[bastion] Partida en ${map.id}: campo hasta ${sites[site].name} de ${flow.reachable} casillas; llega a $reached de ${map.invaderSpawns.size} puntos de salida")
+		}
+	}
+
+	/** Ese lugar está dentro del muro de la puerta: la base siempre; otro, si el interior del castillo llega a su centro. */
+	private fun walled(site: Int): Boolean = site == Places.BASE ||
+		battle.castle?.let { c -> sites[site].rallyPoints.any { c.distance(it.blockX, it.blockY, it.blockZ) >= 0 } } == true
 
 	/**
 	 * La línea de la defensa ha cambiado (docs/planes/moral.md). Si ha caído a la torre, los campos de flujo (el de andar y
@@ -1052,11 +1120,18 @@ class SiegeGame(
 	 * aliados en Stonehill. En el descanso vuelven al patio. Se calculan por tandas, como tras la brecha; mientras, siguen
 	 * con los de antes.
 	 */
-	private fun lineChanged(layer: Layer) {
-		val toKeep = layer == Layer.KEEP && map.keep.isNotEmpty() && map.rallyPoints.isNotEmpty()
-		if (toKeep == flowToKeep) return
-		flowToKeep = toKeep
-		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los campos de flujo pasan a llevar ${if (toKeep) "a la torre" else "al patio"}")
+	private fun lineChanged(site: Int, layer: Layer) {
+		val toKeep = layer == Layer.KEEP && sites[site].keep.isNotEmpty() && sites[site].rallyPoints.isNotEmpty()
+		if (toKeep == flowToKeep[site]) return
+		flowToKeep[site] = toKeep
+		Bastion.LOGGER.info("[bastion] Partida en ${map.id}: los campos de flujo pasan a llevar ${if (toKeep) "a la torre" else "al patio"}" +
+			if (sites.size > 1) " de ${sites[site].name}" else "")
+		if (sites.size > 1) siteQueue.add(site)
+		goalsChanged()
+	}
+
+	/** Han cambiado las metas de los invasores (la línea de un lugar, o ha caído uno): se recalculan sus campos por tandas. */
+	private fun goalsChanged() {
 		startFlow()
 		if (assaultFields.isNotEmpty()) {
 			assaultFields.clear()
@@ -1066,7 +1141,7 @@ class SiegeGame(
 
 	/** La zona del campo de flujo: los puntos del mapa con margen, dentro del área del mapa. */
 	private fun flowBox(): Box {
-		val points = map.invaderSpawns + map.boatSpawns + map.rallyPoints + map.defensePosts.map { it.at } + map.keep +
+		val points = map.invaderSpawns + map.boatSpawns + sites.flatMap { s -> s.rallyPoints + s.defensePosts.map { it.at } + s.keep } +
 			map.gates.flatMap { listOf(it.outside, it.inside) }
 		val a = map.area
 		val box = Box(
@@ -1127,7 +1202,9 @@ class SiegeGame(
 		val s = state
 		return "${map.name}: ${s.phase}, oleada ${s.wave + 1}/${map.waves.size}, ${seconds(s.ticksLeft)} s, vidas ${s.lives}" +
 			"${if (s.breached) ", puerta abierta" else ""}; ${battle.invaders.size} invasores y ${battle.defenders.size} aliados en pie, " +
-			"$waiting por salir${release?.stage?.let { " (${it.name.lowercase()})" } ?: ""}, reserva $reserve, tope $fieldCap" + skippedText()
+			"$waiting por salir${release?.stage?.let { " (${it.name.lowercase()})" } ?: ""}, reserva $reserve, tope $fieldCap" +
+			(if (sites.size > 1) sites.indices.joinToString(prefix = "; lugares: ") { i ->
+				"${sites[i].name} ${if (lines.fallen(i)) "(caído)" else battle.defenders.count { it.site == i }.toString()}" } else "") + skippedText()
 	}
 
 	companion object {

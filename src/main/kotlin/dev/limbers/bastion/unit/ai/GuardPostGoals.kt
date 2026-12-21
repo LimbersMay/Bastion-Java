@@ -50,7 +50,9 @@ class ReturnToPostGoal(private val mob: PathfinderMob, private val post: () -> B
 
 	override fun start() {
 		val p = post() ?: return
-		mob.navigation.moveTo(p.x + 0.5, p.y.toDouble(), p.z + 0.5, 1.0)
+		// Con el campo de andar si el camino del juego no llega: un refuerzo que va a la torre, un replegado que vuelve de
+		// ella en el descanso (`WalkTo`).
+		WalkTo.start(mob, p, 1.0)
 	}
 }
 

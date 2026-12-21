@@ -1,11 +1,13 @@
 package dev.limbers.bastion.unit.ai
 
 import dev.limbers.bastion.Bastion
+import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.wall.WallRepair
 import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.world.GateWalls
 import net.minecraft.core.BlockPos
+import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.core.Direction
 import net.minecraft.world.InteractionHand
 import net.minecraft.world.entity.LivingEntity
@@ -19,10 +21,15 @@ import kotlin.math.abs
 
 /**
  * La reparación del muro en un descanso (docs/planes/reparar-muro.md), compartida por los soldados que la hacen: el
- * muro, detrás de él (`inside`, la meta de los invasores en el mapa), los bloques a los que nadie llega en este descanso
+ * muro, la puerta que reparan, detrás de ella (`inside`, la meta de los invasores en el mapa), los bloques a los que nadie llega en este descanso
  * y si se puede cerrar la puerta (no, con un aliado fuera).
  */
-class WallRepairJob(val walls: GateWalls, val inside: BlockPos, val canClose: () -> Boolean) {
+class WallRepairJob(val walls: GateWalls, val gate: Gate, val canClose: () -> Boolean) {
+	val inside: BlockPos = BlockPos.containing(gate.inside.x, gate.inside.y, gate.inside.z)
+
+	/** Los bloques que le faltan a su puerta, en el orden en que se ponen. */
+	fun holes(): List<GateWalls.Hole> = walls.holes(gate)
+
 	/** Bloques a los que no se llega desde dentro (sin sitio desde el que ponerlos, o sin camino) en este descanso. */
 	val unreachable = HashSet<BlockPos>()
 
@@ -74,7 +81,11 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 		if (checked !== job) {
 			// La partida lo eligió sin saberlo (estaba en el aire, saltando entre escombros): lo mira al pisar suelo.
 			when (walksTo(guard, job.inside)) {
-				null -> return false
+				null -> {
+					// No se sabe aún (en el aire, lejos o de camino a su puesto): vuelve a mirar dentro de un rato.
+					restUntil = guard.tickCount + IDLE_TICKS
+					return false
+				}
 				false -> {
 					Bastion.LOGGER.info("[bastion] Reparar: ${guard.id} no tiene camino hasta detrás del muro; no repara en este descanso")
 					guard.repair = null
@@ -117,6 +128,12 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 			// hay otro, espera aquí (sin volver a su puesto para regresar enseguida).
 			if (occupied(at) || (job.walls.wouldClose(at) && !job.canClose())) {
 				if (guard.tickCount % WAIT_CHECK_TICKS == 0) choose(job, except = at, skipClosing = !job.canClose())
+				return
+			}
+			// El de fuera puede haber ganado apoyo (o salido de los inalcanzables) desde que se eligió este: otro bloque.
+			if (outerPending(job, hole, claimedByOthers())) {
+				release()
+				if (!pick(except = at)) restUntil = guard.tickCount + IDLE_TICKS
 				return
 			}
 			if (!job.walls.mend(at, guard)) return
@@ -200,11 +217,12 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 	}
 
 	private fun choose(job: WallRepairJob, except: BlockPos?, skipClosing: Boolean): Boolean {
-		val taken = guard.battle?.defenders?.mapNotNullTo(HashSet()) { d -> d.repairClaim.takeIf { d !== guard } }.orEmpty()
-		for (hole in job.walls.holes()) {
+		val taken = claimedByOthers()
+		for (hole in job.holes()) {
 			val at = hole.at
 			if (at == except || at in job.unreachable || at in taken || !supported(at)) continue
 			if (skipClosing && job.walls.wouldClose(at)) continue
+			if (outerPending(job, hole, taken)) continue
 			val feet = standFor(hole, job.badSpots)
 			if (feet == null) {
 				job.unreachable.add(at)
@@ -213,6 +231,9 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 			target = hole
 			spot = feet
 			guard.repairClaim = at
+			// Ya ha llegado al muro: el rodeo por el patio de quien bajaba de la torre (`Defender.via`) sobra, y si se
+			// quedara, al acabar volvería al patio a buscarlo.
+			guard.via = null
 			bestDistance = Double.MAX_VALUE
 			improvedAt = guard.tickCount
 			guard.navigation.moveTo(feet.x + 0.5, feet.y.toDouble(), feet.z + 0.5, 1.0)
@@ -220,6 +241,22 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 		}
 		return false
 	}
+
+	/**
+	 * De fuera hacia dentro también entre soldados: el bloque de fuera de la columna de `hole` (`WallRepair.behind`)
+	 * falta aún y alguien podrá ponerlo, así que poner `hole` ahora lo emparedaría. Podrá ponerlo si tiene a qué pegarse
+	 * o lo tendrá (un vecino que otro ya tiene cogido), y no consta como inalcanzable. Si nunca podrá, no se espera por
+	 * él: la puerta se quedaría abierta.
+	 */
+	private fun outerPending(job: WallRepairJob, hole: GateWalls.Hole, taken: Set<BlockPos>): Boolean {
+		val back = WallRepair.behind(Cell(hole.at.x, hole.at.y, hole.at.z), hole.box, WallRepair.insideHigh(hole.box, hole.gate.outside))
+			?.let { BlockPos(it.x, it.y, it.z) } ?: return false
+		if (back in job.unreachable || !job.walls.stillMissing(GateWalls.Hole(hole.gate, hole.box, back))) return false
+		return supported(back) || Direction.entries.any { back.relative(it) in taken }
+	}
+
+	private fun claimedByOthers(): Set<BlockPos> =
+		guard.battle?.defenders?.mapNotNullTo(HashSet()) { d -> d.repairClaim.takeIf { d !== guard } }.orEmpty()
 
 	/** La casilla de pie desde la que se pone ese bloque (`WallRepair.standSpots`): con suelo, sitio y el bloque a la vista. */
 	private fun standFor(hole: GateWalls.Hole, badSpots: Set<BlockPos>): BlockPos? {
@@ -301,18 +338,33 @@ class RepairWallGoal(private val guard: Defender) : Goal() {
 	companion object {
 		/**
 		 * Si `guard` llega andando hasta `inside`: el camino del juego llega, o se acaba a menos de [NEAR_INSIDE] (le corta
-		 * su alcance de seguir, y al andar lo alarga). Nulo si ahora no se sabe: en el aire el juego no busca camino. Uno
-		 * de Stonehill tiene el puesto en el huerto vallado del pasaje, cerca del hueco pero sin salida.
+		 * su alcance de seguir, y al andar lo alarga). Nulo si ahora no se sabe: en el aire el juego no busca camino; el
+		 * juego corta la búsqueda a su alcance de seguir contado por lo andado (el replegado a la torre de Stonehill, a unos
+		 * 35 bloques: docs/planes/moral.md), y mientras va a otro sitio le devuelve ese camino guardado y no uno nuevo. En
+		 * los dos casos vuelve andando a su puesto y lo mira al llegar. Uno de Stonehill tiene el puesto en el huerto vallado
+		 * del pasaje, cerca del hueco pero sin salida.
 		 */
 		fun walksTo(guard: Defender, inside: BlockPos): Boolean? {
 			if (!guard.onGround()) return null
 			val path = guard.navigation.createPath(inside, 1) ?: return null
+			// El camino guardado de otro destino (el de vuelta a su puesto): no dice nada de este.
+			if (path.target != inside) return null
 			if (path.canReach()) return true
 			val end = path.endNode ?: return false
-			return end.asBlockPos().distSqr(inside) <= NEAR_INSIDE * NEAR_INSIDE
+			if (end.asBlockPos().distSqr(inside) <= NEAR_INSIDE * NEAR_INSIDE) return true
+			// Cortado por el alcance, no por falta de paso.
+			val range = guard.getAttributeValue(Attributes.FOLLOW_RANGE)
+			if (end.walkedDistance >= range - CUT_MARGIN) return null
+			// Lejos (en los pisos de la torre de Stonehill), el buscador se rinde antes de su alcance: se vuelve a mirar al
+			// bajar (docs/planes/torre-por-pisos.md). Cerca, un camino que no llega es que no hay paso.
+			val far = guard.distanceToSqr(inside.x + 0.5, inside.y.toDouble(), inside.z + 0.5) > NEAR_SPOT * NEAR_SPOT
+			return if (far) null else false
 		}
 
 		private const val NEAR_INSIDE = 4
+
+		/** Un camino que acaba a esto o menos de su alcance de seguir (contado por lo andado) se ha cortado por el alcance. */
+		private const val CUT_MARGIN = 2.0
 
 		/** Más cerca que esto de la casilla, un camino que no llega es que no hay camino (no que la corte el alcance). */
 		private const val NEAR_SPOT = 16.0

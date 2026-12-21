@@ -20,6 +20,8 @@ object BastionClient : ClientModInitializer {
 		EntityRenderers.register(BastionEntities.ARCANE_BOLT, ::ArcaneBoltRenderer)
 		// El anillo que marca el área de sus explosiones.
 		BlastRingClient.register()
+		// En desarrollo, vuelve a entrar solo al servidor local cuando se reinicia.
+		DevReconnect.register()
 	}
 
 	private fun <T : SiegeUnit> register(r: BastionEntities.Registered<T>) {

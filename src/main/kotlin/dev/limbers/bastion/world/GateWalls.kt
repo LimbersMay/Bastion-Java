@@ -27,11 +27,11 @@ import net.minecraft.world.phys.Vec3
  * Un bloque cuenta como muro si está en la caja de un tramo **y** es de su material: el terreno que la caja envuelve
  * (las jambas, el suelo) no es muro y nadie lo muerde.
  */
-class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
+class GateWalls(private val level: ServerLevel, mapGates: List<Gate>) {
 	/** `replaceBox`: dónde se sustituyen además los bloques de `replaced` (el campo `replace` del tramo). */
 	private class Section(val gate: Gate, val box: BlockBox, val block: Block, val replaceBox: BlockBox?, val replaced: Set<Block>)
 
-	private val sections: List<Section> = gates.flatMap { gate ->
+	private val sections: List<Section> = mapGates.flatMap { gate ->
 		gate.walls.mapNotNull { wall ->
 			val block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(wall.block)).orElse(null)
 			if (block == null) Bastion.LOGGER.warn("[bastion] Muro de la puerta ${gate.id}: no existe el bloque ${wall.block}; ese tramo no se levanta")
@@ -42,6 +42,9 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 			block?.let { Section(gate, wall.box, it, wall.replace?.box, replaced) }
 		}
 	}
+
+	/** Las puertas que tienen muro, en el orden del mapa. */
+	val gates: List<Gate> = sections.map { it.gate }.distinct()
 
 	private val boxes: List<BlockBox> = sections.map { it.box }
 	private val pos = BlockPos.MutableBlockPos()
@@ -106,14 +109,18 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	/** Un hueco por el que se pasa, con la puerta a la que pertenece. */
 	class Opening(val gate: Gate, val at: BlockPos)
 
-	/** El hueco por el que cabe un soldado (`WallLogic.findOpening`) en algún tramo, o nulo si siguen cerrados. */
-	fun opening(): Opening? {
-		for (s in sections) {
-			val p = WallLogic.findOpening(s.box, ::isSolid) ?: continue
-			return Opening(s.gate, BlockPos(p.blockX, p.blockY, p.blockZ))
+	/** El hueco por el que cabe un soldado (`WallLogic.findOpening`) en cada puerta abierta: uno por puerta. */
+	fun openings(): List<Opening> = gates.mapNotNull { gate ->
+		sections.firstNotNullOfOrNull { s ->
+			if (s.gate !== gate) null else WallLogic.findOpening(s.box, ::isSolid)?.let { Opening(gate, BlockPos(it.blockX, it.blockY, it.blockZ)) }
 		}
-		return null
 	}
+
+	/** El primer hueco de [openings], o nulo si siguen todas cerradas. */
+	fun opening(): Opening? = openings().firstOrNull()
+
+	/** La puerta que queda más cerca de `from` (por su punto de fuera). */
+	fun nearest(from: Vec3): Gate? = gates.minByOrNull { from.distanceToSqr(it.outside.x, it.outside.y, it.outside.z) }
 
 	/**
 	 * El punto de mira de los magos que están en `from`: delante de lo que queda del muro de la puerta más cercana,
@@ -122,7 +129,7 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	 * ningún bloque del muro. `tick` es el reloj de la batalla.
 	 */
 	fun aim(from: Vec3, tick: Long): Vec3? {
-		val gate = sections.map { it.gate }.distinct().minByOrNull { from.distanceToSqr(it.outside.x, it.outside.y, it.outside.z) } ?: return null
+		val gate = nearest(from) ?: return null
 		val current = aims[gate.id]
 		if (current != null && tick - current.second < AIM_TICKS) return current.first
 		val spots = sections.filter { it.gate === gate }.flatMap { s ->
@@ -155,12 +162,14 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	}
 
 	/**
-	 * Atajo de pruebas (`/bastion partida brecha`): abre un paso de 1 de ancho y 2 de alto en el centro del primer tramo,
+	 * Atajo de pruebas (`/bastion partida brecha`): abre un paso de 1 de ancho y 2 de alto en el centro de la primera puerta
+	 * que siga cerrada,
 	 * de cara a cara, como lo dejaría un mago. No es del juego: sirve para probar la brecha y el descanso sin esperar la
 	 * oleada. Devuelve cuántos bloques ha roto.
 	 */
 	fun forceOpening(): Int {
-		val s = sections.firstOrNull() ?: return 0
+		val open = openings().map { it.gate }
+		val s = sections.firstOrNull { it.gate !in open } ?: return 0
 		val alongZ = WallLogic.thicknessAxis(s.box) == dev.limbers.bastion.core.wall.WallAxis.Z
 		val a = if (alongZ) (s.box.minX + s.box.maxX) / 2 else (s.box.minZ + s.box.maxZ) / 2
 		val through = if (alongZ) s.box.minZ..s.box.maxZ else s.box.minX..s.box.maxX
@@ -189,8 +198,8 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 	/** Falta: en la caja del tramo y vacío (aire o fuego). Al empezar, `place` llenó todo el aire de la caja. */
 	private fun isMissing(x: Int, y: Int, z: Int): Boolean = level.getBlockState(pos.set(x, y, z)).let { it.isAir || it.block is BaseFireBlock }
 
-	/** Los bloques que faltan en los muros, en el orden en que se ponen (`WallRepair.order`: de abajo arriba y de fuera hacia dentro). */
-	fun holes(): List<Hole> = sections.flatMap { s ->
+	/** Los bloques que faltan en los muros, en el orden en que se ponen (`WallRepair.order`: de abajo arriba y de fuera hacia dentro): de una puerta o de todas. */
+	fun holes(gate: Gate? = null): List<Hole> = sections.filter { gate == null || it.gate === gate }.flatMap { s ->
 		val cells = ArrayList<Cell>()
 		each(s.box) { x, y, z -> if (isMissing(x, y, z)) cells.add(Cell(x, y, z)) }
 		WallRepair.order(cells, s.box, WallRepair.insideHigh(s.box, s.gate.outside)).map { Hole(s.gate, s.box, BlockPos(it.x, it.y, it.z)) }
@@ -216,10 +225,11 @@ class GateWalls(private val level: ServerLevel, gates: List<Gate>) {
 		return true
 	}
 
-	/** Poner `at` dejaría la puerta sin hueco: hoy hay uno y, con ese bloque puesto, ya no. */
+	/** Poner `at` dejaría su puerta sin hueco: hoy hay uno y, con ese bloque puesto, ya no. */
 	fun wouldClose(at: BlockPos): Boolean {
-		if (opening() == null) return false
-		return sections.none { s -> WallLogic.findOpening(s.box) { x, y, z -> (x == at.x && y == at.y && z == at.z) || isSolid(x, y, z) } != null }
+		val gate = sections.firstOrNull { it.box.contains(at.x, at.y, at.z) }?.gate ?: return false
+		if (openings().none { it.gate === gate }) return false
+		return sections.none { s -> s.gate === gate && WallLogic.findOpening(s.box) { x, y, z -> (x == at.x && y == at.y && z == at.z) || isSolid(x, y, z) } != null }
 	}
 
 	companion object {

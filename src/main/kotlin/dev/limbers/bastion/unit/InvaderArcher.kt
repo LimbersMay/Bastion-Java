@@ -58,6 +58,7 @@ class InvaderArcher(type: EntityType<out InvaderArcher>, level: Level, unit: Uni
 	override fun registerGoals() {
 		bow = ArcherBowGoal(this) { advance.state == ArcherAdvance.State.SUPPORT }
 		goalSelector.addGoal(0, FloatGoal(this))
+		addBoatGoals()
 		// Atascado en el agua, lo primero es salir: antes que disparar o avanzar.
 		shore = ShoreEscapeGoal(this)
 		goalSelector.addGoal(1, shore)

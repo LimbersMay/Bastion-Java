@@ -5,13 +5,218 @@ sesión, actualiza «Dónde nos quedamos».
 
 ## Dónde nos quedamos
 
-*Última actualización: 2026-12-08. **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
+*Última actualización: 2026-12-20. **Fase 7 cerrada** (rama `feature/fase-7-guerra`, sin push), a falta de que
+Limbers la juegue. **Bloque D, Ice Castle** ([planes/ice-castle.md](planes/ice-castle.md)): dos puertas que caen y se
+reparan cada una por su cuenta, cuatro lugares (la aldea, los dos patios y el gran salón), invasores por el oeste y
+por el este, y la nieve fina y las alfombras con su altura real en los campos, que ya no atascan a nadie en el camino
+nevado. **Revisión de cierre** de toda la fase ([planes/revision-fase-7.md](planes/revision-fase-7.md)): Astra encontró
+15 puntos, 14 ciertos; se arreglan 13 (el más serio, un invasor atascado con el campo lleno podía colgar la oleada), uno
+lo para el validador y uno se descarta. **Medido** después, con el PC despejado: Ice Castle 600 s a 20 ticks/s con
+2,28 / 6,01 / 42 ms (media, p95 y peor), dos oleadas vencidas y ningún atascado retirado; Stonehill 240 s, 1,27 / 2,76 /
+38 ms. **Una partida entera** de Ice Castle con el reloj acelerado, sin jugadores: tres oleadas, y en la tercera (136
+invasores contra 24 aliados) derrota por quedarse sin tropas, como decidió Limbers; nadie atascado. **Para jugar:** `tools/mundo.sh reponer ice-castle && tools/mundo.sh usar ice-castle` y `/bastion partida
+empezar ice-castle` (y lo mismo con `stonehill` para el bloque B). Limbers decidió dejar
+sin reparar la puerta de un patio caído, y dejar para más adelante que reparar desde dentro no llegue a la capa de fuera
+del muro. **Siguiente:** que Limbers juegue las Fases 6 y 7; la Fase 8 (unidades nuevas), cuando él lo diga. El push, los
+PR y la fusión, cuando él lo pida.
+Antes, 2026-12-20: **Fase 7, bloque C (lugares) hecho** ([planes/lugares.md](planes/lugares.md)), con las tres
+decisiones de Limbers: un mapa puede tener varios lugares que defender, con retirada andando de uno a otro.
+Antes, 2026-12-15: **Fase 7, bloques A y B hechos** (rama `feature/fase-7-guerra`, sobre
+`feature/fase-6-agua`, sin push). Plan de la fase en [planes/fase-7.md](planes/fase-7.md). **A, el techo**
+([planes/techo.md](planes/techo.md)): 2.000 unidades en el llano y unas 1.000 en Stonehill van a 20 ticks/s con el p95
+por debajo de 30 ms; tope de 400 por bando. **B, tope, reservas, presupuesto y ritmo**
+([planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)), con las cuatro decisiones de Limbers: las oleadas salen en etapas
+(escaramuza, choque, respiro de 20-30 s y empuje), con un presupuesto que se ajusta un 20 % como mucho, nunca más de
+400 por bando en el campo, y se pierde también sin tropas. El bloque E (nivel de detalle) no hace falta por ahora.
+Falta que Limbers juegue la Fase 6 y el bloque B (`tools/mundo.sh reponer stonehill && tools/mundo.sh usar stonehill`,
+y `/bastion partida empezar stonehill`). El `.mcworld` de Ice Castle ya está en `../Bastion/assets/worlds/`.
+Antes, 2026-12-15: **Fase 6 (agua), los tres bloques hechos** (rama `feature/fase-6-agua`, sobre
+`feature/fase-5-moral`, sin push): los invasores con barco ponen el barco del juego en el agua, reman y desembarcan
+ellos mismos (bloque A, [planes/barcos.md](planes/barcos.md)); arqueros y magos cruzan de pasajeros (bloque B,
+[planes/pasajeros.md](planes/pasajeros.md)); y Old Fallen Castle está jugable, con un ataque por el lago que
+desembarca al pie de la roca y la sube con escaleras (bloque C, [planes/old-fallen-castle.md](planes/old-fallen-castle.md)).
+Revisión de cierre hecha (7 fallos confirmados y arreglados, detalle en el plan de Old Fallen Castle).
+**Medido** el 2026-12-15 con el PC despejado (abajo). **Siguiente sesión: la Fase 7** (guerra progresiva y gran
+escala, más abajo), por decisión de Limbers. Queda pendiente que lo juegue (`tools/mundo.sh reponer old-fallen-castle &&
+tools/mundo.sh usar old-fallen-castle`, y `/bastion partida empezar old-fallen-castle`) y la medida con el PC despejado
+(Fases 5 y 6 sin medir). El push, el PR y la fusión, cuando Limbers lo pida.
+Antes, 2026-12-11: **La Fase 5 está cerrada** (rama `feature/fase-5-moral`, sobre `feature/arte-soldados`, sin push):
+Limbers la jugó y se arregló lo que vio, con la revisión de cierre.
+Antes, 2026-12-08: **La Fase 3 y el arreglo del arquero en el arroyo están en `main`** (PR #3 y #4
 fusionados). Sin PR aún, una rama sobre otra: `docs/reparto-fable-workflows` → `feature/fase-4-muro-magos` (**bloque
 A**: muro, brecha y magos) → `feature/fase-4-escaleras-flujo` (**bloque B**: campo de asalto, escaleras y campo por
 zonas) → `feature/identidad-mago` (**el mago con modelo propio**, los escombros y el daño en área) →
 `feature/puerta-reforzada` (**la puerta reforzada**) → `feature/arte-soldados` (**el arte propio de todas las
 tropas** y el **bloque C**: reparar el muro). Se fusionan cuando Limbers lo pida. Estas sesiones se trabajaron
 desde **Windows** (ver «Desarrollar en Windows», abajo).*
+
+- **Fase 7, bloque D: Ice Castle y varios frentes (2026-12-20). Hecho, falta que Limbers lo juegue.**
+  - **El mapa:** dos puertas (oeste y este) con su tropa de brecha de 12 cada una, la aldea fuera del muro, un patio tras
+    cada puerta y el gran salón de base; invasores alternando oeste y este; oleadas de 50, 92 y 136 (las de Stonehill
+    por frente). `comprobar`: 124 de 124 puntos bien.
+  - **Varias puertas:** cada una se vigila, avisa con su nombre, trae su tropa y tiene su equipo de reparación (los
+    soldados a 32 bloques o menos). Los magos y arqueros de una puerta cerrada siguen con su muro aunque otra esté
+    abierta, y también si el hueco de la suya queda en alto y no se cruza a pie.
+  - **El suelo real:** la nieve fina y las alfombras ya no cuentan como bloque entero, el campo no ofrece subidas de más
+    de 1,25 y las unidades andan hasta la altura real del suelo (saltan de una losa a la nieve).
+  - **Los campos, por páginas:** solo ocupan las páginas que se pisan; tope de la caja, 8 millones de casillas.
+  - **Pruebas:** `SurfaceTest`, el mapa en `RealMapsTest` y 4 GameTest nuevas (87 en total), 5 pasadas de 5.
+  - **Medido** (2026-12-20, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, **con Notion gastando un 11 % de
+    la CPU**): Ice Castle 600 s, **20,00 ticks/s, 2,44 ms de media, p95 6,23 ms, peor 47 ms**, con hasta 85 invasores y
+    las oleadas 1 y 2 vencidas. Stonehill 240 s: 1,52 / 3,22 / 57 y 1,25 / 2,36 / 39, igual que en el bloque C.
+  - **Revisión de cierre de la fase** ([planes/revision-fase-7.md](planes/revision-fase-7.md)): 13 arreglos. Medido
+    después con el **PC despejado** (Chrome y Notion cerrados; Teams, Edge, uTorrent Web y Spotify abiertos, en reposo):
+    Ice Castle 600 s, **20,00 ticks/s, 2,28 / 6,01 / 42 ms**; Stonehill 240 s, **20,00 ticks/s, 1,27 / 2,76 / 38 ms**.
+  - **Partida entera** de Ice Castle (`tick sprint`, sin jugadores): tres oleadas; en la tercera, derrota sin tropas.
+
+- **Fase 7, bloque C: lugares (2026-12-20). Hecho; se ve en Ice Castle (bloque D).**
+  - **Formato:** `places` en el mapa añade lugares a la base principal, cada uno con su guarnición, sus puestos, su punto
+    de reunión y su último reducto. Los mapas de siempre no se tocan.
+  - **Decisiones de Limbers:** las órdenes van al lugar donde está el jugador (fuera de todos, a todo el mapa); un lugar
+    «aún tiene tropas» por fuerza, como la moral; y un lugar caído no se recupera hasta el descanso.
+  - **Reglas:** los superados se van andando al lugar más cercano que resista, o a la base; un lugar sin soldados cae y
+    los invasores siguen al siguiente; los refuerzos van al que más los necesita; cada lugar tiene su zona de intrusos.
+  - **Pruebas:** `PlacesTest` y 6 GameTest nuevas (83 en total), 5 pasadas de 5.
+  - **Medido** en Stonehill (2026-12-20, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, **con Notion gastando
+    un 10 % de la CPU**): **20,00 ticks/s, 1,32 ms de media, p95 2,93 ms, peor 58 ms**; la versión anterior, en las mismas
+    condiciones, 1,24 / 2,64 / 43. Con varios lugares, sin medir hasta el bloque D.
+
+- **Fase 7, bloques A y B: el techo y el ritmo de las oleadas (2026-12-15). Hechos, falta que Limbers juegue el B.**
+  - **El techo** ([planes/techo.md](planes/techo.md)): la escena C admite hasta 1.000 por bando (más ancha, con una
+    puerta por cada 40 bloques) y `/bastion partida empezar <mapa> <veces>` multiplica las oleadas para medir.
+  - **Medido** (2026-12-15, mod 0.0.1, MC 26.3, servidor de desarrollo con Lithium en el PC de Windows, sin jugadores,
+    PC despejado: cerrados Chrome, uTorrent Web, Bing Wallpaper y Spotify): llano con 1.000 por bando, **20 ticks/s,
+    15,6 ms de media, p95 27,9 ms**; Stonehill ×12 en la tercera oleada (unas 980 unidades), **20 ticks/s, 18,7 ms, p95
+    24,6 ms**. Los picos de más de 50 ms, el guardado del mundo. Qué pesa (JFR): las tareas de las criaturas del juego
+    26 %, buscar rutas 19 %, chocar con bloques 16 %, empujarse 16 %; nuestro director, 4 %.
+  - **Tope, presupuesto y ritmo** ([planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)): coste en la ficha, presupuesto con
+    la mezcla del mapa y ajuste de ±20 %, oleadas por etapas, tope de 400 por bando con la reserva por tandas, y derrota
+    sin tropas. GameTests `topeEnElCampo`, `oleadaPorEtapas` y `derrotaSinTropas`; 77 GameTests, 5 pasadas de 5.
+  - **Medido** igual: Stonehill normal, **1,23 ms de media, p95 2,20 ms** (antes, 1,14 y 2,58); Stonehill ×12, nunca más
+    de 400 invasores en pie y **7,25 ms, p95 11,36 ms**.
+
+- **Fase 6, bloques B y C: pasajeros y Old Fallen Castle (2026-12-15). Hechos, falta que Limbers lo juegue.**
+  - Sin balsa propia de más plazas: arqueros y magos con `boat` esperan en la orilla y cruzan de pasajeros en el barco
+    de un soldado, con su propio campo («de pasajeros»: andar y barco, sin picar ni escaleras). GameTest
+    `arquerosCruzanDePasajeros` (3,5 s).
+  - Old Fallen Castle, con los datos de Bedrock y lo nuevo: de cada oleada, 6, 12 y 18 soldados con barco y escaleras
+    salen de la orilla este del lago, desembarcan al pie de la roca y la suben hasta la explanada de la puerta, donde
+    pican el muro con los del puente.
+  - Al probarlo salieron seis cosas, arregladas (detalle en el plan): el lago a medio convertir (agua corriente encima
+    del agua, que hunde los barcos; se asienta con las reglas del juego al empezar, `world/WaterSettling.kt`), las
+    esquinas del camino, los barcos desviados, todos al mismo sitio de la playa, el barco vacío que tapaba la orilla
+    (el que rema lo recoge al bajar, como un jugador) y los que ya han bajado cerrando el paso.
+  - En la partida: los 4 barcos de la oleada 1 cruzan en unos 8 s y desembarcan en 4 s; los 6 de la oleada 2, en 10 s.
+  - **Medido** (2026-12-15, mod 0.0.1, MC 26.3, servidor de desarrollo sin jugadores, PC despejado: sin Chrome, Edge,
+    Teams ni Notion; `/bastion medir 240` nada más empezar la partida). Mide las Fases 5 y 6 juntas:
+    - **Stonehill:** **20,00 ticks/s, 1,14 ms por tick de media, p95 2,58 ms, peor 41 ms** (oleadas 1 y 2; al final, 11
+      invasores y 12 defensores). El 2026-12-08, con Chrome y Notion abiertos, daba 1,6-3,1 de media y peores de
+      490-830 ms.
+    - **Old Fallen Castle:** **20,00 ticks/s, 1,21 ms de media, p95 2,88 ms, peor 67,5 ms** (oleada 1 entera y el
+      principio de la 2, con 46 invasores y 12 barcos cruzando; el peor tick, al desembarcar el segundo barco de la
+      oleada 2, con 8 chunks cargados en ese tick). Los campos: el de barcos, 8.228 casillas en 22 ms repartidos en 5
+      ticks; montar la partida, 143 ms una vez.
+
+- **Fase 6, bloque A: barcos (2026-12-15). Hecho, falta que Limbers lo vea.** Plan y resultado en
+  [planes/barcos.md](planes/barcos.md); la fase, en [planes/fase-6.md](planes/fase-6.md).
+  - El agua entra en el campo de flujo para quien lleva barco (`UnitCount.boat`): embarcar, remar y desembarcar son
+    pasos con coste (`Moves`), y hay un campo más, «de barcos». Cada uno elige entre el agua y el rodeo por coste.
+  - El invasor saca el barco de roble del juego, lo pone en el agua y sube, o sube al de un compañero que espera (van
+    de dos en dos). El remero lo lleva con los mandos del barco del juego desde el servidor, sin Mixin. Desembarcan
+    solo en orillas a la altura del agua: en una más alta el juego deja al pasajero encima del barco, y saltar desde
+    ahí acababa en el agua. Van sentados (postura nueva `misc.sit`).
+  - GameTests `soldadosCruzanElLagoEnBarco` (6 al otro lado de un lago de 14 bloques en 3,5 s, en 3 barcos) y
+    `conBarcoCruzanSinBarcoRodean`. 73 GameTests, 5 pasadas en verde. Sin medir.
+  - Para verlo: `./gradlew runClientPruebas`, entrar en un mundo plano y
+    `/test run bastion-gametest:bastion_game_test_soldados_cruzan_el_lago_en_barco`.
+  - **Old Fallen Castle convertido** con Chunker (`tools/mundo.sh convertir`). En la orilla este del lago (x ≈ 88,
+    z -432..-376) hay playas bajas para embarcar; al pie este de la roca del castillo (x 10..22, z -476..-446), otras para
+    desembarcar, pero de ahí al castillo hay unos 40 bloques de pared.
+
+- **Cierre de la Fase 5 (2026-12-11).** Revisión de cierre con un workflow de 13 agentes (unos 860.000 tokens) sobre
+  todo lo de hoy: 6 fallos confirmados y arreglados, 1 descartado (detalle en los dos planes de abajo). También: la
+  reconexión del cliente de desarrollo (`client/DevReconnect.kt`): tras cada cambio se reinicia solo el servidor y el
+  cliente vuelve a entrar solo (regla nueva en AGENTS.md). 71 GameTests, 5 pasadas en verde. Sin medir: el PC no
+  estaba despejado.
+
+- **El cuerno, los objetos y a quién atacan los invasores (2026-12-11), al jugarlo Limbers.** Los objetos de las
+  órdenes se dan a todos al empezar, no se pierden al morir y vuelven al reaparecer. Al cuerno de la mano acuden los 4
+  cuerpo a cuerpo más cercanos aunque estén peleando o replegados (decisión de Limbers). Los invasores van a por el
+  más cercano, sea aliado o jugador, como en Bedrock. Detalle en [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md),
+  «Después».
+
+- **Los replegados defienden todo el castillo (2026-12-11).** «¿Por qué hay soldados que no pelean aún cuando los
+  enemigos ya invadieron el castillo?» Los replegados solo peleaban a 16 bloques de su casilla, como en Bedrock.
+  Limbers eligió que vayan a por cualquier invasor de dentro del castillo al que lleguen andando. Lo de dentro es el
+  campo de andar con la puerta cerrada, y además tiene que llegar el de ahora. Con 8 invasores o menos, el registro dice
+  dónde está cada uno. Plan y pruebas en
+  [planes/replegados-defienden-el-castillo.md](planes/replegados-defienden-el-castillo.md). Comprobado en Stonehill: de
+  36 invasores queda 1 en un minuto, y la puerta se repara en el descanso. Quedan dos cosas apuntadas: la caja del campo
+  no cubre el oeste del patio de Stonehill, y un invasor se atasca en la ladera junto a las escaleras de mano.
+
+- **La torre por pisos (2026-12-10), lo primero que vio Limbers al jugar la Fase 5.** «Cuando se repliegan en la torre
+  se meten todos aquí a dar vueltas, ninguno sube.» El punto de la torre estaba en la sala de abajo, un callejón sin
+  salida, y el buscador de caminos del juego se rendía dentro. Ahora la torre del mapa son sus pisos (en Stonehill, el
+  2 y el 3, a los que se sube por la escalera de fuera), los replegados se reparten entre ellos sin nadie pegado, los
+  invasores suben al último y, si el camino del juego no llega, los aliados dan unos pasos por el campo de andar
+  (`WalkTo`). Plan y pruebas en [planes/torre-por-pisos.md](planes/torre-por-pisos.md). Comprobado en Stonehill con
+  el atajo nuevo `/bastion partida repliegue torre`: suben los 8, pelean en la escalera y vuelven en el descanso
+  (pasando por el patio). Dos revisiones con workflow: 3 fallos reales, arreglados. Falta medirlo con el PC despejado
+  y que Limbers lo juegue. El piso 4 no se usa: se sube por una escala de mano, y el buscador del juego no las usa.
+
+- **Fase 5, bloques C y D, y lo que quedaba (2026-12-10). Hecho, falta que Limbers lo juegue.**
+  - **C, los monstruos del juego en el castillo** ([planes/intrusos.md](planes/intrusos.md)). Probado antes en
+    Stonehill de noche: entraban creepers y los aliados los miraban. Ahora el monstruo que entra en la zona del castillo,
+    o que hiere a un jugador, es un intruso. El aliado va a por él (a 16 bloques de su puesto) cuando no tiene invasor
+    al que atacar; los tiradores le disparan.
+  - **D, la «bolita»** ([planes/bolita.md](planes/bolita.md)). Medida con la prueba de campo de Bedrock
+    (`/bastion escena campo`): 30 contra 50, cuatro peleas. 5,6 a 6,4 vecinos y 9 a 14 % con 5 o más enemigos encima,
+    lo mismo que Bedrock conseguía con la reserva de 1,5. **No se porta nada.**
+  - **Los aliados vivos se curan del todo al empezar el descanso**, como en Bedrock (`restoreAllies`). Los caídos no se
+    reponen: lo hacen los refuerzos.
+  - **Las dos pruebas frágiles, arregladas** (las investigó un workflow). `muroSeRepara` era un fallo del juego: con dos
+    reparadores, el que iba por delante ponía el bloque de dentro tapando el de fuera que el otro aún no había puesto, y
+    ese quedaba emparedado. Ahora se respeta «de fuera hacia dentro» también entre soldados (`WallRepair.behind`).
+    `puertaDeMaderaSeAbre` era de la prueba: el aliado y el invasor iban en la misma batalla y se mataban en la puerta.
+  - Revisado con un workflow (8 agentes): 3 fallos reales, arreglados. El más serio: un monstruo pegado al muro por
+    fuera contaba como intruso, y el soldado de la puerta se quedaba aplastado contra el muro. Ahora solo va a por los
+    intrusos a los que llega andando.
+  - 67 GameTest (5 nuevas). 5 de 5 pasadas en verde, sin las dos frágiles.
+  - **Pendiente:** la medida de rendimiento con el PC despejado (de los bloques A a C; hoy había Chrome, Edge y Teams
+    abiertos). **Para Limbers:** jugar la Fase 5 entera; el cuerno solo se ha probado en GameTest.
+  - **Siguiente:** lo que Limbers vea al jugarla. Después, la Fase 6 (agua) u otra cosa, cuando él lo decida.
+
+- **Fase 5, bloque B: el jugador manda (2026-12-09). Hecho, falta que Limbers lo juegue.** Plan, decisiones y
+  resultados en [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md).
+  - Tres objetos con marca propia, que se dan al empezar la partida (y con `/bastion partida objetos`): la **pluma**
+    (retirada: todos corren a su puesto sin pararse), la **vara de blaze** (al ataque: los cuerpo a cuerpo salen a por
+    el invasor más cercano al que se llegue andando; con el muro en pie esperan dentro de la puerta) y el **cuerno de
+    cabra** (escolta de 4 hasta el fin de la oleada, una vez por minuto; agachado, se despide). Si rodean a un jugador
+    (3 invasores a 5 bloques), acuden 6 solos.
+  - La postura (`stanceLogic`) no se porta: lo cubren los puestos.
+  - **En Stonehill:** con el muro en pie, los 8 de la salida esperan en el punto de salida; tras la brecha pelean en la
+    puerta y la moral los repliega al patio; la retirada y el descanso, bien. El cuerno, solo en GameTest (hace falta un
+    jugador).
+  - 62 GameTest (7 nuevas). Revisado con un workflow (14 agentes): 6 fallos reales, arreglados. En cada tanda de 5
+    pasadas falló una vez una prueba de los bloques anteriores que este cambio no toca: `muroSeRepara` y
+    `puertaDeMaderaSeAbre`. **Arregladas el 2026-12-10** (arriba).
+  - **Pendiente:** la medida con el PC despejado. **Para Limbers:** la salida es solo de los cuerpo a cuerpo (en
+    Bedrock salían también los tiradores), y la retirada lleva al puesto actual (el replegado, al patio o la torre).
+
+- **Fase 5, bloque A: la moral y el repliegue (2026-12-09). Hecho, falta que Limbers lo juegue.** Reparto de la fase
+  en [planes/fase-5.md](planes/fase-5.md) (A moral, B órdenes y cuerno, C intrusos, D la bolita, solo si la medida lo
+  pide). Plan, resultados y revisión en [planes/moral.md](planes/moral.md).
+  - Los soldados aliados superados (más del doble de vida enemiga cerca) y castigados (menos del 60 % de su mejor
+    momento) se repliegan al patio y luego a la torre, corriendo ellos mismos (+30 %, el sprint del juego). Allí pelean a
+    16 bloques (la «Defensa» de Bedrock). Los refuerzos se suman a la línea, los invasores van tras ellos (los campos
+    pasan a la torre) y en el descanso vuelven a su puesto. Un aviso en el chat con cada repliegue.
+  - **Las unidades abren ellas mismas las puertas de madera** (la torre de Stonehill tiene una); las de hierro no.
+  - **En Stonehill:** patio a los 21 s de la brecha, torre 30 s después, oleada vencida sin la red de seguridad,
+    reparación y puerta cerrada a los 15 s del descanso.
+  - Revisado con un workflow de varios agentes (Limbers: en la cuenta de Luz García se permiten): 5 fallos reales,
+    arreglados. 55 GameTest, 5 de 5.
+  - **Pendiente:** la medida con el PC despejado. **A mirar jugando:** si se repliegan demasiado pronto o tarde, y el
+    aviso del chat. La cura en el descanso, hecha el 2026-12-10 (arriba).
 
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** los cambios pequeños (arte, cifras, datos), con build
   y commit; los grandes (IA, rutas), con plan, pruebas y medida, y Astra una sola vez al final del bloque. Ver
@@ -36,7 +241,8 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
     por el campo…»), para ver cada trampa nueva. Desde el mundo limpio la cueva no atrapa: el soldado puesto allí sube
     a la puerta y la pica.
   - **Atajos de pruebas (2026-12-08, Limbers: «llevamos horas»):** `/bastion partida brecha` (abre un paso en la
-    puerta), `/bastion partida descanso` (da la oleada por vencida) y `/bastion partida invasor <unidad> <x y z>`.
+    puerta), `/bastion partida descanso` (da la oleada por vencida), `/bastion partida invasor <unidad> <x y z>` y,
+    desde el 2026-12-10, `/bastion partida repliegue patio|torre`.
     Probar la brecha y la reparación en Stonehill pasa de 8-10 min a 70 s con el servidor arrancando. **Forma de
     trabajar:** cada fallo, a una GameTest pequeña o a estos atajos; la partida entera y las 5 pasadas, una vez al final.
   - **Sin fecha:** la medida de la puerta reforzada y del bloque C con el PC despejado. El equilibrio de la oleada 2 y guardar la
@@ -246,6 +452,7 @@ desde **Windows** (ver «Desarrollar en Windows», abajo).*
   tools/mundo.sh reponer stonehill              # Stonehill limpio
   mkfifo /tmp/bastion.in                        # (con rm -f antes si ya existe)
   tail -f /tmp/bastion.in | ./gradlew runServer --console=plain > /tmp/bastion-server.log 2>&1 &   # en segundo plano
+  # En Windows (Git Bash) no hay mkfifo: un archivo normal vale igual, `: > run/bastion.in` y `>>` para cada orden.
   echo 'bastion partida empezar stonehill' > /tmp/bastion.in
   echo 'bastion medir 240' > /tmp/bastion.in    # banco: ms por tick y ticks lentos, al final en el registro
   echo 'stop' > /tmp/bastion.in                 # y luego matar el `tail -f`
@@ -616,8 +823,9 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 - [x] Mapas en JSON: formato, lector y comprobaciones. Stonehill con sus datos de Bedrock, 43 de 43 puntos bien
       sobre el mundo.
 - [ ] Convertir Old Fallen Castle, The Combat Castle e Ice Castle con `tools/mundo.sh` y comprobar sus
-      coordenadas. **Falta que Limbers descargue los `.mcworld` de mcpedl** (enlaces en
-      `../Bastion/assets/worlds/README.md`). Sus mapas JSON, cuando se jueguen.
+      coordenadas. **Old Fallen Castle, hecho y con su mapa JSON (2026-12-15).** Los otros dos ya están en
+      `../Bastion/assets/worlds/` (Ice Castle, `.mcworld`; The Combat Castle, carpeta). **Ice Castle, hecho y con su
+      mapa JSON (2026-12-20, Fase 7, bloque D).** The Combat Castle, cuando se juegue.
 - [x] Copia limpia de cada mundo convertido (`tools/mundo.sh`): hecha la de Stonehill.
 - [x] Ver rutas y campos de flujo en el juego (`/bastion ver`). Falta que Limbers lo vea.
 
@@ -651,25 +859,44 @@ GameTest funcionan igual que antes, sobre la estructura nueva.
 
 Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo si en Java hace falta.
 
-- [ ] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita».
-- [ ] Moral: repliegue al patio y a la torre (`moraleLogic`).
-- [ ] Postura y puestos de defensa (`stanceLogic`, `postLogic`).
-- [ ] Órdenes al ejército con objetos en la mano: retirada, salida y defender.
-- [ ] Cuerno de rescate y escolta (`rescueLogic`).
-- [ ] Monstruos del juego dentro del castillo (`intruderLogic`).
+- [x] Grupos con objetivos repartidos y reserva (`squadLogic`), contra la «bolita»: medido, no hace falta (bloque D,
+      ver planes/bolita.md).
+- [x] Moral: repliegue al patio y a la torre (`moraleLogic`). Bloque A, ver planes/moral.md. Jugado: la torre por pisos y
+      los replegados contra los de dentro del castillo (planes/torre-por-pisos.md, planes/replegados-defienden-el-castillo.md).
+- [x] Postura y puestos de defensa (`stanceLogic`, `postLogic`): los puestos desde la Fase 3; la postura no hace falta
+      (bloque B, ver planes/ordenes-y-cuerno.md).
+- [x] Órdenes al ejército con objetos en la mano: retirada, salida y defender. Bloque B. Jugado: los objetos, siempre a
+      mano.
+- [x] Cuerno de rescate y escolta (`rescueLogic`). Bloque B. Jugado: al cuerno de la mano acuden los 4 más cercanos
+      (decisión de Limbers del 2026-12-11).
+- [x] Monstruos del juego dentro del castillo (`intruderLogic`). Bloque C, ver planes/intrusos.md.
+- [x] Los aliados se curan en el descanso (`restoreAllies` de Bedrock, sin reponer a los caídos).
+
+**Cerrada el 2026-12-11.** Falta medirla con el PC despejado. Apuntado para después: la caja del campo de andar no cubre
+el oeste del patio de Stonehill, y un invasor se atasca en la ladera, fuera del muro, junto a las escaleras de mano.
 
 ### Fase 6: agua
 
-- [ ] Escena B: un invasor que embarca, rema y desembarca él mismo.
-- [ ] Navegación anfibia y barcos de varias plazas.
-- [ ] Old Fallen Castle con su lago: unos cruzan el agua y otros van por tierra.
+- [x] Escena B: un invasor que embarca, rema y desembarca él mismo (2026-12-15, [planes/barcos.md](planes/barcos.md)).
+- [x] Navegación anfibia y barcos de varias plazas: sin balsa propia, arqueros y magos cruzan de pasajeros (2026-12-15,
+      [planes/pasajeros.md](planes/pasajeros.md)).
+- [x] Old Fallen Castle con su lago: unos cruzan el agua y otros van por tierra (2026-12-15,
+      [planes/old-fallen-castle.md](planes/old-fallen-castle.md)). Falta que Limbers lo juegue.
 
 ### Fase 7: guerra progresiva y gran escala
 
-- [ ] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
-- [ ] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas.
-- [ ] Nivel de detalle: las unidades lejanas piensan menos.
-- [ ] Batallas más largas y con más unidades, para ver el techo. Varios frentes (Ice Castle).
+Plan por bloques en [planes/fase-7.md](planes/fase-7.md) (2026-12-15).
+
+- [x] «Lugares»: varios puntos que defender por mapa, con retirada entre ellos (pedido por Limbers en Bedrock).
+- [x] Tope de unidades en el campo y reservas; presupuesto por oleada; ritmo por etapas (bloque B, 2026-12-15,
+      [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md)). Falta que Limbers lo juegue.
+- [x] Nivel de detalle: las unidades lejanas piensan menos. **Cerrado sin hacer** (2026-12-20): con el tope de 400 por
+      bando no hace falta (ver [planes/techo.md](planes/techo.md)), y Ice Castle, el mapa más grande, va a 2,3 ms por
+      tick. Si un mapa lo pide, se retoma.
+- [x] Batallas con más unidades, para ver el techo (bloque A, 2026-12-15, [planes/techo.md](planes/techo.md)): tope de
+      400 por bando.
+- [x] Varios frentes (Ice Castle, bloque D, 2026-12-20, [planes/ice-castle.md](planes/ice-castle.md)). Falta que Limbers
+      lo juegue.
 
 ### Fase 8: unidades nuevas
 
@@ -727,6 +954,13 @@ Lo que en Bedrock era su Fase 3, que allí quedó sin cerrar. Cada punto, solo s
 - **Arte propio para todas las unidades (Limbers, 2026-12-08):** 2 por sesión, como el mago, antes del bloque C. La
   Fase 5, todavía no.
 - **Proceso según el tamaño del cambio (Limbers, 2026-12-08):** ver [AGENTS.md](../AGENTS.md).
+- **Presupuesto y ritmo de las oleadas (Limbers, 2026-12-15):** soldado 1 punto, arquero y mago 2; el presupuesto se
+  ajusta como mucho un 20 % por los jugadores y los aliados vivos; cuatro etapas (escaramuza, choque, respiro de 20-30 s
+  y empuje); y se pierde también sin aliados ni refuerzos. Ver [planes/tope-y-ritmo.md](planes/tope-y-ritmo.md).
+- **La puerta de un patio caído no se repara (Limbers, 2026-12-20):** no quedan soldados cerca, y los de la base no
+  salen a una puerta perdida. Ver [planes/ice-castle.md](planes/ice-castle.md).
+- **Tope de 400 unidades por bando en el campo (2026-12-15),** de la medida del techo: la mitad de las unas 800 que
+  aguanta el servidor. Ver [planes/techo.md](planes/techo.md).
 
 ## Decisiones abiertas
 

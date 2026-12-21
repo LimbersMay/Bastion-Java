@@ -3,6 +3,7 @@ package dev.limbers.bastion.core.flow
 import dev.limbers.bastion.core.route.Cell
 import dev.limbers.bastion.core.route.CellAt
 import dev.limbers.bastion.core.route.RouteCell
+import dev.limbers.bastion.core.route.Surface
 import java.util.BitSet
 import java.util.PriorityQueue
 
@@ -26,8 +27,8 @@ data class Box(val minX: Int, val minY: Int, val minZ: Int, val maxX: Int, val m
  */
 class FlowField internal constructor(
 	val box: Box,
-	private val dist: IntArray,
-	private val next: IntArray,
+	private val dist: IntPages,
+	private val next: IntPages,
 	/** Casillas cuyo siguiente paso no es andar: hay que picar, poner una escalera o trepar (`FlowGraph`). Nulo: ninguna. */
 	private val special: BitSet? = null,
 ) {
@@ -64,7 +65,7 @@ class FlowField internal constructor(
 		/** Un campo sin ninguna casilla alcanzable: mientras se calcula el primero. */
 		fun empty(box: Box): FlowField {
 			val size = box.sizeX * box.sizeY * box.sizeZ
-			return FlowField(box, IntArray(size) { -1 }, IntArray(size) { -1 })
+			return FlowField(box, IntPages(size), IntPages(size))
 		}
 
 		/**
@@ -85,12 +86,12 @@ class FlowField internal constructor(
  */
 class FlowFieldBuilder(val box: Box, goals: Collection<Cell>, private val cellAt: CellAt, private val maxFall: Int = 3) {
 	private val size = box.sizeX * box.sizeY * box.sizeZ
-	private val dist = IntArray(size) { -1 }
-	private val next = IntArray(size) { -1 }
+	private val dist = IntPages(size)
+	private val next = IntPages(size)
 	private val field = FlowField(box, dist, next)
 
 	/** Lectura del mundo, con caché: cada casilla se pregunta muchas veces. */
-	private val cache = arrayOfNulls<RouteCell>(size)
+	private val cache = RefPages<RouteCell>(size)
 
 	/** Cola con (distancia << 32 | índice). */
 	private val open = PriorityQueue<Long>()
@@ -117,10 +118,16 @@ class FlowFieldBuilder(val box: Box, goals: Collection<Cell>, private val cellAt
 	private fun free(c: RouteCell) = c.cost == 0.0 && !c.ground
 
 	private fun standable(x: Int, y: Int, z: Int) =
-		box.contains(x, y, z) && free(cell(x, y, z)) && free(cell(x, y + 1, z)) && cell(x, y - 1, z).ground
+		box.contains(x, y, z) && free(cell(x, y, z)) && free(cell(x, y + 1, z)) && cell(x, y - 1, z).ground &&
+			Surface.fits(cell(x, y, z)) { free(cell(x, y + 2, z)) }
 
-	private fun relax(fromX: Int, fromY: Int, fromZ: Int, toIndex: Int, cost: Int) {
+	/** Lee el mundo con la caché, para `Surface`. */
+	private val cached = CellAt { x, y, z -> cell(x, y, z) }
+
+	private fun relax(fromX: Int, fromY: Int, fromZ: Int, toX: Int, toY: Int, toZ: Int, toIndex: Int, cost: Int) {
 		if (!standable(fromX, fromY, fromZ)) return
+		// Sin subir más de lo que da un salto (`Surface`): las casillas son enteras, el suelo no (losas, nieve, alfombras).
+		if (!Surface.climbable(cached, fromX, fromY, fromZ, toX, toY, toZ)) return
 		val i = field.index(fromX, fromY, fromZ)
 		val d = dist[toIndex] + cost
 		if (dist[i] >= 0 && dist[i] <= d) return
@@ -143,11 +150,11 @@ class FlowFieldBuilder(val box: Box, goals: Collection<Cell>, private val cellAt
 				val ax = bx - d[0]
 				val az = bz - d[1]
 				// Andando al mismo nivel: de A a B sin más.
-				relax(ax, by, az, bi, 1)
+				relax(ax, by, az, bx, by, bz, bi, 1)
 				// Subiendo un escalón: A está un bloque más abajo, pisa el bloque de B como escalón y necesita aire
 				// encima de la cabeza.
 				cell(bx, by - 1, bz).let { stepCell ->
-					if (stepCell.ground && !stepCell.noStep && !stepCell.climb && free(cell(ax, by + 1, az))) relax(ax, by - 1, az, bi, 2)
+					if (stepCell.ground && !stepCell.noStep && !stepCell.climb && free(cell(ax, by + 1, az))) relax(ax, by - 1, az, bx, by, bz, bi, 2)
 				}
 				// Cayendo: A está más arriba y sale andando hacia la columna de B, que debe estar libre hasta caer en B.
 				var clear = true
@@ -155,7 +162,7 @@ class FlowFieldBuilder(val box: Box, goals: Collection<Cell>, private val cellAt
 					val ay = by + h
 					if (!free(cell(bx, ay, bz)) || !free(cell(bx, ay + 1, bz))) clear = false
 					if (!clear) break
-					relax(ax, ay, az, bi, 1 + h)
+					relax(ax, ay, az, bx, by, bz, bi, 1 + h)
 				}
 			}
 		}

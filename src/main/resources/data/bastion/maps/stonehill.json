@@ -100,10 +100,14 @@
 	// El patio: la reserva de la retirada.
 	"rallyPoints": [[-316.5, 129, 212.5], [-318.5, 129, 207.5], [-314.5, 129, 214.5]],
 
-	// La torre del homenaje: la sala grande al norte del patio (x -330..-316, z 184..192, suelo a y 127), con la
-	// puerta al patio en x -318, z 193. En Bedrock se llegaba a pie desde el patio en 29 pasos. El punto va en el
-	// centro de la sala.
-	"keep": [-325.5, 128, 188.5],
+	// La torre del homenaje, al norte del patio (x -331..-316, z 184..193): un punto por piso, del primero al último
+	// (docs/planes/torre-por-pisos.md). La sala de abajo (suelo a y 127) no cuenta: es un callejón sin salida, y allí
+	// los replegados se amontonaban dando vueltas sin subir (Limbers, 2026-12-10). A los pisos de arriba se sube por
+	// fuera: la escalera del patio (x -317, z 201 a 196) lleva a la puerta del piso 2 (x -322, z 193, suelo a y 135).
+	// Del piso 2 al 3 (suelo a y 140) sube una escalera de madera en la esquina noreste (x -317..-316, z 188 a 184). El
+	// piso 4 no cuenta: se sube por una escala de mano, y el buscador de caminos del juego no sube escalas. Los puntos
+	// están en el centro de cada piso, lejos de las escaleras.
+	"keep": [[-321.5, 136, 188.5], [-320.5, 141, 188.5]],
 
 	"sortiePoint": [-288.5, 125, 207.5],
 

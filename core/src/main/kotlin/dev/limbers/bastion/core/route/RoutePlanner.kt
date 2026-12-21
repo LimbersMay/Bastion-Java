@@ -30,6 +30,13 @@ data class RouteCell(
 	val partial: Boolean = false,
 	/** Arde (madera, lana...): sostiene una escalera, pero se prefiere una cara que no arda. */
 	val flammable: Boolean = false,
+	/** Agua (no lava): ni se cruza a pie ni se pisa, pero un barco flota encima (`Moves`, con `boats`). */
+	val water: Boolean = false,
+	/**
+	 * Hasta dónde llega su forma, de 0 a 1: un bloque entero, 1; una losa de abajo, 0,5. En una casilla que se atraviesa, el
+	 * grosor de la capa fina que cubre el suelo (nieve, alfombra), o 0 (`Surface`).
+	 */
+	val top: Double = if (ground) 1.0 else 0.0,
 ) {
 	val breakable: Boolean get() = cost > 0 && cost.isFinite()
 
@@ -40,8 +47,11 @@ data class RouteCell(
 		/** Sólido que no se rompe, pero que se puede pisar. */
 		val SOLID = RouteCell(cost = Double.POSITIVE_INFINITY, ground = true)
 
-		/** Ni se cruza ni se pisa: agua y lava. */
+		/** Ni se cruza ni se pisa: lava, y el agua dentro de un bloque (escalones o losas anegados). */
 		val HAZARD = RouteCell(cost = Double.POSITIVE_INFINITY, ground = false)
+
+		/** Agua: a pie es como [HAZARD]; en barco se navega por encima. */
+		val WATER = RouteCell(cost = Double.POSITIVE_INFINITY, ground = false, water = true)
 	}
 }
 

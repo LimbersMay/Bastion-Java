@@ -12,6 +12,7 @@ import dev.limbers.bastion.unit.BoltShot
 import dev.limbers.bastion.unit.Pyromancy
 import dev.limbers.bastion.unit.BastionEntities
 import dev.limbers.bastion.unit.Invader
+import dev.limbers.bastion.unit.Defender
 import dev.limbers.bastion.unit.InvaderMage
 import dev.limbers.bastion.unit.SiegeUnit
 import dev.limbers.bastion.world.Debris
@@ -35,19 +36,30 @@ import dev.limbers.bastion.core.map.BlockBox
 import dev.limbers.bastion.core.map.DefensePost
 import dev.limbers.bastion.core.map.Gate
 import dev.limbers.bastion.core.map.MapDef
+import dev.limbers.bastion.core.map.Pacing
+import dev.limbers.bastion.core.map.Place
 import dev.limbers.bastion.core.map.Pos
 import dev.limbers.bastion.core.map.PostKind
 import dev.limbers.bastion.core.map.Reinforcements
 import dev.limbers.bastion.core.map.Replace
 import dev.limbers.bastion.core.map.UnitCount
+import dev.limbers.bastion.core.map.UnitSpawn
 import dev.limbers.bastion.core.map.Wall
 import dev.limbers.bastion.core.map.Wave
+import dev.limbers.bastion.core.wave.WaveStage
+import dev.limbers.bastion.core.morale.Layer
+import dev.limbers.bastion.game.DefenseLines
+import dev.limbers.bastion.game.OrderItems
+import dev.limbers.bastion.core.orders.EscortMode
+import dev.limbers.bastion.core.orders.Rescue
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
 import net.fabricmc.fabric.api.gametest.v1.GameTest
+import net.minecraft.resources.Identifier
 import net.minecraft.world.phys.AABB
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow
 import net.minecraft.core.BlockPos
+import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.core.Direction
 import net.minecraft.gametest.framework.GameTestHelper
 import net.minecraft.world.entity.EntitySpawnReason
@@ -65,12 +77,15 @@ import net.minecraft.world.entity.ai.attributes.Attributes
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.level.block.Blocks
+import net.minecraft.world.level.block.SnowLayerBlock
 import net.minecraft.tags.BlockTags
 import net.minecraft.world.entity.item.FallingBlockEntity
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.item.PrimedTnt
 import net.minecraft.world.level.gamerules.GameRules
 import net.minecraft.world.level.block.LadderBlock
+import net.minecraft.world.level.block.DoorBlock
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf
 import net.minecraft.world.phys.Vec3
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -192,6 +207,88 @@ class BastionGameTest {
 			val behind = invaders.count { it.x >= origin.x + 14 }
 			helper.assertTrue(behind == invaders.size, "solo $behind de ${invaders.size} han cruzado la puerta")
 			report(helper, "campoDeFlujo", "${invaders.size} invasores al otro lado del muro")
+		}
+	}
+
+	/**
+	 * Una brecha que no se cruza a pie, como la del oeste de Ice Castle: el patio y la base del muro (x 12, y 2-5) están un
+	 * bloque más altos que el suelo de fuera, y un mordisco abre el hueco a partir de y 3, dos por encima del suelo de fuera.
+	 * Hay brecha, pero el mago de fuera sigue con el muro y el arquero, delante de la puerta. Otro mordisco abre lo de abajo:
+	 * el campo de andar se recalcula y ya llega a los dos (docs/planes/ice-castle.md).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun brechaEnAltoNoSeCruza(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (x in 12..22) for (z in 0..10) helper.level.setBlock(origin.offset(x, 1, z), Blocks.STONE.defaultBlockState(), 2)
+		for (z in 0..10) for (y in 2..6) if (y == 6 || z !in 3..7) helper.level.setBlock(origin.offset(12, y, z), bricks, 2)
+		fun up(x: Int) = Pos(origin.x + x + 0.5, origin.y + 2.0, origin.z + 5.5)
+		val gate = Gate("puerta", outside = at(origin, 10, 5), inside = up(14),
+			walls = listOf(Wall(Pos(origin.x + 12.0, origin.y + 2.0, origin.z + 3.0), Pos(origin.x + 12.0, origin.y + 5.0, origin.z + 7.0), "minecraft:dark_oak_planks")))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 9)), rally = up(18), wave = wave, gates = listOf(gate), intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val b = game.battle
+		var mage: SiegeUnit? = null
+		var archer: SiegeUnit? = null
+		var step = 0
+		var high = ""
+		helper.succeedWhen {
+			val walls = game.walls ?: error("la partida no tiene muros")
+			if (step == 0) {
+				helper.assertTrue(game.state.phase == Phase.WAVE && b.approachFlow != null && b.castle != null, "esperando a la oleada y a los campos")
+				mage = game.spawnAt("invader_wizard", at(origin, 6, 3).let { Vec3(it.x, it.y, it.z) })!!.also { it.isNoAi = true }
+				archer = game.spawnAt("invader_archer", at(origin, 6, 7).let { Vec3(it.x, it.y, it.z) })!!.also { it.isNoAi = true }
+				walls.bite(origin.offset(12, 4, 5), null)
+				step = 1
+			}
+			if (step == 1) {
+				helper.assertTrue(game.state.breached, "el hueco en alto no cuenta como brecha")
+				helper.assertTrue(!b.reaches(b.flow, mage!!) && b.siegesWall(mage!!) && b.flowFor(archer!!) === b.approachFlow,
+					"con el hueco en alto el mago deja el muro (${b.siegesWall(mage!!)}) o el arquero la puerta")
+				high = "con el hueco en alto, el mago sigue con el muro"
+				walls.bite(origin.offset(12, 2, 5), null)
+				step = 2
+			}
+			helper.assertTrue(b.reaches(b.flow, mage!!) && b.reaches(b.flow, archer!!), "el campo de andar aún no llega a los de fuera")
+			helper.assertTrue(!b.siegesWall(mage!!) && b.flowFor(archer!!) === b.flow, "con paso, el mago sigue con el muro o el arquero no entra")
+			game.stop(discard = true)
+			report(helper, "brechaEnAltoNoSeCruza", "$high; con paso, los dos entran")
+		}
+	}
+
+	/**
+	 * Una ladera nevada, como el camino de Ice Castle: de una losa (x 7) a 3 capas de nieve (x 8), 0,75 más arriba, que hay
+	 * que saltar; luego una alfombra (x 9) y, un bloque más arriba (x 10), 4 capas de nieve en la mitad norte (z 0..5), que
+	 * piden un salto de 1,31, imposible, y 2 en la sur. Luego más nieve y alfombra, y bajar. Los diez invasores, que salen
+	 * por el norte, la cruzan por el sur siguiendo el campo, en 30 s o menos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun campoEnLaderaNevada(helper: GameTestHelper) {
+		val origin = flat(helper)
+		// Por x: los bloques de piedra y las capas de nieve encima (-1, una alfombra; -2, una losa).
+		val slope = listOf(5 to (0 to 1), 6 to (0 to 2), 7 to (0 to -2), 8 to (1 to 3), 9 to (1 to -1), 10 to (2 to 4), 11 to (2 to 3), 12 to (2 to -1), 13 to (2 to 2), 14 to (1 to 3), 15 to (1 to 1), 16 to (0 to 3), 17 to (0 to 2))
+		for ((x, ground) in slope) for (z in 0..10) {
+			val (stone, layers) = ground
+			val cover = if (x == 10 && z > 5) 2 else layers
+			for (y in 1..stone) helper.level.setBlock(origin.offset(x, y, z), Blocks.STONE.defaultBlockState(), 2)
+			helper.level.setBlock(origin.offset(x, stone + 1, z), when (cover) {
+				-1 -> BuiltInRegistries.BLOCK.getValue(Identifier.parse("minecraft:brown_carpet")).defaultBlockState()
+				-2 -> Blocks.SPRUCE_SLAB.defaultBlockState()
+				else -> Blocks.SNOW.defaultBlockState().setValue(SnowLayerBlock.LAYERS, cover)
+			}, 2)
+		}
+		val box = Box(origin.x, origin.y + 1, origin.z, origin.x + 22, origin.y + 6, origin.z + 10)
+		val flow = FlowField.compute(box, (0..10).map { Cell(origin.x + 21, origin.y + 1, origin.z + it) }, LevelCells(helper.level, ItemStack(Items.IRON_AXE)))
+		val battle = Battle(helper.level, flow)
+		val invaders = (0 until 10).map { i ->
+			BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(2 + i % 2, 1, i / 2), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		}
+		BattleDirector.start(battle)
+		invaders.forEach { watchNoTeleport(helper, it) }
+		helper.succeedWhen {
+			helper.assertTrue(invaders.all { it.x >= origin.x + 18 }, "van por x ${invaders.map { (it.x - origin.x).toInt() }}")
+			report(helper, "campoEnLaderaNevada", "los ${invaders.size} al otro lado de la ladera")
 		}
 	}
 
@@ -756,6 +853,95 @@ class BastionGameTest {
 		}
 	}
 
+	// --- Tope, etapas y derrota (fase 7, bloque B: docs/planes/fase-7.md) ---
+
+	/**
+	 * Tope de 4 invasores en el campo: una oleada de 12 en tandas de 2. Nunca hay más de 4 en pie, y cuando caen dos, la
+	 * tanda siguiente entra entera, en el mismo tick (la reserva entra por grupos, no de uno en uno).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600)
+	fun topeEnElCampo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		// Lejos de todo, para que nadie pelee: solo cuenta quién nace y cuándo.
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0), at(origin, 0, 10)), rally = at(origin, 22, 5), fieldCap = 4,
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 12)), batchSize = 2, batchIntervalTicks = 10))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var maxAlive = 0
+		var full = 0
+		helper.onEachTick {
+			val alive = game.battle.invaders.count { it.isAlive && !it.isRemoved }
+			maxAlive = maxOf(maxAlive, alive)
+			// Con el campo lleno 20 ticks, caen dos.
+			full = if (alive >= 4) full + 1 else 0
+			if (full >= 20) {
+				game.battle.invaders.take(2).forEach { it.discard() }
+				full = 0
+			}
+			if (game.invaderSpawnTicks.size == 12 && game.waiting == 0) game.battle.invaders.forEach { it.discard() }
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.invaderSpawnTicks.size == 12, "nacieron ${game.invaderSpawnTicks.size} de 12")
+			helper.assertTrue(maxAlive <= 4, "llegó a haber $maxAlive invasores en pie con un tope de 4")
+			// De dos en dos: cada tick de salida, dos.
+			val perTick = game.invaderSpawnTicks.groupingBy { it }.eachCount().values
+			helper.assertTrue(perTick.all { it == 2 }, "tandas partidas: ${game.invaderSpawnTicks}")
+			helper.assertTrue(game.state.phase == Phase.VICTORY, "la partida está en ${game.state.phase}")
+			report(helper, "topeEnElCampo", "como mucho $maxAlive en pie; salidas en ${game.invaderSpawnTicks}")
+		}
+	}
+
+	/**
+	 * Oleada por etapas: 20 soldados en tandas de 5. La escaramuza (3) sale primero; al caer, el choque (10); luego un
+	 * respiro de 20 a 30 s sin que salga nadie, y el empuje (7).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1200)
+	fun oleadaPorEtapas(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0), at(origin, 0, 10)), rally = at(origin, 22, 5), pacing = Pacing.STAGES,
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 20)), batchSize = 5, batchIntervalTicks = 10))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		val stages = ArrayList<WaveStage>()
+		helper.onEachTick {
+			game.stage?.let { if (stages.lastOrNull() != it) stages.add(it) }
+			// Cada uno cae 5 ticks después de nacer: la escaramuza no aguanta y el choque llega enseguida.
+			game.battle.invaders.filter { it.tickCount >= 5 }.forEach { it.discard() }
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.phase == Phase.VICTORY, "la partida está en ${game.state.phase} (etapas $stages)")
+			val ticks = game.invaderSpawnTicks
+			helper.assertTrue(ticks.size == 20, "nacieron ${ticks.size} de 20")
+			helper.assertTrue(stages.take(4) == listOf(WaveStage.SKIRMISH, WaveStage.CLASH, WaveStage.BREATHER, WaveStage.PUSH), "etapas: $stages")
+			// El hueco más largo entre dos salidas es el respiro: de 20 a 30 s.
+			val gap = ticks.zipWithNext { a, b -> b - a }.max()
+			helper.assertTrue(gap in 400L..610L, "el respiro duró $gap ticks; salidas en $ticks")
+			report(helper, "oleadaPorEtapas", "etapas $stages, respiro de $gap ticks")
+		}
+	}
+
+	/** Sin aliados en pie ni refuerzos, en plena oleada, la partida se pierde aunque queden vidas (Limbers, 2026-12-15). */
+	@GameTest(structure = ARENA, maxTicks = 200)
+	fun derrotaSinTropas(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 0, 0)), rally = at(origin, 22, 5),
+			allies = listOf(UnitSpawn("ally_soldier", at(origin, 20, 5))),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		var killedAt = -1L
+		helper.onEachTick {
+			if (killedAt < 0 && game.state.phase == Phase.WAVE && game.ticks > 30) {
+				game.battle.defenders.forEach { it.discard() }
+				killedAt = game.ticks
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.phase == Phase.DEFEAT, "la partida está en ${game.state.phase}")
+			helper.assertTrue(game.state.lives == 3, "se gastaron vidas: ${game.state.lives}")
+			helper.assertTrue(game.finished, "la partida no se ha cerrado")
+			game.battle.invaders.forEach { it.discard() }
+			report(helper, "derrotaSinTropas", "derrota sin tropas con ${game.state.lives} vidas")
+		}
+	}
+
 	/**
 	 * La puerta: un muro de ladrillo con una puerta de tablones de roble oscuro. El campo de flujo no llega fuera, así que
 	 * el invasor planea su ruta y pica la puerta él mismo; la partida ve el hueco (brecha), recalcula el campo y el invasor
@@ -1060,6 +1246,1074 @@ class BastionGameTest {
 			helper.assertTrue(away < 1.5, "aún no ha vuelto a su puesto: está a %.1f".format(away))
 			game.stop(discard = true)
 			report(helper, "reparadoresVuelvenAlPuesto", "$atWave; de vuelta en su puesto (a %.1f)".format(away))
+		}
+	}
+
+	// --- La moral y el repliegue (docs/planes/moral.md) ---
+
+	/**
+	 * Una partida de moral en el llano: 6 soldados invasores salen juntos de (2, 5) y van al patio; el patio, en `rally`, y
+	 * la torre, en `keep`. Con `waves` 2 y un descanso de 10 s, hay descanso entre las dos.
+	 */
+	private fun moraleGame(helper: GameTestHelper, origin: BlockPos, rally: Pos, keep: List<Pos> = emptyList(), waves: Int = 1,
+		countdown: Double = 1.0): SiegeGame {
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 6)), batchSize = 6, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = rally, wave = wave, waves = List(waves) { wave },
+			intermission = 10.0, keep = keep, countdown = countdown)
+		return SiegeGames.start(SiegeGame(helper.level, map))
+	}
+
+	/**
+	 * Un soldado aliado en su puesto con una parte de su vida. Invulnerable, para que la prueba no dependa de cómo vaya la
+	 * pelea: los invasores no le atacan (el juego no deja apuntar a quien no se puede herir) y su vida no cambia, pero su
+	 * moral cuenta igual.
+	 */
+	private fun moraleGuard(helper: GameTestHelper, at: BlockPos, battle: Battle, health: Float) = guard(helper, at, battle).also {
+		it.health = it.maxHealth * health
+		it.setPermanentlyInvulnerable(true)
+	}
+
+	/** Ningún aliado da un salto de más de 1,5 bloques entre un tick y el siguiente: corren, no se teletransportan. */
+	private fun watchNoTeleport(helper: GameTestHelper, units: List<SiegeUnit>) {
+		val last = HashMap<SiegeUnit, Vec3>()
+		helper.onEachTick {
+			for (u in units) {
+				val now = u.position()
+				val before = last.put(u, now) ?: continue
+				if (now.distanceToSqr(before) > 1.5 * 1.5) helper.fail("El aliado ${u.id} ha saltado de $before a $now en un tick")
+			}
+		}
+	}
+
+	private fun distance(u: SiegeUnit, p: Pos) = sqrt(u.distanceToSqr(p.x, p.y, p.z))
+
+	/**
+	 * 3 soldados aliados al 30 % de vida en sus puestos (x 9) y 6 invasores enteros a 7 bloques: superados (108 de vida
+	 * contra 480) y castigados (30 %). Se repliegan al patio (x 20), corriendo ellos mismos, sin saltos, y al llegar lo
+	 * defienden.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun moralRepliegaAlPatio(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val rally = at(origin, 20, 5)
+		val game = moraleGame(helper, origin, rally)
+		val guards = listOf(4, 5, 6).map { z -> moraleGuard(helper, origin.offset(9, 1, z), game.battle, 0.3f) }
+		watchNoTeleport(helper, guards)
+		var routedAt = -1L
+		helper.onEachTick { if (routedAt < 0 && guards.all { it.layer == Layer.COURTYARD }) routedAt = helper.tick }
+		helper.succeedWhen {
+			helper.assertTrue(guards.all { it.layer == Layer.COURTYARD }, "capas: ${guards.map { it.layer }}")
+			helper.assertTrue(guards.all { it.fallBackTo == null }, "alguno aún corre")
+			val far = guards.map { distance(it, rally) }
+			helper.assertTrue(far.all { it <= 3.5 }, "lejos del patio: ${far.map { "%.1f".format(it) }}")
+			helper.assertTrue(game.lines.line == Layer.COURTYARD, "la línea está en ${game.lines.line}")
+			helper.assertTrue(guards.all { it.postRadius == DefenseLines.RALLY_RADIUS }, "radios: ${guards.map { it.postRadius }}")
+			game.stop(discard = true)
+			report(helper, "moralRepliegaAlPatio", "repliegue en el tick $routedAt; en el patio a ${far.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/**
+	 * Un solo soldado con la vida entera contra los 6: superado (unos 120 de vida contra 480), pero no castigado. No se
+	 * repliega en 7 s de oleada.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun moralAguantaEntero(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = moraleGame(helper, origin, at(origin, 20, 5))
+		val guards = listOf(moraleGuard(helper, origin.offset(9, 1, 5), game.battle, 1f))
+		helper.assertTrue(guards.single().maxHealth * 2 < 6 * 80 * 0.9f, "el soldado no estaría superado")
+		helper.onEachTick {
+			if (guards.any { it.layer != Layer.FIELD }) helper.fail("se han replegado con la vida entera: ${guards.map { it.layer }}")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(game.state.phase == Phase.WAVE && game.ticks >= 160, "aún no van 7 s de oleada (${game.state.phase}, ${game.ticks})")
+			helper.assertTrue(game.battle.invaders.size == 6, "invasores: ${game.battle.invaders.size}")
+			game.stop(discard = true)
+			report(helper, "moralAguantaEntero", "nadie se repliega en ${game.ticks - 20} ticks de oleada")
+		}
+	}
+
+	/**
+	 * Tras replegarse al patio se vence la oleada: en el descanso vuelven andando a su puesto de antes y ya no constan
+	 * como replegados.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun repliegadosVuelvenEnElDescanso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val rally = at(origin, 20, 5)
+		val game = moraleGame(helper, origin, rally, waves = 2)
+		val posts = listOf(4, 5, 6).map { z -> origin.offset(9, 1, z) }
+		val guards = posts.map { moraleGuard(helper, it, game.battle, 0.3f) }
+		watchNoTeleport(helper, guards)
+		var arrived = false
+		helper.onEachTick {
+			if (!arrived && guards.all { it.layer == Layer.COURTYARD && it.fallBackTo == null }) {
+				arrived = true
+				game.battle.invaders.forEach { it.discard() }
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(arrived, "no llegaron a replegarse")
+			helper.assertTrue(game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.layer == Layer.FIELD && it.homePost == null }, "siguen replegados: ${guards.map { it.layer }}")
+			helper.assertTrue(guards.zip(posts).all { (g, p) -> g.post == p }, "puestos: ${guards.map { it.post?.toShortString() }}")
+			helper.assertTrue(guards.all { it.postRadius == SiegeGame.POST_RADIUS }, "radios: ${guards.map { it.postRadius }}")
+			val away = guards.map { g -> g.post!!.let { sqrt(g.distanceToSqr(it.x + 0.5, it.y.toDouble(), it.z + 0.5)) } }
+			helper.assertTrue(away.all { it < 1.5 }, "aún no han vuelto: ${away.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			report(helper, "repliegadosVuelvenEnElDescanso", "de vuelta en sus puestos a ${away.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/**
+	 * Con los aliados ya en el patio (x 15) y heridos, se repliegan a la torre (x 20, z 1). La línea cae a la torre y el
+	 * campo de andar de los invasores pasa a tenerla de meta, en vez del patio (x 18, z 8).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun invasoresVanTrasLaTorre(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val rally = at(origin, 18, 8)
+		val keep = at(origin, 20, 1)
+		val game = moraleGame(helper, origin, rally, keep = listOf(keep))
+		val guards = listOf(5, 6, 7).map { z ->
+			moraleGuard(helper, origin.offset(15, 1, z), game.battle, 0.3f).also {
+				it.homePost = origin.offset(9, 1, z)
+				it.layer = Layer.COURTYARD
+			}
+		}
+		watchNoTeleport(helper, guards)
+		helper.succeedWhen {
+			helper.assertTrue(guards.all { it.layer == Layer.KEEP && it.fallBackTo == null }, "capas: ${guards.map { it.layer }}, corren: ${guards.count { it.fallBackTo != null }}")
+			val far = guards.map { distance(it, keep) }
+			helper.assertTrue(far.all { it <= 3.5 }, "lejos de la torre: ${far.map { "%.1f".format(it) }}")
+			helper.assertTrue(game.lines.line == Layer.KEEP, "la línea está en ${game.lines.line}")
+			val flow = game.battle.flow
+			helper.assertTrue(flow.distance(keep.blockX, keep.blockY, keep.blockZ) == 0, "la torre no es la meta del campo de andar")
+			helper.assertTrue(flow.distance(rally.blockX, rally.blockY, rally.blockZ) > 0, "el patio sigue siendo meta")
+			game.stop(discard = true)
+			report(helper, "invasoresVanTrasLaTorre", "en la torre a ${far.joinToString { "%.1f".format(it) }}; el campo lleva a la torre")
+		}
+	}
+
+	// --- Los lugares (docs/planes/lugares.md) ---
+
+	/** Una partida en el llano con la base en `rally` y los `places` que se den; los invasores salen de (2, 5). */
+	private fun placesGame(helper: GameTestHelper, origin: BlockPos, rally: Pos, places: List<Place>, invaders: Int = 6, waves: Int = 1,
+		gates: List<Gate> = emptyList(), allies: List<UnitSpawn> = emptyList(), reinforcements: Reinforcements? = null): SiegeGame {
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", invaders)), batchSize = invaders, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = rally, wave = wave, waves = List(waves) { wave },
+			intermission = 10.0, gates = gates, allies = allies, reinforcements = reinforcements).copy(places = places)
+		return SiegeGames.start(SiegeGame(helper.level, map))
+	}
+
+	/** Tres soldados de la aldea (x 9) al 30 % de vida, ya replegados en su centro: si los superan, les toca irse a otro lugar. */
+	private fun villageGuards(helper: GameTestHelper, origin: BlockPos, game: SiegeGame) = listOf(4, 5, 6).map { z ->
+		moraleGuard(helper, origin.offset(9, 1, z), game.battle, 0.3f).also {
+			it.site = 1
+			it.layer = Layer.COURTYARD
+		}
+	}
+
+	/**
+	 * Los 3 de la aldea, superados por 6 invasores, se van corriendo al molino (x 21, z 1), que resiste con un soldado
+	 * entero, aunque la base (x 20, z 8), vacía, les quede más cerca. Andando, sin saltos, y al llegar son de los suyos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun superadosLleganAlOtroLugar(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val mill = at(origin, 21, 1)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 8), places = listOf(
+			Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 9, 5))), Place("molino", "el molino", rallyPoints = listOf(mill))))
+		val guards = villageGuards(helper, origin, game)
+		moraleGuard(helper, origin.offset(21, 1, 2), game.battle, 1f).site = 2
+		watchNoTeleport(helper, guards)
+		helper.succeedWhen {
+			helper.assertTrue(guards.all { it.site == 2 && it.homeSite == 1 }, "lugares: ${guards.map { it.site }}")
+			helper.assertTrue(guards.all { it.fallBackTo == null && it.layer == Layer.COURTYARD }, "alguno aún corre")
+			val far = guards.map { distance(it, mill) }
+			helper.assertTrue(far.all { it <= 3.5 }, "lejos del molino: ${far.map { "%.1f".format(it) }}")
+			helper.assertTrue(game.lines.moved == 3, "retirados a otro lugar: ${game.lines.moved}")
+			helper.assertTrue(game.lines.line == Layer.FIELD, "la línea de la base se ha movido: ${game.lines.line}")
+			game.stop(discard = true)
+			report(helper, "superadosLleganAlOtroLugar", "en el molino a ${far.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/** Al irse los de la aldea, la aldea cae y los invasores, que iban a ella, siguen andando hasta la base. */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun invasoresSiguenAlSiguienteLugar(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val village = at(origin, 9, 5)
+		val base = at(origin, 20, 5)
+		val game = placesGame(helper, origin, rally = base, places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(village))))
+		val guards = villageGuards(helper, origin, game)
+		var villageFirst = false
+		helper.onEachTick {
+			val flow = game.battle.flow
+			if (!game.lines.fallen(1) && flow.distance(village.blockX, village.blockY, village.blockZ) == 0) villageFirst = true
+			// Ya en la base, quietos: si pelearan, tumbarían a los invasores antes de que llegasen.
+			for (g in guards) if (g.site == 0 && g.fallBackTo == null) g.isNoAi = true
+		}
+		helper.succeedWhen {
+			helper.assertTrue(villageFirst, "la aldea no ha sido meta de los invasores")
+			helper.assertTrue(game.lines.fallen(1) && !game.lines.fallen(0), "caídos: aldea ${game.lines.fallen(1)}, base ${game.lines.fallen(0)}")
+			helper.assertTrue(guards.all { it.site == 0 }, "lugares: ${guards.map { it.site }}")
+			helper.assertTrue(game.battle.flow.distance(village.blockX, village.blockY, village.blockZ) > 0, "la aldea caída sigue siendo meta")
+			val far = game.battle.invaders.map { distance(it, base) }
+			helper.assertTrue(far.size == 6 && far.all { it <= 5.0 }, "invasores lejos de la base: ${far.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			report(helper, "invasoresSiguenAlSiguienteLugar", "los 6 en la base a ${far.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/** Vencida la oleada, los que se fueron a la base vuelven andando a la aldea, que deja de estar caída. */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun vuelvenASuLugarEnElDescanso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 5), waves = 2,
+			places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 9, 5)))))
+		val guards = villageGuards(helper, origin, game)
+		val posts = guards.map { it.post }
+		watchNoTeleport(helper, guards)
+		var arrived = false
+		helper.onEachTick {
+			if (!arrived && game.lines.fallen(1) && guards.all { it.site == 0 && it.fallBackTo == null }) {
+				arrived = true
+				game.battle.invaders.forEach { it.discard() }
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(arrived, "no llegaron a la base")
+			helper.assertTrue(game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.site == 1 && it.homeSite == null && it.layer == Layer.FIELD }, "lugares: ${guards.map { it.site }}")
+			helper.assertTrue(guards.map { it.post } == posts, "puestos: ${guards.map { it.post?.toShortString() }}")
+			helper.assertTrue(!game.lines.fallen(1), "la aldea sigue caída en el descanso")
+			val away = guards.map(::awayFromPost)
+			helper.assertTrue(away.all { it < 1.5 }, "aún no han vuelto: ${away.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			report(helper, "vuelvenASuLugarEnElDescanso", "de vuelta en la aldea a ${away.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/** La orden de ataque de un jugador que está en la aldea (x 5) solo mueve a los de la aldea; sin jugador, a todos. */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun ordenSoloEnSuLugar(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 5), invaders = 1,
+			places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 5, 5)))))
+		stillInvaders(helper, game)
+		val villager = moraleGuard(helper, origin.offset(6, 1, 9), game.battle, 1f).also { it.site = 1 }
+		val keeper = moraleGuard(helper, origin.offset(20, 1, 5), game.battle, 1f)
+		var local = -1L
+		helper.onEachTick {
+			if (local >= 0 || game.state.phase != Phase.WAVE) return@onEachTick
+			val player = hornPlayer(helper, game, origin, 5.5, 5.5)
+			helper.assertTrue(game.order(OrderItems.Kind.SORTIE, player), "no se ha dado la orden")
+			helper.assertTrue(villager.hunting && !keeper.hunting, "cazan: aldea ${villager.hunting}, base ${keeper.hunting}")
+			local = helper.tick
+			player.discard()
+		}
+		helper.succeedWhen {
+			helper.assertTrue(local >= 0 && helper.tick - local >= 20, "aún no toca la segunda orden")
+			helper.assertTrue(keeper.hunting || game.order(OrderItems.Kind.SORTIE, null), "no se ha dado la segunda orden")
+			helper.assertTrue(villager.hunting && keeper.hunting, "con la orden a todos no salen los dos")
+			game.stop(discard = true)
+			report(helper, "ordenSoloEnSuLugar", "primero solo la aldea y después todos")
+		}
+	}
+
+	/**
+	 * La base (x 20) y la aldea (x 10) tienen un soldado cada una y un invasor quieto junto a la aldea: el refuerzo, que nace
+	 * en la base, es para la aldea y va andando a su puesto.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun refuerzoAlLugarQueLoNecesita(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val post = at(origin, 12, 8)
+		val game = placesGame(helper, origin, rally = at(origin, 20, 5), invaders = 1, allies = listOf(UnitSpawn("ally_soldier", at(origin, 20, 5))),
+			reinforcements = Reinforcements(listOf(at(origin, 21, 2)), listOf("ally_soldier"), minField = 3, reservePerWave = 1, batch = 1, everySeconds = 1.0),
+			places = listOf(Place("aldea", "la aldea", allies = listOf(UnitSpawn("ally_soldier", at(origin, 11, 2))),
+				defensePosts = listOf(DefensePost(post, PostKind.FRONT, 1)), rallyPoints = listOf(at(origin, 10, 5)))))
+		stillInvaders(helper, game)
+		helper.succeedWhen {
+			val all = game.battle.defenders
+			helper.assertTrue(all.size == 3, "aliados: ${all.size}")
+			helper.assertTrue(all.take(2).map { it.site } == listOf(0, 1), "guarnición: ${all.map { it.site }}")
+			val fresh = all.last()
+			helper.assertTrue(fresh.site == 1, "el refuerzo es del lugar ${fresh.site}")
+			helper.assertTrue(distance(fresh, post) < 1.5, "aún no está en su puesto: a %.1f".format(distance(fresh, post)))
+			game.stop(discard = true)
+			report(helper, "refuerzoAlLugarQueLoNecesita", "el refuerzo, en el puesto de la aldea")
+		}
+	}
+
+	/**
+	 * Una aldea (x 7) fuera del muro (x 12) y la base (x 19) dentro, con la puerta cerrada. Los invasores de fuera amenazan
+	 * al de la aldea, que se repliega a su centro y ahí resiste (a la base no se llega), y no al de la base, igual de herido.
+	 * El mago pelea en la aldea y no tira al muro; al caer ella, sí.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun aldeaFueraDelMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val gate = gateArena(helper, origin, thickness = 2)
+		val game = placesGame(helper, origin, rally = at(origin, 19, 5), gates = listOf(gate),
+			places = listOf(Place("aldea", "la aldea", rallyPoints = listOf(at(origin, 7, 5)))))
+		stillInvaders(helper, game)
+		val villager = moraleGuard(helper, origin.offset(9, 1, 5), game.battle, 0.3f).also { it.site = 1 }
+		val keeper = moraleGuard(helper, origin.offset(14, 1, 5), game.battle, 0.3f)
+		var mage: SiegeUnit? = null
+		var before = ""
+		helper.onEachTick {
+			if (keeper.layer != Layer.FIELD) helper.fail("el de la base se repliega por los de fuera del muro")
+			if (villager.site != 1) helper.fail("el de la aldea se va a un lugar al que no se llega")
+			if (mage == null && game.state.phase == Phase.WAVE && game.battle.invaders.size == 6) mage = game.spawnAt("invader_wizard", at(origin, 3, 8).let { Vec3(it.x, it.y, it.z) })
+			// Ya replegado en su centro: se mira cómo está todo y cae.
+			if (before.isEmpty() && mage != null && villager.layer == Layer.COURTYARD && villager.fallBackTo == null) {
+				val b = game.battle
+				before = "dentro ${b.invaders.count { b.inside(it) }}, al muro ${b.siegesWall(mage!!)}, aldea caída ${game.lines.fallen(1)}"
+				helper.assertTrue(b.invaders.none { b.inside(it) } && !b.siegesWall(mage!!) && !game.lines.fallen(1), before)
+				villager.discard()
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(before.isNotEmpty(), "el de la aldea aún no se ha replegado (${villager.layer})")
+			helper.assertTrue(game.lines.fallen(1), "la aldea no ha caído")
+			helper.assertTrue(game.battle.siegesWall(mage!!), "con la aldea caída, el mago no ataca el muro")
+			game.stop(discard = true)
+			report(helper, "aldeaFueraDelMuro", "antes: $before; después, el mago va al muro")
+		}
+	}
+
+	/**
+	 * Un castillo (x 8..15, z 2..10) con una puerta al oeste y otra al este, y paso por fuera de una a la otra (z 0..1). Se
+	 * abre la del oeste: el mago del este, aunque el campo de andar ya le llega rodeando, sigue con su puerta y no cuenta
+	 * como dentro. Luego se abre la suya, y sale su tropa de brecha por su lado. Al cerrar la del oeste, la otra sigue
+	 * abierta (docs/planes/ice-castle.md).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun dosPuertasCadaUnaPorSuCuenta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (x in 8..15) for (z in 2..10) for (y in 1..4) if (x == 8 || x == 15 || z == 2 || z == 10) helper.level.setBlock(origin.offset(x, y, z), bricks, 2)
+		fun gate(id: String, x: Int, outside: Int, inside: Int, troops: List<UnitCount> = emptyList()): Gate {
+			for (z in 5..7) for (y in 1..3) helper.level.setBlock(origin.offset(x, y, z), Blocks.AIR.defaultBlockState(), 2)
+			return Gate(id, outside = at(origin, outside, 6), inside = at(origin, inside, 6), breachTroops = troops, name = "la puerta del $id",
+				walls = listOf(Wall(Pos(origin.x + x.toDouble(), origin.y + 1.0, origin.z + 5.0), Pos(origin.x + x.toDouble(), origin.y + 3.0, origin.z + 7.0), "minecraft:dark_oak_planks")))
+		}
+		val gates = listOf(gate("oeste", 8, 6, 10), gate("este", 15, 17, 13, listOf(UnitCount("invader_soldier", 2))))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 2)), batchSize = 2, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 6), at(origin, 20, 6)), rally = at(origin, 12, 4), wave = wave, gates = gates, intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val b = game.battle
+		var mage: SiegeUnit? = null
+		var step = 0
+		fun around() = b.reaches(b.flow, mage!!)
+		helper.succeedWhen {
+			val walls = game.walls ?: error("la partida no tiene muros")
+			if (step == 0) {
+				helper.assertTrue(game.state.phase == Phase.WAVE && b.invaders.size == 2 && b.approachFlow != null && b.castle != null, "esperando a la oleada y a los campos")
+				mage = game.spawnAt("invader_wizard", at(origin, 19, 8).let { Vec3(it.x, it.y, it.z) })!!
+				helper.assertTrue(b.siegesWall(mage!!) && b.invaders.none { b.inside(it) }, "con todo cerrado, el mago no va al muro o alguien cuenta como dentro")
+				walls.forceOpening()
+				step = 1
+			}
+			if (step == 1) {
+				helper.assertTrue(b.openGates == setOf("oeste") && around(), "abiertas ${b.openGates}; el campo rodea hasta el mago: ${around()}")
+				helper.assertTrue(b.siegesWall(mage!!) && b.flowFor(mage!!) === b.approachFlow, "el mago del este deja su puerta")
+				helper.assertTrue(b.invaders.filter { b.inside(it) }.map { it.x < origin.x + 11 } == listOf(true), "dentro: ${b.invaders.filter { b.inside(it) }.map { it.x - origin.x }}")
+				walls.forceOpening()
+				step = 2
+			}
+			if (step == 2) {
+				helper.assertTrue(b.openGates == setOf("oeste", "este"), "la segunda brecha no se nota: ${b.openGates}")
+				helper.assertTrue(!b.siegesWall(mage!!) && b.invaders.all { b.inside(it) }, "con las dos abiertas, sigue el asedio")
+				helper.assertTrue(b.invaders.size == 5 && b.invaders.count { it.x > origin.x + 15 } == 4, "tropa de brecha en x ${b.invaders.map { (it.x - origin.x).toInt() }}")
+				for (hole in walls.holes(gates[0])) walls.mend(hole.at, mage!!)
+				step = 3
+			}
+			helper.assertTrue(b.openGates == setOf("este") && game.state.breached, "al cerrar la del oeste: abiertas ${b.openGates}, brecha ${game.state.breached}")
+			game.stop(discard = true)
+			report(helper, "dosPuertasCadaUnaPorSuCuenta", "oeste, este y oeste cerrada otra vez, cada una por su cuenta")
+		}
+	}
+
+	/**
+	 * Revisión de cierre de la Fase 7. El castillo de `dosPuertasCadaUnaPorSuCuenta`, con la puerta del este en alto: su
+	 * muro (x 15, y 2-5) se apoya en un ladrillo, un bloque por encima del suelo. Se abre la del oeste a ras de suelo, y en
+	 * la del este un hueco de y 3 a 5, dos bloques por encima del suelo de fuera: cuenta como brecha, pero no se cruza.
+	 * El mago del este sigue con su muro, aunque el campo de andar le llegue rodeando por el oeste. Luego se quita a mano
+	 * (sin proyectil que avise) el bloque de muro de abajo: el campo se rehace y el mago entra por su puerta.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun puertaEnAltoNoSeRodea(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val level = helper.level
+		for (x in 8..15) for (z in 2..10) for (y in 1..5) if (x == 8 || x == 15 || z == 2 || z == 10) level.setBlock(origin.offset(x, y, z), bricks, 2)
+		for (z in 5..7) for (y in 1..3) level.setBlock(origin.offset(8, y, z), Blocks.AIR.defaultBlockState(), 2)
+		for (z in 5..7) for (y in 2..5) level.setBlock(origin.offset(15, y, z), Blocks.AIR.defaultBlockState(), 2)
+		fun wall(x: Int, y0: Int, y1: Int) = Wall(Pos(origin.x + x.toDouble(), origin.y + y0.toDouble(), origin.z + 5.0), Pos(origin.x + x.toDouble(), origin.y + y1.toDouble(), origin.z + 7.0), "minecraft:dark_oak_planks")
+		val gates = listOf(
+			Gate("oeste", outside = at(origin, 7, 6), inside = at(origin, 9, 6), name = "la puerta del oeste", walls = listOf(wall(8, 1, 3))),
+			Gate("este", outside = at(origin, 16, 6), inside = at(origin, 14, 6), name = "la puerta del este", walls = listOf(wall(15, 2, 5))),
+		)
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 6)), rally = at(origin, 12, 6), wave = wave, gates = gates, intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(level, map))
+		stillInvaders(helper, game)
+		val b = game.battle
+		var mage: SiegeUnit? = null
+		var step = 0
+		var high = ""
+		helper.succeedWhen {
+			val walls = game.walls ?: error("la partida no tiene muros")
+			if (step == 0) {
+				helper.assertTrue(game.state.phase == Phase.WAVE && b.approachFlow != null && b.castle != null, "esperando a la oleada y a los campos")
+				mage = game.spawnAt("invader_wizard", at(origin, 19, 8).let { Vec3(it.x, it.y, it.z) })!!.also { it.isNoAi = true }
+				walls.forceOpening()
+				step = 1
+			}
+			if (step == 1) {
+				helper.assertTrue(b.openGates == setOf("oeste"), "abiertas ${b.openGates}")
+				for (z in 5..7) for (y in 3..5) level.setBlock(origin.offset(15, y, z), Blocks.AIR.defaultBlockState(), 2)
+				step = 2
+			}
+			if (step == 2) {
+				helper.assertTrue(b.openGates == setOf("oeste", "este") && b.reaches(b.flow, mage!!), "abiertas ${b.openGates}; el campo rodea hasta el mago: ${b.reaches(b.flow, mage!!)}")
+				helper.assertTrue(b.siegesWall(mage!!) && !b.inside(mage!!), "con el hueco en alto, el mago del este se va a rodear el castillo")
+				high = "con el hueco en alto, el mago sigue con su muro"
+				for (z in 5..7) level.setBlock(origin.offset(15, 2, z), Blocks.AIR.defaultBlockState(), 2)
+				step = 3
+			}
+			helper.assertTrue(!b.siegesWall(mage!!) && b.inside(mage!!), "con paso por su puerta, el mago sigue con el muro")
+			game.stop(discard = true)
+			report(helper, "puertaEnAltoNoSeRodea", "$high; con paso, entra por la suya")
+		}
+	}
+
+	/**
+	 * Los replegados defienden todo el castillo (docs/planes/replegados-defienden-el-castillo.md). El muro de la puerta
+	 * está en x 8: un invasor quieto fuera (x 6) y otro dentro, en la otra punta (x 21, z 9). Los 3 soldados se repliegan
+	 * al patio (x 12, junto al muro) con un radio de 3. El más cercano es el de fuera, al que no se llega; el de dentro les
+	 * queda a unos 9: van a por él igual, lo derriban y vuelven a su casilla. Al de fuera no van.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun repliegadosVanAPorLosDeDentro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val wall = Wall(Pos(origin.x + 8.0, origin.y + 1.0, origin.z + 0.0), Pos(origin.x + 8.0, origin.y + 4.0, origin.z + 10.0), "minecraft:stone")
+		val gate = Gate("puerta", outside = at(origin, 6, 5), inside = at(origin, 10, 5), walls = listOf(wall))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 6, 5)), rally = at(origin, 12, 5), wave = wave, gates = listOf(gate), intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		var inside: SiegeUnit? = null
+		var outside: SiegeUnit? = null
+		helper.onEachTick {
+			if (inside == null && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty() && game.battle.castle != null) {
+				outside = game.battle.invaders.first()
+				val forced = game.lines.forceFallBack(Layer.COURTYARD)
+				if (forced != 3) helper.fail("se han replegado $forced de 3")
+				guards.forEach { it.postRadius = 3.0 }
+				inside = game.spawnAt("invader_soldier", Vec3(origin.x + 21.5, origin.y + 1.0, origin.z + 9.5))
+			}
+			if (guards.any { it.x < origin.x + 9.0 }) helper.fail("un soldado ha cruzado el muro: ${guards.map { "%.1f".format(it.x - origin.x) }}")
+		}
+		helper.succeedWhen {
+			val i = inside
+			helper.assertTrue(i != null, "aún no hay invasor dentro")
+			helper.assertTrue(game.battle.inCastle(outside!!).not(), "el de fuera cuenta como de dentro")
+			helper.assertTrue(!i!!.isAlive, "el de dentro sigue en pie; objetivos ${guards.map { it.target?.id }}, a ${guards.map { "%.1f".format(sqrt(it.distanceToSqr(i))) }}")
+			helper.assertTrue(i.lastHurtByMob is Defender, "no lo han derribado los aliados: ${i.lastHurtByMob}")
+			helper.assertTrue(outside!!.isAlive, "el de fuera ha caído")
+			helper.assertTrue(guards.all { it.fallBackTo == null && awayFromPost(it) <= 2.0 }, "no han vuelto a su casilla: ${guards.map { "%.1f".format(awayFromPost(it)) }}")
+			game.stop(discard = true)
+			report(helper, "repliegadosVanAPorLosDeDentro", "derriban al de dentro y vuelven; el de fuera, intacto")
+		}
+	}
+
+	/**
+	 * La torre por pisos (docs/planes/torre-por-pisos.md): el piso de abajo en el llano (x 12, z 8) y el de arriba en una
+	 * plataforma de piedra a 3 bloques (x 17..22, z 0..3, se está de pie a y 4), a la que se sube por tres escalones en
+	 * x 19. Los 4 aliados del patio se repliegan a la torre (con el atajo, en la cuenta atrás: sin invasores, que con el
+	 * radio de 16 de la torre se llevarían a los de arriba a pelear abajo): se reparten entre los dos pisos (2 arriba),
+	 * cada uno en su casilla y sin nadie pegado, y el campo de andar de los invasores lleva al piso de arriba.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun torrePorPisos(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val stone = Blocks.STONE.defaultBlockState()
+		for (x in 17..22) for (z in 0..3) helper.level.setBlock(origin.offset(x, 3, z), stone, 3)
+		// Escalones de un bloque, de z 6 (a ras de suelo) a la plataforma (z 3): los soldados saltan un bloque, como un jugador.
+		for ((z, top) in listOf(6 to 1, 5 to 2, 4 to 3)) for (y in 1..top) helper.level.setBlock(origin.offset(19, y, z), stone, 3)
+		val rally = at(origin, 15, 9)
+		val floors = listOf(at(origin, 12, 8), Pos(origin.x + 20.5, origin.y + 4.0, origin.z + 1.5))
+		val game = moraleGame(helper, origin, rally, keep = floors, countdown = 60.0)
+		val guards = listOf(7, 8, 9, 10).map { z -> moraleGuard(helper, origin.offset(14, 1, z), game.battle, 1f) }
+		watchNoTeleport(helper, guards)
+		var forced = 0
+		helper.onEachTick {
+			if (forced == 0) forced = game.lines.forceFallBack(Layer.KEEP)
+		}
+		helper.succeedWhen {
+			helper.assertTrue(forced == 4, "se han replegado $forced de 4")
+			helper.assertTrue(game.state.phase == Phase.COUNTDOWN, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.layer == Layer.KEEP && it.fallBackTo == null }, "capas: ${guards.map { it.layer }}, corren: ${guards.count { it.fallBackTo != null }}")
+			val up = guards.count { it.y >= origin.y + 3.9 }
+			helper.assertTrue(up == 2, "arriba hay $up de 4: ${guards.map { "%.1f".format(it.y - origin.y) }}")
+			val posts = guards.map { it.post!! }
+			for (a in posts) for (b in posts) if (a !== b && abs(a.x - b.x) < 2 && abs(a.z - b.z) < 2 && abs(a.y - b.y) <= 1) helper.fail("casillas pegadas: $a y $b")
+			val flow = game.battle.flow
+			val top = floors.last()
+			helper.assertTrue(flow.distance(top.blockX, top.blockY, top.blockZ) == 0, "el piso de arriba no es la meta del campo de andar")
+			helper.assertTrue(flow.distance(floors[0].blockX, floors[0].blockY, floors[0].blockZ) > 0, "el piso de abajo también es meta")
+			game.stop(discard = true)
+			report(helper, "torrePorPisos", "$up arriba y ${4 - up} abajo, sin nadie pegado; el campo lleva arriba")
+		}
+	}
+
+	/**
+	 * El replegado justo debajo de su casilla (docs/planes/torre-por-pisos.md): la torre es una plataforma a 3 bloques (x
+	 * 17..22, z 0..3) con escalones en x 19, z 6 a 4, y el soldado está debajo, en una sala cerrada por el oeste (x 16) y
+	 * el sur (z 4) cuya única salida es un hueco en (16, z 0). Como en la sala de abajo de la torre de Stonehill, el camino
+	 * del juego (con poco alcance, 6) se rinde dentro y lo deja debajo; con el campo de andar sale por el hueco, da la
+	 * vuelta y sube por los escalones, andando.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun repliegueSaleDeDebajo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val stone = Blocks.STONE.defaultBlockState()
+		for (x in 17..22) for (z in 0..3) helper.level.setBlock(origin.offset(x, 3, z), stone, 3)
+		for ((z, top) in listOf(6 to 1, 5 to 2, 4 to 3)) for (y in 1..top) helper.level.setBlock(origin.offset(19, y, z), stone, 3)
+		for (y in 1..2) {
+			for (z in 1..3) helper.level.setBlock(origin.offset(16, y, z), stone, 3)
+			for (x in 16..22) helper.level.setBlock(origin.offset(x, y, 4), stone, 3)
+		}
+		val top = Pos(origin.x + 20.5, origin.y + 4.0, origin.z + 1.5)
+		val game = moraleGame(helper, origin, at(origin, 12, 8), keep = listOf(top), countdown = 60.0)
+		val guard = moraleGuard(helper, origin.offset(21, 1, 2), game.battle, 1f).also {
+			it.getAttribute(Attributes.FOLLOW_RANGE)!!.baseValue = 6.0
+		}
+		watchNoTeleport(helper, listOf(guard))
+		var forced = false
+		helper.onEachTick {
+			if (!forced) forced = game.lines.forceFallBack(Layer.KEEP) == 1
+		}
+		helper.succeedWhen {
+			helper.assertTrue(forced, "no se ha replegado")
+			helper.assertTrue(guard.fallBackTo == null && guard.y >= origin.y + 3.9, "sigue en y ${"%.1f".format(guard.y - origin.y)}, x ${"%.1f".format(guard.x - origin.x)}, z ${"%.1f".format(guard.z - origin.z)}")
+			game.stop(discard = true)
+			report(helper, "repliegueSaleDeDebajo", "arriba en ${helper.tick} ticks, dando la vuelta andando")
+		}
+	}
+
+	/**
+	 * Las puertas de madera se abren (docs/planes/moral.md: la torre de Stonehill tiene una). Un muro de piedra de lado a
+	 * lado en x 12 con una puerta de roble cerrada en z 5. El campo de flujo pasa por ella; un invasor que lo sigue y un
+	 * aliado que va andando a su puesto (con el buscador del juego) la cruzan abriéndola ellos, sin romper nada. Van en
+	 * batallas separadas a propósito: en la misma, el director los emparejaba y el aliado mataba al invasor en la puerta
+	 * (fallaba 1 de cada 5 pasadas con «el invasor está en x 13.3», la x de su cuerpo).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun puertaDeMaderaSeAbre(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..10) for (y in 1..3) helper.level.setBlock(origin.offset(12, y, z), Blocks.STONE.defaultBlockState(), 3)
+		val door = Blocks.OAK_DOOR.defaultBlockState().setValue(DoorBlock.FACING, Direction.EAST)
+		helper.level.setBlock(origin.offset(12, 1, 5), door.setValue(DoorBlock.HALF, DoubleBlockHalf.LOWER), 3)
+		helper.level.setBlock(origin.offset(12, 2, 5), door.setValue(DoorBlock.HALF, DoubleBlockHalf.UPPER), 3)
+		val battle = flatBattle(helper, origin)
+		helper.assertTrue(battle.flow.distance(origin.x + 2, origin.y + 1, origin.z + 5) > 0, "el campo no pasa por la puerta")
+		val invader = BastionEntities.INVADER_SOLDIER.type.spawn(helper.level, origin.offset(2, 1, 5), EntitySpawnReason.COMMAND)!!.also { battle.add(it) }
+		BattleDirector.start(battle)
+		// El aliado nace delante del muro con el puesto detrás: va a él con el buscador de caminos del juego.
+		val allyBattle = flatBattle(helper, origin)
+		val ally = BastionEntities.ALLY_SOLDIER.type.spawn(helper.level, origin.offset(4, 1, 3), EntitySpawnReason.COMMAND)!!.also {
+			it.post = origin.offset(18, 1, 8)
+			it.postRadius = 6.0
+			allyBattle.add(it)
+		}
+		BattleDirector.start(allyBattle)
+		watchNoTeleport(helper, invader)
+		helper.succeedWhen {
+			helper.assertTrue(invader.isAlive && ally.isAlive, "ha caído uno: invasor vivo ${invader.isAlive}, aliado vivo ${ally.isAlive}")
+			helper.assertTrue(invader.x - origin.x > 15.0, "el invasor está en x ${"%.1f".format(invader.x - origin.x)}")
+			helper.assertTrue(ally.x - origin.x > 15.0, "el aliado está en x ${"%.1f".format(ally.x - origin.x)}")
+			helper.assertTrue(helper.level.getBlockState(origin.offset(12, 1, 5)).`is`(Blocks.OAK_DOOR), "la puerta ya no está")
+			val walls = (0..10).sumOf { z -> (1..3).count { y -> helper.level.getBlockState(origin.offset(12, y, z)).`is`(Blocks.STONE) } }
+			helper.assertTrue(walls == 31, "se ha roto el muro: quedan $walls de 31")
+			helper.assertTrue(invader.blocksBroken == 0, "el invasor ha picado ${invader.blocksBroken} bloques")
+			BattleDirector.stop(battle)
+			BattleDirector.stop(allyBattle)
+			invader.discard()
+			ally.discard()
+			report(helper, "puertaDeMaderaSeAbre", "los dos al otro lado; puerta abierta por ellos, muro intacto")
+		}
+	}
+
+	// --- Las órdenes y el cuerno (docs/planes/ordenes-y-cuerno.md) ---
+
+	/**
+	 * Una partida para las órdenes en el llano: dos oleadas (con un descanso entre ellas) de un solo soldado invasor que nace
+	 * en (2, 5) y se queda quieto (`stillInvaders`, sin IA); el patio en (20, 5). Así la oleada dura lo que haga falta y
+	 * nadie ataca a nadie solo.
+	 */
+	private fun ordersGame(helper: GameTestHelper, origin: BlockPos, sortiePoint: Pos? = null): SiegeGame {
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 1)), batchSize = 1, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 2, 5)), rally = at(origin, 20, 5), wave = wave, waves = List(2) { wave },
+			intermission = 10.0, sortiePoint = sortiePoint)
+		return SiegeGames.start(SiegeGame(helper.level, map))
+	}
+
+	/** Deja quietos (sin IA) a los invasores de la partida en cuanto nacen. */
+	private fun stillInvaders(helper: GameTestHelper, game: SiegeGame) = helper.onEachTick { game.battle.invaders.forEach { it.isNoAi = true } }
+
+	/**
+	 * Un jugador en el mundo (`makeMockServerPlayerInLevel`), con el cliente cargado, en (x, z) del llano. El del juego
+	 * siempre dice estar en creativo, y el cuerno no ayuda a quien está en creativo: la partida lo cuenta igual
+	 * (`HornEscorts.helpsCreative`).
+	 */
+	private fun hornPlayer(helper: GameTestHelper, game: SiegeGame, origin: BlockPos, x: Double, z: Double) = helper.makeMockServerPlayerInLevel().also {
+		it.connection.handleAcceptPlayerLoad(ServerboundPlayerLoadedPacket())
+		it.setPos(origin.x + x, origin.y + 1.0, origin.z + z)
+		game.horns.helpsCreative = true
+	}
+
+	private fun awayFromPost(d: Defender) = d.post!!.let { sqrt(d.distanceToSqr(it.x + 0.5, it.y.toDouble(), it.z + 0.5)) }
+
+	/**
+	 * 3 soldados a 12 bloques de su puesto (x 16), como tras una salida. Con la orden de retirada corren a él (`fallBackTo`),
+	 * sin saltos y sin pararse a pelear con el invasor que tienen al lado, y al llegar se quedan en él.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun retiradaVuelvenCorriendo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = listOf(4, 5, 6).map { z ->
+			guard(helper, origin.offset(16, 1, z), game.battle).also {
+				it.setPermanentlyInvulnerable(true)
+				it.snapTo(origin.x + 4.5, origin.y + 1.0, origin.z + z + 0.5, 0f, 0f)
+			}
+		}
+		watchNoTeleport(helper, guards)
+		var ordered = false
+		var ran = 0
+		helper.onEachTick {
+			if (!ordered && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty()) {
+				ordered = game.order(OrderItems.Kind.RETREAT, null)
+				ran = guards.count { it.fallBackTo != null }
+			}
+			for (g in guards) if (g.fallBackTo != null && g.target != null) helper.fail("el aliado ${g.id} se para a pelear mientras corre")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(ordered, "no se ha dado la orden")
+			helper.assertTrue(ran == 3, "corren $ran de 3")
+			helper.assertTrue(guards.all { it.fallBackTo == null && it.homePost == null }, "alguno aún corre o no llegó a tiempo")
+			val away = guards.map(::awayFromPost)
+			helper.assertTrue(away.all { it < 1.5 }, "lejos de su puesto: ${away.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			report(helper, "retiradaVuelvenCorriendo", "en sus puestos a ${away.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/**
+	 * Un invasor quieto a 14 bloques de los puestos (x 16), al alcance del campo de andar. Sin orden, en 2 s nadie sale a
+	 * por él. Con la orden de ataque, los soldados van hasta él y lo derriban; vencida la oleada, dejan de cazar.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 800, maxAttempts = 5, requiredSuccesses = 5)
+	fun salidaVaAPorElInvasor(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = listOf(4, 5, 6).map { z -> guard(helper, origin.offset(16, 1, z), game.battle) }
+		watchNoTeleport(helper, guards)
+		var waveAt = -1L
+		var invader: Invader? = null
+		var ordered = false
+		helper.onEachTick {
+			if (waveAt < 0 && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty()) {
+				waveAt = helper.tick
+				invader = game.battle.invaders.first()
+			}
+			if (waveAt < 0 || ordered) return@onEachTick
+			if (guards.any { awayFromPost(it) > 2.5 }) helper.fail("han salido sin orden: ${guards.map { "%.1f".format(awayFromPost(it)) }}")
+			if (helper.tick - waveAt >= 40) ordered = game.order(OrderItems.Kind.SORTIE, null)
+		}
+		helper.succeedWhen {
+			helper.assertTrue(ordered, "aún no se ha dado la orden")
+			val target = invader!!
+			helper.assertTrue(!target.isAlive, "el invasor sigue en pie; los aliados a ${guards.map { "%.1f".format(it.distanceTo(target)) }}")
+			// Vencida la oleada, la salida termina: nadie sigue a la caza.
+			helper.assertTrue(game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.none { it.hunting } && game.orders.order == dev.limbers.bastion.core.orders.Order.DEFEND, "siguen a la caza: ${guards.count { it.hunting }}")
+			game.stop(discard = true)
+			report(helper, "salidaVaAPorElInvasor", "invasor derribado a los ${helper.tick - waveAt - 40} ticks de la orden")
+		}
+	}
+
+	/**
+	 * Al vencer la oleada, los aliados vivos se curan del todo (`restoreAllies` de Bedrock): un soldado herido a un tercio
+	 * de su vida empieza el descanso con la vida entera.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun aliadosSeCuranEnElDescanso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = listOf(4, 6).map { z -> guard(helper, origin.offset(16, 1, z), game.battle) }
+		var skipped = false
+		helper.onEachTick {
+			if (skipped || game.state.phase != Phase.WAVE || game.battle.invaders.isEmpty()) return@onEachTick
+			guards.forEach { it.health = it.maxHealth / 3f }
+			skipped = game.skipWave() > 0
+		}
+		helper.succeedWhen {
+			helper.assertTrue(skipped && game.state.phase == Phase.INTERMISSION, "la partida está en ${game.state.phase}")
+			helper.assertTrue(guards.all { it.isAlive && it.health >= it.maxHealth }, "sin curar: ${guards.map { "%.0f/%.0f".format(it.health, it.maxHealth) }}")
+			game.stop(discard = true)
+			report(helper, "aliadosSeCuranEnElDescanso", "los ${guards.size} heridos, con la vida entera en el descanso")
+		}
+	}
+
+	/**
+	 * El invasor, tras un muro de piedra sin paso (x 8). Con la orden de ataque, los soldados no tienen a quién llegar
+	 * andando: esperan en el punto de salida (x 12) sin ir a por él, cada uno en su casilla, también tras repetir la orden.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 800, maxAttempts = 5, requiredSuccesses = 5)
+	fun salidaEsperaTrasElMuro(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(8, y, z), Blocks.STONE.defaultBlockState(), 3)
+		val sortie = at(origin, 12, 5)
+		val game = ordersGame(helper, origin, sortiePoint = sortie)
+		stillInvaders(helper, game)
+		val guards = listOf(4, 5, 6).map { z -> guard(helper, origin.offset(16, 1, z), game.battle) }
+		watchNoTeleport(helper, guards)
+		var orderedAt = -1L
+		var again = false
+		helper.onEachTick {
+			if (orderedAt < 0 && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty() && game.order(OrderItems.Kind.SORTIE, null)) orderedAt = helper.tick
+			// Repetir la orden no amontona a nadie: cada uno sigue con una casilla distinta.
+			if (orderedAt >= 0 && !again && helper.tick - orderedAt >= 20) again = game.order(OrderItems.Kind.SORTIE, null)
+			for (g in guards) if (g.x < origin.x + 9.0) helper.fail("el aliado ${g.id} ha cruzado el muro")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(orderedAt >= 0 && again && helper.tick - orderedAt >= 120, "aún no van 6 s de orden")
+			helper.assertTrue(guards.all { it.hunting && it.huntSpot != null && it.target == null }, "cazan: ${guards.map { it.hunting }}, objetivos: ${guards.map { it.target?.id }}")
+			helper.assertTrue(guards.map { it.huntSpot }.toSet().size == 3, "comparten casilla: ${guards.map { it.huntSpot?.toShortString() }}")
+			val far = guards.map { g -> g.huntSpot!!.let { sqrt(g.distanceToSqr(it.x + 0.5, it.y.toDouble(), it.z + 0.5)) } }
+			helper.assertTrue(far.all { it < 1.5 }, "lejos de su sitio de espera: ${far.map { "%.1f".format(it) }}")
+			helper.assertTrue(game.battle.invaders.single().isAlive, "el invasor ha caído")
+			game.stop(discard = true)
+			report(helper, "salidaEsperaTrasElMuro", "esperan en el punto de salida a ${far.joinToString { "%.1f".format(it) }}")
+		}
+	}
+
+	/**
+	 * El cuerno de la mano saca de su pelea y de su repliegue (decisión de Limbers del 2026-12-11). 4 soldados replegados al
+	 * patio (x 20), con un invasor quieto pegado a ellos (x 21, a menos de 6 bloques: con la regla de Bedrock no acudiría
+	 * ninguno). Al tocar el cuerno acuden los 4 y llegan al lado del jugador (12, 1.5).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 700, maxAttempts = 5, requiredSuccesses = 5)
+	fun cuernoSacaDeLaPelea(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (2..5).map { z -> guard(helper, origin.offset(20, 1, z), game.battle).also { it.setPermanentlyInvulnerable(true) } }
+		val player = hornPlayer(helper, game, origin, 12.5, 1.5)
+		var called = -1
+		helper.onEachTick {
+			if (called >= 0 || game.state.phase != Phase.WAVE || game.battle.invaders.isEmpty()) return@onEachTick
+			if (game.lines.forceFallBack(Layer.COURTYARD) != 4) helper.fail("no se han replegado los 4")
+			guards.forEach { it.fallBackTo = null }
+			game.spawnAt("invader_soldier", Vec3(origin.x + 21.5, origin.y + 1.0, origin.z + 3.5))?.isNoAi = true
+			game.horn(player)
+			called = guards.count { it.escort === player }
+			if (called != 4) helper.fail("acuden $called de 4; capas ${guards.map { it.layer }}")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(called == 4, "aún no ha sonado el cuerno")
+			helper.assertTrue(guards.all { it.escort === player && it.escortMode == EscortMode.GUARD },
+				"no han llegado: a ${guards.map { "%.1f".format(it.distanceTo(player)) }}")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "cuernoSacaDeLaPelea", "4 replegados y con un invasor al lado acuden al cuerno")
+		}
+	}
+
+	/**
+	 * Un jugador en (12, 1.5) con 5 soldados en sus puestos (x 20). Al tocar el cuerno llegan 4 a su lado y pasan a
+	 * vigilar; el quinto se queda. Otro toque no llama a nadie más (completa). Agachado, los despide y vuelven a su puesto.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 900, maxAttempts = 5, requiredSuccesses = 5)
+	fun cuernoLlamaEscolta(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (2..6).map { z -> guard(helper, origin.offset(20, 1, z), game.battle).also { it.setPermanentlyInvulnerable(true) } }
+		val player = hornPlayer(helper, game, origin, 12.5, 1.5)
+		watchNoTeleport(helper, guards)
+		var stage = 0
+		var arrivedAt = -1L
+		helper.onEachTick {
+			val escorts = guards.filter { it.escort === player }
+			when (stage) {
+				0 -> if (game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty()) {
+					game.horn(player)
+					val called = guards.count { it.escort === player }
+					if (called != 4) helper.fail("acuden $called de 4")
+					stage = 1
+				}
+				1 -> if (escorts.size == 4 && escorts.all { it.escortMode == EscortMode.GUARD && it.distanceTo(player) <= Rescue.ESCORT_ARRIVED + 0.5 }) {
+					arrivedAt = helper.tick
+					game.horn(player)
+					if (game.horns.called != 4) helper.fail("otro toque ha llamado a más: ${game.horns.called}")
+					player.isShiftKeyDown = true
+					game.horn(player)
+					if (guards.any { it.escort != null }) helper.fail("agachado no los ha despedido")
+					stage = 2
+				}
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(stage == 2, "etapa $stage; escoltas ${guards.count { it.escort === player }}, a ${guards.map { "%.1f".format(it.distanceTo(player)) }}; " +
+				"jugador en ${"%.1f %.1f %.1f".format(player.x - origin.x, player.y - origin.y, player.z - origin.z)}, ${player.gameMode()}, vivo ${player.isAlive}, " +
+				"en el nivel ${helper.level.players().contains(player)}, en el área ${game.map.area.contains(dev.limbers.bastion.core.map.Pos(player.x, player.y, player.z))}")
+			val away = guards.map(::awayFromPost)
+			helper.assertTrue(away.all { it < 1.5 }, "aún no han vuelto: ${away.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "cuernoLlamaEscolta", "4 a su lado en el tick $arrivedAt; despedidos, de vuelta en sus puestos")
+		}
+	}
+
+	/**
+	 * Un jugador en (6, 5) con 3 invasores quietos e invulnerables a 2-4 bloques: rodeado. Acuden los 4 soldados de los
+	 * puestos (x 16). Cuando los invasores se apartan más de 8 bloques, el rescate termina y vuelven a lo suyo.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun cuernoAutomaticoRodeado(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (3..6).map { z -> guard(helper, origin.offset(16, 1, z), game.battle).also { it.setPermanentlyInvulnerable(true) } }
+		val player = hornPlayer(helper, game, origin, 6.5, 5.5)
+		watchNoTeleport(helper, guards)
+		var stage = 0
+		var extra = emptyList<SiegeUnit>()
+		helper.onEachTick {
+			when (stage) {
+				0 -> if (game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty()) {
+					extra = listOf(Vec3(origin.x + 6.5, origin.y + 1.0, origin.z + 3.5), Vec3(origin.x + 6.5, origin.y + 1.0, origin.z + 7.5))
+						.mapNotNull { game.spawnAt("invader_soldier", it) }
+					(game.battle.invaders + extra).forEach { it.setPermanentlyInvulnerable(true) }
+					stage = 1
+				}
+				1 -> if (guards.all { it.escort === player }) {
+					// Los invasores se apartan: el jugador queda libre.
+					(game.battle.invaders + extra).toSet().forEachIndexed { i, u -> u.snapTo(origin.x + 20.5, origin.y + 1.0, origin.z + 1.5 + 4 * i, 0f, 0f) }
+					stage = 2
+				}
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(stage == 2, "etapa $stage; acuden ${guards.count { it.escort === player }}")
+			helper.assertTrue(guards.none { it.escort != null }, "siguen escoltando: ${guards.count { it.escort != null }}")
+			helper.assertTrue(game.state.phase == Phase.WAVE, "la oleada ha terminado: ${game.state.phase}")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "cuernoAutomaticoRodeado", "acudieron los 4 y volvieron al quedar libre")
+		}
+	}
+
+	/**
+	 * Con la puerta cerrada, los invasores del otro lado del muro (x 8) no rodean a nadie: 3 a 3-5 bloques de un jugador que
+	 * está dentro (x 9) no hacen sonar el cuerno automático en 4 s.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 300)
+	fun cuernoNoCuentaLosDeFuera(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val wall = Wall(Pos(origin.x + 8.0, origin.y + 1.0, origin.z + 0.0), Pos(origin.x + 8.0, origin.y + 4.0, origin.z + 10.0), "minecraft:stone")
+		val gate = Gate("puerta", outside = at(origin, 6, 5), inside = at(origin, 10, 5), walls = listOf(wall))
+		val wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3)), batchSize = 3, batchIntervalTicks = 0)
+		val map = testMap(origin, invaderSpawns = listOf(at(origin, 6, 5)), rally = at(origin, 20, 5), wave = wave, gates = listOf(gate), intermission = 10.0)
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		stillInvaders(helper, game)
+		val guards = (3..6).map { z -> guard(helper, origin.offset(16, 1, z), game.battle) }
+		val player = hornPlayer(helper, game, origin, 9.5, 5.5)
+		var waveAt = -1L
+		helper.onEachTick {
+			if (waveAt < 0 && game.state.phase == Phase.WAVE && game.battle.invaders.size == 3) waveAt = helper.tick
+			if (guards.any { it.escort != null }) helper.fail("ha sonado el cuerno por los de fuera del muro")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(waveAt >= 0 && helper.tick - waveAt >= 80, "aún no van 4 s de oleada")
+			helper.assertTrue(!game.state.breached, "la puerta está abierta")
+			val near = game.battle.invaders.map { sqrt(it.distanceToSqr(player)) }
+			helper.assertTrue(near.count { it <= Rescue.DEFAULTS.radius } >= 3, "los invasores no están junto al jugador: ${near.map { "%.1f".format(it) }}")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "cuernoNoCuentaLosDeFuera", "3 invasores a ${near.joinToString { "%.1f".format(it) }} tras el muro: nadie acude")
+		}
+	}
+
+	/**
+	 * La escolta no obedece las órdenes generales: con 2 escoltas y la orden de ataque, sale a la caza solo el tercero. Al
+	 * despedirlos, retoman la orden vigente: salen a la caza también.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400)
+	fun escoltaNoObedeceOrdenes(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (3..5).map { z -> guard(helper, origin.offset(20, 1, z), game.battle).also { it.setPermanentlyInvulnerable(true) } }
+		val player = hornPlayer(helper, game, origin, 12.5, 1.5)
+		var done = false
+		helper.onEachTick {
+			if (done || game.state.phase != Phase.WAVE || game.battle.invaders.isEmpty()) return@onEachTick
+			done = true
+			game.horn(player)
+			val escorts = guards.filter { it.escort === player }
+			// Con 3 soldados libres acuden los 3; se despide a uno a mano para que quede uno libre.
+			helper.assertTrue(escorts.size == 3, "acuden ${escorts.size}")
+			escorts.first().escort = null
+			helper.assertTrue(game.order(OrderItems.Kind.SORTIE, null), "no se ha dado la orden")
+			helper.assertTrue(guards.count { it.hunting } == 1 && guards.none { it.hunting && it.escort != null }, "cazan ${guards.map { it.hunting }}")
+			player.isShiftKeyDown = true
+			game.horn(player)
+			helper.assertTrue(guards.all { it.escort == null && it.hunting }, "tras despedirlos: escoltas ${guards.count { it.escort != null }}, cazan ${guards.count { it.hunting }}")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(done, "aún no hay oleada")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "escoltaNoObedeceOrdenes", "la escolta no sale; al despedirla, sale")
+		}
+	}
+
+	// --- Los monstruos del juego en el castillo (docs/planes/intrusos.md) ---
+
+	/**
+	 * Un monstruo quieto y que no se retira (un husk: no arde al sol) en (x, z) del llano. La zona del castillo de `ordersGame` es el círculo
+	 * de 8 bloques alrededor del patio (20, 5).
+	 */
+	private fun stillMonster(helper: GameTestHelper, origin: BlockPos, x: Int, z: Int) =
+		EntityTypes.HUSK.spawn(helper.level, origin.offset(x, 1, z), EntitySpawnReason.COMMAND)!!.also {
+			it.isNoAi = true
+			// Sin esto el juego lo retira si el jugador más cercano (el simulado de otra prueba) está a más de 128 bloques.
+			it.setPersistenceRequired()
+		}
+
+	/** Un husk dentro del castillo, a 8 bloques de los puestos (x 21): más que su radio con los invasores (6). Lo derriban. */
+	@GameTest(structure = ARENA, maxTicks = 600, maxAttempts = 5, requiredSuccesses = 5)
+	fun intrusoEnElCastillo(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(21, 1, z), game.battle) }
+		val husk = stillMonster(helper, origin, 13, 5)
+		helper.succeedWhen {
+			helper.assertTrue(!husk.isAlive, "el intruso sigue en pie; intrusos ${game.battle.intruders.size}, objetivos ${guards.map { it.target?.type?.toShortString() }}")
+			helper.assertTrue(husk.lastHurtByMob is Defender, "no lo han derribado los aliados: ${husk.lastHurtByMob}")
+			helper.assertTrue(husk.id in game.intruders.seen, "no constaba como intruso")
+			game.stop(discard = true)
+			report(helper, "intrusoEnElCastillo", "derribado por los aliados")
+		}
+	}
+
+	/**
+	 * El mismo husk dentro de la zona, pero tras un muro de piedra sin paso (x 16, de lado a lado): es intruso, pero no se
+	 * llega a él andando. Los soldados no dejan su puesto para quedarse pegados al muro (revisión del bloque C).
+	 */
+	@GameTest(structure = ARENA, maxTicks = 400, maxAttempts = 5, requiredSuccesses = 5)
+	fun intrusoTrasElMuroNoSaca(helper: GameTestHelper) {
+		val origin = flat(helper)
+		for (z in 0..10) for (y in 1..4) helper.level.setBlock(origin.offset(16, y, z), Blocks.STONE.defaultBlockState(), 3)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(21, 1, z), game.battle) }
+		val husk = stillMonster(helper, origin, 13, 5)
+		var seenAt = -1L
+		helper.onEachTick {
+			if (seenAt < 0 && husk in game.battle.intruders) seenAt = helper.tick
+			if (guards.any { awayFromPost(it) > 2.5 }) helper.fail("han dejado el puesto: ${guards.map { "%.1f".format(awayFromPost(it)) }}")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(seenAt >= 0 && helper.tick - seenAt >= 100, "intruso visto en el tick $seenAt")
+			helper.assertTrue(husk.isAlive && guards.none { it.target === husk }, "van a por él: ${guards.map { it.target?.type?.toShortString() }}")
+			game.stop(discard = true)
+			report(helper, "intrusoTrasElMuroNoSaca", "intruso tras el muro 5 s sin que nadie deje su puesto")
+		}
+	}
+
+	/** Un invasor y un husk junto a los puestos: los soldados van antes a por el invasor (Bedrock: después de los invasores). */
+	@GameTest(structure = ARENA, maxTicks = 800, maxAttempts = 5, requiredSuccesses = 5)
+	fun intrusoDespuesDeInvasores(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(21, 1, z), game.battle) }
+		var husk: Mob? = null
+		var invader: SiegeUnit? = null
+		var invaderDiedAt = -1L
+		var huskDiedAt = -1L
+		helper.onEachTick {
+			// Los dos a la vez, ya en la oleada: el husk antes estaría solo y sería lo lógico ir a por él.
+			if (invader == null && game.state.phase == Phase.WAVE && game.battle.invaders.isNotEmpty()) {
+				invader = game.spawnAt("invader_soldier", Vec3(origin.x + 17.5, origin.y + 1.0, origin.z + 3.5))?.also { it.isNoAi = true }
+				husk = stillMonster(helper, origin, 17, 7)
+			}
+			val i = invader ?: return@onEachTick
+			val husk = husk!!
+			if (invaderDiedAt < 0 && !i.isAlive) invaderDiedAt = helper.tick
+			if (huskDiedAt < 0 && !husk.isAlive) huskDiedAt = helper.tick
+			if (i.isAlive && guards.any { it.target === husk }) helper.fail("van a por el intruso con un invasor al lado")
+		}
+		helper.succeedWhen {
+			helper.assertTrue(invaderDiedAt >= 0 && huskDiedAt >= 0, "invasor caído en $invaderDiedAt, intruso en $huskDiedAt")
+			helper.assertTrue(huskDiedAt >= invaderDiedAt, "el intruso cayó antes que el invasor")
+			game.stop(discard = true)
+			report(helper, "intrusoDespuesDeInvasores", "invasor en el tick $invaderDiedAt, intruso en el $huskDiedAt")
+		}
+	}
+
+	/**
+	 * Un husk fuera del castillo (11, 1), a 8 bloques de los puestos (x 18), sin herir a nadie: no es intruso y nadie va a por
+	 * él en 4 s. Cuando hiere al jugador, pasa a serlo y lo derriban.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 700, maxAttempts = 5, requiredSuccesses = 5)
+	fun monstruoQueHiereEsIntruso(helper: GameTestHelper) {
+		val origin = flat(helper)
+		val game = ordersGame(helper, origin)
+		stillInvaders(helper, game)
+		val guards = (4..6).map { z -> guard(helper, origin.offset(18, 1, z), game.battle) }
+		val husk = stillMonster(helper, origin, 11, 1)
+		val zone = dev.limbers.bastion.core.map.BaseZone.of(game.map)!!
+		helper.assertTrue(!zone.inside(husk.x, husk.y, husk.z), "el husk está dentro de la zona")
+		val player = helper.makeMockServerPlayerInLevel().also {
+			it.connection.handleAcceptPlayerLoad(ServerboundPlayerLoadedPacket())
+			it.setPos(origin.x + 10.5, origin.y + 1.0, origin.z + 1.5)
+			// El jugador simulado está en creativo: sin esto, el golpe no le haría nada y no contaría.
+			it.abilities.invulnerable = false
+		}
+		var hurtAt = -1L
+		helper.onEachTick {
+			if (hurtAt < 0) {
+				if (guards.any { it.target === husk }) helper.fail("van a por un monstruo de fuera que no ha herido a nadie")
+				if (helper.tick >= 80) {
+					helper.assertTrue(game.battle.intruders.isEmpty(), "intrusos: ${game.battle.intruders.size}")
+					val before = player.health
+					player.hurtServer(helper.level, helper.level.damageSources().mobAttack(husk), 1f)
+					helper.assertTrue(player.health < before, "el golpe no ha herido al jugador")
+					hurtAt = helper.tick
+				}
+			}
+		}
+		helper.succeedWhen {
+			helper.assertTrue(hurtAt >= 0, "aún no ha herido al jugador")
+			helper.assertTrue(!husk.isAlive && husk.lastHurtByMob is Defender, "sigue en pie (intrusos ${game.battle.intruders.size})")
+			game.stop(discard = true)
+			player.discard()
+			report(helper, "monstruoQueHiereEsIntruso", "ignorado hasta herir al jugador; derribado ${helper.tick - hurtAt} ticks después")
 		}
 	}
 
@@ -1810,13 +3064,154 @@ class BastionGameTest {
 		return origin
 	}
 
+	/**
+	 * Escena B (docs/PRUEBA-INICIAL.md, docs/planes/barcos.md): 6 soldados con barco, en la orilla de un lago de 14 bloques
+	 * que no se rodea. Ponen ellos mismos los barcos en el agua, de dos en dos si coinciden, reman y desembarcan en la
+	 * playa baja de la otra orilla (el resto es un bloque más alto). Los 6 en tierra al otro lado en 40 s o menos desde que
+	 * salen.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1000, maxAttempts = 5, requiredSuccesses = 5)
+	fun soldadosCruzanElLagoEnBarco(helper: GameTestHelper) {
+		val origin = lakeArena(helper, bridge = false)
+		val map = testMap(origin, invaderSpawns = listOf(onLake(origin, 1, 3), onLake(origin, 1, 5), onLake(origin, 1, 7)), rally = onLake(origin, 20, 5, high = true),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 6, boat = true)), batchSize = 6, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		watchNoTeleports(helper, game)
+		var spawnedAt = -1L
+		helper.onEachTick { if (spawnedAt < 0 && game.battle.invaders.size == 6) spawnedAt = helper.tick }
+		helper.succeedWhen {
+			val soldiers = game.battle.invaders
+			helper.assertTrue(soldiers.size == 6, "han salido ${soldiers.size} de 6 soldados")
+			helper.assertTrue(soldiers.all { landed(origin, it) }, "van por ${soldiers.map { where(game, origin, it) }}")
+			helper.assertTrue(soldiers.all { it.rowed }, "han cruzado sin embarcar: ${soldiers.count { !it.rowed }}")
+			val seconds = (helper.tick - spawnedAt) / 20.0
+			helper.assertTrue(seconds <= 40.0, "han tardado ${"%.1f".format(seconds)} s")
+			val boats = soldiers.sumOf { it.boatsPlaced }
+			helper.assertTrue(boats in 3..6, "barcos puestos: $boats")
+			game.stop(discard = true)
+			report(helper, "soldadosCruzanElLagoEnBarco", "6 soldados al otro lado en ${"%.1f".format(seconds)} s, en $boats barcos")
+		}
+	}
+
+	/**
+	 * El mismo lago con un puente de 2 de ancho por un extremo, lejos de donde salen. Los 3 que llevan barco cruzan el agua,
+	 * que es lo corto; los 3 que no, dan el rodeo por el puente. Los 6 llegan al otro lado.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1200, maxAttempts = 5, requiredSuccesses = 5)
+	fun conBarcoCruzanSinBarcoRodean(helper: GameTestHelper) {
+		val origin = lakeArena(helper, bridge = true)
+		val map = testMap(origin, invaderSpawns = listOf(onLake(origin, 1, 8), onLake(origin, 1, 9)), rally = onLake(origin, 20, 6, high = true),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3, boat = true), UnitCount("invader_soldier", 3)), batchSize = 6, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		watchNoTeleports(helper, game)
+		val withBoat = HashSet<Int>()
+		val bridged = HashSet<Int>()
+		helper.onEachTick {
+			for (u in game.battle.invaders) {
+				if (u.boat) withBoat.add(u.id)
+				if (u.z < origin.z + 2.0 && u.x > origin.x + 6 && u.x < origin.x + 15) bridged.add(u.id)
+			}
+		}
+		helper.succeedWhen {
+			val soldiers = game.battle.invaders
+			helper.assertTrue(soldiers.size == 6, "han salido ${soldiers.size} de 6 soldados")
+			helper.assertTrue(soldiers.all { landed(origin, it) }, "van por ${soldiers.map { where(game, origin, it) }}")
+			val rowers = soldiers.filter { it.id in withBoat }
+			val walkers = soldiers.filter { it.id !in withBoat }
+			helper.assertTrue(rowers.size == 3 && rowers.all { it.rowed }, "de los que llevaban barco, han embarcado ${rowers.count { it.rowed }} de ${rowers.size}")
+			helper.assertTrue(walkers.none { it.rowed }, "uno sin barco ha embarcado")
+			helper.assertTrue(walkers.all { it.id in bridged }, "no todos los que no llevaban barco han ido por el puente")
+			game.stop(discard = true)
+			report(helper, "conBarcoCruzanSinBarcoRodean", "3 en barco (${rowers.sumOf { it.boatsPlaced }} barcos) y 3 por el puente")
+		}
+	}
+
+	/**
+	 * Pasajeros (docs/planes/pasajeros.md): 3 soldados con barco y 3 arqueros que cruzan de pasajeros, en el lago sin
+	 * rodeo. Los arqueros no ponen ningún barco: esperan en la orilla y suben a los de los soldados, que los esperan. Los 6
+	 * en tierra al otro lado en 40 s o menos.
+	 */
+	@GameTest(structure = ARENA, maxTicks = 1000, maxAttempts = 5, requiredSuccesses = 5)
+	fun arquerosCruzanDePasajeros(helper: GameTestHelper) {
+		val origin = lakeArena(helper, bridge = false)
+		val map = testMap(origin, invaderSpawns = listOf(onLake(origin, 1, 3), onLake(origin, 1, 5), onLake(origin, 1, 7)), rally = onLake(origin, 20, 5, high = true),
+			wave = Wave("Prueba", listOf(UnitCount("invader_soldier", 3, boat = true), UnitCount("invader_archer", 3, boat = true)), batchSize = 6, batchIntervalTicks = 0))
+		val game = SiegeGames.start(SiegeGame(helper.level, map))
+		watchNoTeleports(helper, game)
+		var spawnedAt = -1L
+		helper.onEachTick { if (spawnedAt < 0 && game.battle.invaders.size == 6) spawnedAt = helper.tick }
+		helper.succeedWhen {
+			val all = game.battle.invaders
+			helper.assertTrue(all.size == 6, "han salido ${all.size} de 6")
+			helper.assertTrue(all.all { landed(origin, it) }, "van por ${all.map { where(game, origin, it) }}")
+			val archers = all.filter { !it.hasAssault }
+			helper.assertTrue(archers.size == 3 && archers.all { it.rowed }, "arqueros que han embarcado: ${archers.count { it.rowed }} de ${archers.size}")
+			helper.assertTrue(archers.none { it.boatsPlaced > 0 }, "un arquero ha puesto un barco")
+			val seconds = (helper.tick - spawnedAt) / 20.0
+			helper.assertTrue(seconds <= 40.0, "han tardado ${"%.1f".format(seconds)} s")
+			val boats = all.sumOf { it.boatsPlaced }
+			game.stop(discard = true)
+			report(helper, "arquerosCruzanDePasajeros", "6 al otro lado en ${"%.1f".format(seconds)} s, en $boats barcos de soldado")
+		}
+	}
+
+	/** En tierra al otro lado del lago: fuera del barco y con los pies en el suelo. */
+	private fun landed(origin: BlockPos, u: Invader) = !u.isPassenger && u.x >= origin.x + 18.0 && u.onGround() && !u.isInWater
+
+	/**
+	 * Sin trampas: ningún salto de más de 2,5 bloques entre un tick y el siguiente. Más que los 1,5 de las demás pruebas
+	 * porque al bajar del barco el juego pone al pasajero junto a él, del lado al que mira: 1,27 bloques desde el centro
+	 * del barco, más 0,6 el de atrás por su asiento, y un poco hacia arriba (o encima del barco, si la orilla es alta). Lo
+	 * mismo que a un jugador que se baja.
+	 */
+	private fun watchNoTeleports(helper: GameTestHelper, game: SiegeGame) {
+		val last = HashMap<Int, Vec3>()
+		helper.onEachTick {
+			for (u in game.battle.invaders) {
+				last[u.id]?.let { if (u.position().distanceToSqr(it) > 2.5 * 2.5) helper.fail("Un invasor ha saltado de $it a ${u.position()} en un tick") }
+				last[u.id] = u.position()
+			}
+		}
+	}
+
+	/**
+	 * Un lago de orilla a orilla en x 4..17 (agua en y 1..3, 3 de hondo). Orilla de salida en x 0..3 con los pies a y 4,
+	 * al nivel del agua; la de llegada, en x 18..22, un bloque más alta (pies a y 5) salvo una playa baja en x 18..19,
+	 * z 3..7, con los pies a y 4: se desembarca en ella y se sube el escalón andando. Con `bridge`, un puente de piedra en
+	 * z 0..1 con los pies a y 4.
+	 */
+	private fun lakeArena(helper: GameTestHelper, bridge: Boolean): BlockPos {
+		val origin = helper.absolutePos(BlockPos(0, 0, 0))
+		fun set(x: Int, y: Int, z: Int, block: net.minecraft.world.level.block.Block) = helper.level.setBlock(origin.offset(x, y, z), block.defaultBlockState(), 2)
+		for (x in 0..22) for (z in 0..10) {
+			set(x, 0, z, Blocks.STONE)
+			val top = when {
+				x <= 3 -> 3
+				x <= 19 && z in 3..7 && x >= 18 -> 3
+				x >= 18 -> 4
+				else -> 0
+			}
+			for (y in 1..top) set(x, y, z, Blocks.STONE)
+			if (x in 4..17) for (y in 1..3) set(x, y, z, if (bridge && z <= 1) Blocks.STONE else Blocks.WATER)
+			for (y in top + 1..12) if (x !in 4..17 || y > 3) set(x, y, z, Blocks.AIR)
+		}
+		return origin
+	}
+
+	/** El punto de pie en (x, z) del lago: en la orilla de salida (o en la alta, con `high`). */
+	private fun onLake(origin: BlockPos, x: Int, z: Int, high: Boolean = false) =
+		Pos(origin.x + x + 0.5, origin.y + if (high) 5.0 else 4.0, origin.z + z + 0.5)
+
 	/** Un mapa pequeño sobre el llano de la prueba: una oleada, sin aliados de inicio, cuenta atrás de 1 s. */
 	private fun testMap(origin: BlockPos, invaderSpawns: List<Pos>, rally: Pos, wave: Wave, reinforcements: Reinforcements? = null,
-		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList(), waves: List<Wave> = listOf(wave), intermission: Double = 1.0) = MapDef(
-		id = "prueba", name = "Prueba",
+		posts: List<DefensePost> = emptyList(), gates: List<Gate> = emptyList(), waves: List<Wave> = listOf(wave), intermission: Double = 1.0,
+		keep: List<Pos> = emptyList(), sortiePoint: Pos? = null, countdown: Double = 1.0,
+		// Las pruebas de antes de la Fase 7 cuentan con las tandas seguidas y la oleada del mapa tal cual.
+		pacing: Pacing = Pacing.STEADY, adjustBudget: Boolean = false, fieldCap: Int? = null, allies: List<UnitSpawn> = emptyList()) = MapDef(
+		id = "prueba", name = "Prueba", pacing = pacing, adjustBudget = adjustBudget, fieldCap = fieldCap, allies = allies,
 		area = BlockBox(Pos(origin.x.toDouble(), origin.y.toDouble(), origin.z.toDouble()), Pos(origin.x + 22.0, origin.y + 6.0, origin.z + 10.0)),
-		gates = gates, playerSpawns = listOf(rally), invaderSpawns = invaderSpawns, defensePosts = posts, rallyPoints = listOf(rally),
-		reinforcements = reinforcements, waves = waves, lives = 3, countdownSeconds = 1.0, intermissionSeconds = intermission,
+		gates = gates, playerSpawns = listOf(rally), invaderSpawns = invaderSpawns, defensePosts = posts, rallyPoints = listOf(rally), keep = keep, sortiePoint = sortiePoint,
+		reinforcements = reinforcements, waves = waves, lives = 3, countdownSeconds = countdown, intermissionSeconds = intermission,
 	)
 
 	/** El punto de pie en (x, z) del llano: centro de la casilla, encima del suelo. */

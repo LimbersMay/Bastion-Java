@@ -42,14 +42,14 @@ class MageBoltGoal(private val mage: SiegeUnit) : Goal() {
 		setFlags(EnumSet.of(Flag.MOVE, Flag.LOOK))
 	}
 
-	private val breached: Boolean get() = mage.battle?.breached == true
+	private val breached: Boolean get() = mage.battle?.let { it.breached && !it.atClosedGate(mage) } == true
 
 	private val radiusSqr: Double get() = ranged.radius(breached).let { it * it }
 
 	/** El punto del muro al que apunta ahora; nulo si no ataca el muro (o no queda muro que se vea desde fuera). */
 	private fun wallSpot(): Vec3? {
 		val battle = mage.battle ?: return null
-		if (!battle.sieging) return null
+		if (!battle.siegesWall(mage)) return null
 		return battle.walls?.aim(mage.position(), battle.ticks)
 	}
 
@@ -72,7 +72,7 @@ class MageBoltGoal(private val mage: SiegeUnit) : Goal() {
 
 	/** Tiene a qué disparar: el muro, mientras lo ataca; si no, su enemigo. */
 	fun hasShot(): Boolean {
-		if (mage.battle?.sieging == true) {
+		if (mage.battle?.siegesWall(mage) == true) {
 			val spot = wallSpot() ?: return false
 			return clearTo(spot) { wallShot(spot) }
 		}
@@ -95,7 +95,7 @@ class MageBoltGoal(private val mage: SiegeUnit) : Goal() {
 
 	override fun tick() {
 		mage.navigation.stop()
-		if (mage.battle?.sieging == true) {
+		if (mage.battle?.siegesWall(mage) == true) {
 			val spot = wallSpot() ?: return
 			mage.lookControl.setLookAt(spot.x, spot.y, spot.z, 30f, 30f)
 			if (!charge.tick(spot)) return

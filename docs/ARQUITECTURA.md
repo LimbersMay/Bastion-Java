@@ -67,8 +67,8 @@ El mod se queda en la raíz y no en una carpeta `mod/`: así `run/`, las tareas 
 | `client` | Solo cliente: dibujo, modelos, texturas | `UnitRenderer`, `InvaderMageRenderer` |
 
 En `core`, un paquete por tema: hoy `route`, `flow`, `unit`, `map`, `game` (máquina de estados de la partida),
-`wave` (plan de oleadas y refuerzos) y `wall` (muros de puerta: mordisco, punto de mira y brecha); más adelante
-`squad`, `morale`...
+`wave` (plan de oleadas y refuerzos), `wall` (muros de puerta: mordisco, punto de mira y brecha), `squad` (agrupar
+por cercanía), `morale` (la moral y las capas del repliegue) y `orders` (el cuerno de rescate y las escoltas).
 
 ### Datos
 
@@ -154,6 +154,8 @@ Con 400 unidades no se calculan 400 rutas.
   al enemigo más cercano mira 9 casillas, no todas las entidades. Es lo contrario de `reselect_targets`.
 - **El grupo elige; la unidad ejecuta.** El director de grupos (`squadLogic`, contra la «bolita») asigna un
   enemigo por grupo, repartido en el frente, y cada miembro hace `setTarget` al enemigo más cercano de ese reparto.
+  **Medido el 2026-12-10, no hace falta:** sin grupos, Java ya pelea menos apiñado que Bedrock (5,6 a 6,4 vecinos
+  frente a 7,5 a 7,9; [planes/bolita.md](planes/bolita.md)).
 - **Frecuencias:** grupos cada 20 ticks, unidades cada 5-10, todo repartido por turnos.
 - **Hecho (Fase 3):** `BattleDirector` asigna enemigo a una décima parte de las unidades por tick con dos rejillas
   (`SpatialGrid`). Cuerpo a cuerpo, el más cercano a su altura (±4 bloques). Arqueros, el más cercano con tiro
@@ -198,13 +200,14 @@ Hecho en la Fase 4, bloque A ([planes/muro-y-magos.md](planes/muro-y-magos.md)).
 | Director | Qué hace | Origen en Bedrock |
 |---|---|---|
 | Partida | Fases, oleadas, vidas, victoria y derrota | `siegeManager.ts`, `wavePlan.ts` |
-| Grupos | Grupos de hasta 8, un enemigo por grupo, reserva | `squadLogic.ts` |
-| Moral | Repliegue al patio y a la torre | `moraleLogic.ts` |
-| Postura | Aguantar en desventaja, defender el puesto | `stanceLogic.ts`, `postLogic.ts` |
-| Rescate | Cuerno: los aliados cercanos acuden al jugador rodeado; escolta | `rescueLogic.ts` |
+| Grupos | Grupos de hasta 8, un enemigo por grupo, reserva. **Solo el agrupar (para la moral):** el reparto y la reserva no hacen falta, medido en campo abierto (Fase 5, bloque D, `debug.FieldScene`); ver [planes/bolita.md](planes/bolita.md) | `squadLogic.ts` |
+| Moral | Repliegue al patio y a la torre. **Hecho (Fase 5, bloque A):** `game.DefenseLines` con `core.squad` y `core.morale`; ver [planes/moral.md](planes/moral.md). La torre es una lista de pisos, y si el camino del juego no llega, el aliado da pasos por el campo de andar (`unit.ai.WalkTo`); ver [planes/torre-por-pisos.md](planes/torre-por-pisos.md) | `moraleLogic.ts` |
+| Postura | Aguantar en desventaja, defender el puesto. **No hace falta (Fase 5, bloque B):** lo cubren los puestos; en Bedrock no se aplicaba con la salida ni a la escolta | `stanceLogic.ts`, `postLogic.ts` |
+| Órdenes | Retirada y al ataque con objetos en la mano. **Hecho (Fase 5, bloque B):** `game.AllyOrders`, `game.OrderItems`; ver [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md) | `orders.ts` |
+| Rescate | Cuerno: los aliados cercanos acuden al jugador rodeado; escolta. **Hecho (Fase 5, bloque B):** `game.HornEscorts` con `core.orders` | `rescueLogic.ts` |
 | Inalcanzables | Si nadie llega a una unidad: ruta, guía, bajar a pelear | `unreachableLogic.ts` (en Java debería hacer falta mucho menos) |
 | Muros | Qué bloques forman el muro y cuándo hay brecha | `wallLogic.ts` |
-| Intrusos | Monstruos del juego dentro del castillo | `intruderLogic.ts` |
+| Intrusos | Monstruos del juego dentro del castillo. **Hecho (Fase 5, bloque C):** `core.map.BaseZone` y `game.Intruders`; el director da el intruso al aliado sin invasor, solo si llega andando (`Battle.intruderTarget`); ver [planes/intrusos.md](planes/intrusos.md) | `intruderLogic.ts` |
 
 Los parches de Bedrock (marcadores, toque, balsas, rescate de encajados, abandono por atasco) **no se portan**. Si
 en Java vuelve a hacer falta algo parecido, primero se busca la causa con el depurador.

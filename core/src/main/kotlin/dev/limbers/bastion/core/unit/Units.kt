@@ -50,6 +50,8 @@ data class Ranged(
  * @property weapon lo que lleva en la mano derecha, un objeto normal del juego (`minecraft:iron_axe`).
  * @property skins cuántas skins tiene; cada unidad sale con una al azar para que un ejército no sean clones.
  * @property knockbackResistance de 0 a 1: cuánto aguanta los empujones.
+ * @property cost lo que gasta del presupuesto de la oleada (`core.wave.WaveBudget`). Costes de Limbers (2026-12-15):
+ *   soldado 1, arquero y mago 2. Los aliados no se compran (salen del mapa y de la reserva): 1, sin uso.
  */
 data class UnitDef(
 	val id: String,
@@ -62,6 +64,7 @@ data class UnitDef(
 	val skins: Int,
 	val knockbackResistance: Double = 0.0,
 	val ranged: Ranged? = null,
+	val cost: Int = 1,
 ) {
 	init {
 		require(id.matches(Regex("[a-z0-9_]+"))) { "$id: el id solo puede llevar minúsculas, números y _" }
@@ -70,6 +73,7 @@ data class UnitDef(
 		require(knockbackResistance in 0.0..1.0) { "$id: la resistencia al empuje va de 0 a 1" }
 		require(role == Role.MELEE || ranged != null) { "$id: quien dispara necesita datos de disparo" }
 		require(role != Role.MELEE || ranged == null) { "$id: el cuerpo a cuerpo no lleva datos de disparo" }
+		require(cost >= 1) { "$id: el coste es de 1 punto o más" }
 	}
 }
 
@@ -112,10 +116,10 @@ object Units {
 	 * bloques, uno cada 2-3 s contra el muro y cada 3-5 s contra las unidades. El 2 es su golpe cuerpo a cuerpo.
 	 */
 	val INVADER_WIZARD = UnitDef("invader_wizard", Side.INVADER, Role.CASTER, health = 24.0 * HEALTH_SCALE, damage = 2.0, speed = 0.24, weapon = "minecraft:breeze_rod", skins = 4,
-		ranged = Ranged(2.0, 3.0, 16.0, 6.0, breachMinInterval = 3.0, breachMaxInterval = 5.0))
+		ranged = Ranged(2.0, 3.0, 16.0, 6.0, breachMinInterval = 3.0, breachMaxInterval = 5.0), cost = 2)
 
 	/** Cifras de Limbers (2026-11-06): flecha de 4, una cada 2-3 s, a 20 bloques. Nunca apunta al muro. */
-	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0 * HEALTH_SCALE, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 4, ranged = Ranged(2.0, 3.0, 20.0, 4.0))
+	val INVADER_ARCHER = UnitDef("invader_archer", Side.INVADER, Role.ARCHER, health = 24.0 * HEALTH_SCALE, damage = 3.0, speed = 0.26, weapon = "minecraft:bow", skins = 4, ranged = Ranged(2.0, 3.0, 20.0, 4.0), cost = 2)
 
 	val ALL: List<UnitDef> = listOf(ALLY_SOLDIER, ALLY_WARRIOR, ALLY_PYROMANCER, ALLY_ARCHER, INVADER_SOLDIER, INVADER_WIZARD, INVADER_ARCHER)
 

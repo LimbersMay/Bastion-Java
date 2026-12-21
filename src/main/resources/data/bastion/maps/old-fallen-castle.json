@@ -1,0 +1,118 @@
+// Old Fallen Castle v1.3 (mapa de terceros, de mcpedl; el mundo no va en el repositorio). Convertido de Bedrock con
+// Chunker 1.21.0 (tools/mundo.sh convertir, 2026-12-15). Datos de Bedrock (../Bastion/scripts/maps/old-fallen-castle.ts,
+// v0.1.55), más lo nuevo de Java: el ataque por el lago (Fase 6, docs/planes/old-fallen-castle.md).
+//
+// Un castillo en ruinas sobre una roca en un lago (el agua, en y = 79). Por tierra solo se llega por un largo puente de
+// piedra que sale del lado este del castillo y baja en arco hacia el sur hasta la orilla (z ≈ -340), de unos 10 bloques
+// de ancho. Al este del castillo, el lago (x 44..90), con playas bajas en la orilla este (x ≈ 84..94) y al pie este de la
+// roca (x 13..30, z -456..-441), desde donde la ladera sube hasta el rellano de la puerta (y 120).
+//
+// Sin digZones ni flankSpawns: en Bedrock los flancos norte y oeste picaban la roca; aquí el segundo frente es el lago.
+{
+	"id": "old-fallen-castle",
+	"name": "Old Fallen Castle",
+	"description": "Castillo en ruinas sobre una roca en un lago; por tierra solo se llega por un largo puente, y en barco por el lago.",
+
+	// El castillo y sus laderas, el puente hasta los puntos de salida y el lago hasta la orilla este (las dos áreas
+	// cargadas de Bedrock juntas, más el lago), del agua a lo alto de las agujas.
+	"area": { "from": [-125, 75, -510], "to": [105, 165, -326] },
+
+	"gates": [
+		{
+			// La entrada este, donde llega el puente. El mapa trae una pared de madera de abeto en ruinas (x -14, de y 120
+			// hacia arriba) con un hueco de 6 bloques (z -441..-436). Delante queda el rellano al que sube el puente;
+			// detrás, el pasillo que baja al patio, con los puestos de defensa.
+			"id": "gate",
+			// En el rellano, delante del muro, donde llegan los invasores.
+			"outside": [-10.5, 120, -438.5],
+			// La meta de los invasores, detrás del muro, en el pasillo.
+			"inside": [-20.5, 120, -438.5],
+			// Cierra el hueco de la pared en ruinas: roble oscuro de tres bloques de grosor y 6 de alto. Solo rellena el
+			// aire: la madera de abeto del mapa queda igual. Con él puesto no se llega a pie del puente al patio (comprobado
+			// en Bedrock sobre el terreno real).
+			"walls": [{ "from": [-16, 120, -441], "to": [-14, 125, -436], "block": "minecraft:dark_oak_planks" }],
+			"breachTroops": [{ "unit": "invader_soldier", "count": 12 }],
+		},
+	],
+
+	// En el techo central, el punto ancho más alto: desde aquí se ve toda la batalla.
+	"playerSpawns": [[-47.5, 143, -424.5], [-47.5, 143, -425.5]],
+
+	// Detrás del muro, en el pasillo; los dos pirómanos, arriba, desde donde ven el rellano.
+	"allies": [
+		{ "unit": "ally_soldier", "at": [-18.5, 120, -443.5] },
+		{ "unit": "ally_soldier", "at": [-20.5, 120, -443.5] },
+		{ "unit": "ally_soldier", "at": [-22.5, 121, -442.5] },
+		{ "unit": "ally_soldier", "at": [-18.5, 120, -441.5] },
+		{ "unit": "ally_soldier", "at": [-21.5, 120, -440.5] },
+		{ "unit": "ally_soldier", "at": [-23.5, 121, -439.5] },
+		{ "unit": "ally_soldier", "at": [-21.5, 120, -436.5] },
+		{ "unit": "ally_soldier", "at": [-23.5, 121, -436.5] },
+		{ "unit": "ally_pyromancer", "at": [-18.5, 130, -426.5] },
+		{ "unit": "ally_pyromancer", "at": [-29.5, 130, -422.5] },
+	],
+
+	// En el tramo norte del puente, a 52-58 bloques del muro.
+	"invaderSpawns": [[35.5, 114, -419.5], [39.5, 114, -419.5], [37.5, 114, -424.5], [38.5, 113, -412.5]],
+
+	// En la playa baja de la orilla este del lago, junto al agua: de aquí salen los que cruzan en barco.
+	"boatSpawns": [[84.5, 80, -424.5], [84.5, 80, -422.5], [85.5, 80, -420.5], [84.5, 80, -426.5]],
+
+	// A lo largo del pasillo que baja del muro al patio. Todos se alcanzan a pie desde el patio con el muro puesto.
+	"defensePosts": [
+		{ "at": [-17.5, 120, -440.5], "kind": "front" },
+		{ "at": [-17.5, 120, -437.5], "kind": "front" },
+		{ "at": [-19.5, 120, -441.5], "kind": "side" },
+		{ "at": [-20.5, 120, -437.5], "kind": "side" },
+		{ "at": [-26.5, 121, -432.5], "kind": "side" },
+		{ "at": [-34.5, 122, -441.5], "kind": "side" },
+		{ "at": [-33.5, 123, -431.5], "kind": "side" },
+		{ "at": [-18.5, 130, -426.5], "kind": "high" },
+		{ "at": [-29.5, 130, -422.5], "kind": "high" },
+		{ "at": [-44.5, 130, -426.5], "kind": "high" },
+	],
+
+	// El patio central: la reserva de la retirada.
+	"rallyPoints": [[-50.5, 124, -435.5], [-47.5, 124, -439.5], [-45.5, 124, -429.5]],
+
+	// Detrás del muro: desde aquí salen en cuanto se abre.
+	"sortiePoint": [-18.5, 120, -438.5],
+
+	"reinforcements": {
+		"spawns": [[-52.5, 124, -435.5], [-48.5, 124, -432.5], [-46.5, 124, -441.5], [-47.5, 124, -428.5]],
+		// Uno de cada diez es pirómano, igual que en Bedrock.
+		"units": ["ally_soldier", "ally_soldier", "ally_soldier", "ally_soldier", "ally_soldier", "ally_pyromancer", "ally_soldier", "ally_soldier", "ally_soldier", "ally_soldier"],
+		"minField": 12,
+		"reservePerWave": 30,
+		"batch": 3,
+		"everySeconds": 5,
+	},
+
+	// Las de Bedrock (de 25 a 68 invasores, con magos desde la primera; elegidas por Limbers, 2026-11-06). Lo nuevo: en
+	// cada una, cerca de un tercio de los soldados cruza el lago en barco desde la orilla este, con 32 tramos de escalera
+	// para subir la ladera de la roca (Limbers, 2026-12-15: el ataque por el lago, subiendo con escaleras).
+	"waves": [
+		{
+			"name": "Exploradores",
+			"groups": [{ "unit": "invader_soldier", "count": 14 }, { "unit": "invader_soldier", "count": 6, "ladders": 32, "boat": true }, { "unit": "invader_wizard", "count": 5 }],
+			"batchSize": 5,
+			"batchIntervalTicks": 50,
+		},
+		{
+			"name": "Asalto",
+			"groups": [{ "unit": "invader_soldier", "count": 28 }, { "unit": "invader_soldier", "count": 12, "ladders": 32, "boat": true }, { "unit": "invader_wizard", "count": 6 }],
+			"batchSize": 6,
+			"batchIntervalTicks": 50,
+		},
+		{
+			"name": "Gran ofensiva",
+			"groups": [{ "unit": "invader_soldier", "count": 42 }, { "unit": "invader_soldier", "count": 18, "ladders": 32, "boat": true }, { "unit": "invader_wizard", "count": 8 }],
+			"batchSize": 8,
+			"batchIntervalTicks": 50,
+		},
+	],
+
+	"lives": 5,
+	"countdownSeconds": 15,
+	"intermissionSeconds": 20,
+}

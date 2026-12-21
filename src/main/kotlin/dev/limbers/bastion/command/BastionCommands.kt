@@ -5,14 +5,18 @@ import com.mojang.brigadier.arguments.IntegerArgumentType
 import com.mojang.brigadier.arguments.StringArgumentType
 import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.map.MapDef
+import dev.limbers.bastion.core.map.MapScale
 import dev.limbers.bastion.map.BastionMaps
 import com.mojang.brigadier.context.CommandContext
 import dev.limbers.bastion.debug.Bench
 import dev.limbers.bastion.debug.DebugView
 import dev.limbers.bastion.debug.AssaultScene
 import dev.limbers.bastion.debug.BattleScene
+import dev.limbers.bastion.core.morale.Layer
+import dev.limbers.bastion.debug.FieldScene
 import dev.limbers.bastion.game.SiegeGame
 import dev.limbers.bastion.game.SiegeGames
+import dev.limbers.bastion.game.OrderItems
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback
 import net.minecraft.commands.CommandSourceStack
 import net.minecraft.commands.Commands
@@ -30,18 +34,24 @@ import net.minecraft.resources.ResourceKey
  *
  * - `/bastion escena escalera`: monta delante del jugador la escena A con escaleras y defensor.
  * - `/bastion escena picar`: la misma escena, sin escaleras: el invasor pica los tablones y pasa al otro lado.
- * - `/bastion escena batalla [por bando]`: la escena C, la batalla grande (200 contra 200 por defecto), en un llano.
+ * - `/bastion escena batalla [por bando]`: la escena C, la batalla grande (200 contra 200 por defecto), en un llano; con
+ *   más de 200 por bando, más ancha y con una puerta por cada 40 bloques (hasta 1.000).
  * - `/bastion escena batalla-terreno [por bando]`: la misma batalla sobre el terreno tal cual (mapa real).
  * - `/bastion medir [segundos]`: mide ticks/s y ms por tick durante ese tiempo (120 por defecto).
  * - `/bastion mapas`: los mapas leídos (`data/<espacio>/maps/<id>.json`).
  * - `/bastion mapa <id> comprobar`: comprueba el mapa sobre el mundo cargado (que en cada punto quepa alguien de pie).
  * - `/bastion mapa <id> ir`: lleva a quien lo pide al primer punto de los jugadores del mapa.
  * - `/bastion partida empezar <mapa>`: empieza una partida en ese mapa (el mundo cargado debe ser el del mapa).
+ * - `/bastion partida empezar <mapa> <veces>`: la misma, con las oleadas y los refuerzos multiplicados, para medir el
+ *   techo de unidades (`MapScale`).
  * - `/bastion partida parar`: termina la partida y retira sus unidades.
  * - `/bastion partida estado`: fase, oleada, tiempo, vidas y unidades de la partida.
  * - Atajos de pruebas, para no esperar a la oleada: `/bastion partida brecha` (abre un paso en la puerta),
+ *   `/bastion partida repliegue patio|torre` (los soldados se repliegan sin esperar a la moral),
  *   `/bastion partida descanso` (da por vencida la oleada: sus invasores se retiran) y
  *   `/bastion partida invasor <unidad> <x y z>` (hace nacer una unidad de la partida ahí).
+ * - `/bastion escena campo [aliados invasores]`: la pelea en campo abierto para medir la «bolita» (`FieldScene`), 30
+ *   contra 50 si no se dice otra cosa.
  * - `/bastion ver rutas|campo|nada`: enseña con partículas las rutas de los invasores o el campo de flujo (`DebugView`).
  */
 object BastionCommands {
@@ -61,6 +71,14 @@ object BastionCommands {
 					.then(Commands.argument("porBando", IntegerArgumentType.integer(1, 1000)).executes { buildBattle(it, IntegerArgumentType.getInteger(it, "porBando"), onTerrain) }),
 			)
 		}
+		escena.then(
+			Commands.literal("campo")
+				.executes { buildField(it, 30, 50) }
+				.then(Commands.argument("aliados", IntegerArgumentType.integer(1, 200))
+					.then(Commands.argument("invasores", IntegerArgumentType.integer(1, 200)).executes {
+						buildField(it, IntegerArgumentType.getInteger(it, "aliados"), IntegerArgumentType.getInteger(it, "invasores"))
+					})),
+		)
 		val medir = Commands.literal("medir")
 			.executes { measure(it, 120) }
 			.then(Commands.argument("segundos", IntegerArgumentType.integer(5, 1800)).executes { measure(it, IntegerArgumentType.getInteger(it, "segundos")) })
@@ -72,10 +90,25 @@ object BastionCommands {
 		)
 		val gameMap = Commands.argument("id", StringArgumentType.word()).suggests { _, builder -> SharedSuggestionProvider.suggest(BastionMaps.maps.keys, builder) }
 		val partida = Commands.literal("partida")
-			.then(Commands.literal("empezar").then(gameMap.executes { startGame(it) }))
+			.then(Commands.literal("empezar").then(gameMap.executes { startGame(it, 1) }
+				.then(Commands.argument("veces", IntegerArgumentType.integer(1, 20)).executes { startGame(it, IntegerArgumentType.getInteger(it, "veces")) })))
 			.then(Commands.literal("parar").executes { stopGame(it) })
 			.then(Commands.literal("estado").executes { gameStatus(it) })
 			.then(Commands.literal("brecha").executes { shortcut(it) { g -> "Abierto un paso en la puerta: ${g.forceBreach()} bloques rotos." } })
+			.then(
+				Commands.literal("orden")
+					.then(Commands.literal("retirada").executes { shortcut(it) { g -> if (g.order(OrderItems.Kind.RETREAT, null)) "Orden de retirada dada." else "No se puede dar la orden ahora." } })
+					.then(Commands.literal("ataque").executes { shortcut(it) { g -> if (g.order(OrderItems.Kind.SORTIE, null)) "Orden de ataque dada." else "No se puede dar la orden ahora." } }),
+			)
+			.then(Commands.literal("objetos").executes { c ->
+				val player = c.source.playerOrException
+				val n = OrderItems.give(player, c.source.level)
+				c.source.sendSuccess({ Component.literal(if (n == 0) "Ya llevas los objetos de las órdenes." else "Recibes $n objetos de las órdenes.") }, false)
+				1
+			})
+			.then(Commands.literal("repliegue")
+				.then(Commands.literal("patio").executes { shortcut(it) { g -> "Se repliegan al patio: ${g.lines.forceFallBack(Layer.COURTYARD)} aliados." } })
+				.then(Commands.literal("torre").executes { shortcut(it) { g -> "Se repliegan a la torre: ${g.lines.forceFallBack(Layer.KEEP)} aliados." } }))
 			.then(Commands.literal("descanso").executes { shortcut(it) { g -> g.skipWave().let { n -> if (n < 0) "No hay oleada en curso." else "Oleada dada por vencida: $n invasores retirados." } } })
 			.then(
 				Commands.literal("invasor").then(
@@ -105,8 +138,9 @@ object BastionCommands {
 		)
 	}
 
-	private fun startGame(context: CommandContext<CommandSourceStack>): Int {
-		val map = mapArg(context) ?: return 0
+	/** `veces`: las oleadas y los refuerzos multiplicados, para medir el techo (`MapScale`); 1, el mapa tal cual. */
+	private fun startGame(context: CommandContext<CommandSourceStack>, times: Int): Int {
+		val map = MapScale.scaled(mapArg(context) ?: return 0, times)
 		// La partida va en la dimensión del mapa, se pida desde donde se pida.
 		val dimension = ResourceKey.create(Registries.DIMENSION, Identifier.parse(map.dimension))
 		val level = context.source.server.getLevel(dimension) ?: run {
@@ -128,7 +162,9 @@ object BastionCommands {
 			source.sendFailure(Component.literal("No se puede empezar en ${map.name}: ${e.message}"))
 			return 0
 		}
-		source.sendSuccess({ Component.literal("Preparando la partida en ${map.name}: cargando la zona...") }, true)
+		val scaled = if (times > 1) " con las oleadas y los refuerzos por $times (medida del techo)" else ""
+		if (times > 1) Bastion.LOGGER.info("[bastion] Partida en ${map.id}$scaled")
+		source.sendSuccess({ Component.literal("Preparando la partida en ${map.name}$scaled: cargando la zona...") }, true)
 		return 1
 	}
 
@@ -169,12 +205,26 @@ object BastionCommands {
 	private fun placement(source: CommandSourceStack): Pair<BlockPos, Direction> =
 		BlockPos.containing(source.position) to Direction.fromYRot(source.rotation.y.toDouble())
 
-	private fun buildBattle(context: CommandContext<CommandSourceStack>, perSide: Int, onTerrain: Boolean): Int {
+	private fun buildField(context: CommandContext<CommandSourceStack>, allies: Int, invaders: Int): Int {
 		val source = context.source
 		val (at, facing) = placement(source)
 		// El llano empieza 3 bloques por delante, centrado en quien lo pide a lo ancho.
-		val origin = at.relative(facing, 3 - BattleScene.F_MIN).relative(facing.counterClockWise, 24).below()
-		val battle = BattleScene(source.level, origin, facing).build(perSide, onTerrain)
+		val origin = at.relative(facing, 3).relative(facing.counterClockWise, 24).below()
+		val battle = FieldScene(source.level, origin, facing).build(allies, invaders)
+		source.sendSuccess({
+			Component.literal("Campo (la bolita): ${battle.defenders.size} aliados a la caza contra ${battle.invaders.size} invasores. " +
+				"Al acabar sale el informe en el chat y en el registro.")
+		}, true)
+		return 1
+	}
+
+	private fun buildBattle(context: CommandContext<CommandSourceStack>, perSide: Int, onTerrain: Boolean): Int {
+		val source = context.source
+		val (at, facing) = placement(source)
+		// El llano empieza 3 bloques por delante, centrado en quien lo pide a lo ancho (24 con la escena de 200 por bando).
+		val half = (BattleScene.sMaxFor(perSide) - BattleScene.S_MIN) / 2 - 1
+		val origin = at.relative(facing, 3 - BattleScene.F_MIN).relative(facing.counterClockWise, half).below()
+		val battle = BattleScene(source.level, origin, facing, perSide).build(perSide, onTerrain)
 		source.sendSuccess({
 			Component.literal("Escena C (batalla): ${battle.invaders.size} invasores contra ${battle.defenders.size} defensores. " +
 				"Mide con /bastion medir y /spark profiler start --timeout 120.")

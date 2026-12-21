@@ -22,6 +22,12 @@ sealed interface SiegeEvent {
 	data object GateRepaired : SiegeEvent
 	data object WaveCleared : SiegeEvent
 	data object PlayerDied : SiegeEvent
+
+	/**
+	 * No queda ningún aliado en pie ni refuerzos por salir en la oleada: la guerra está perdida aunque queden vidas
+	 * (Limbers, 2026-12-15).
+	 */
+	data object AlliesLost : SiegeEvent
 	data object Reset : SiegeEvent
 }
 
@@ -31,6 +37,9 @@ sealed interface SiegeEffect {
 	data object GateClosed : SiegeEffect
 	data object Victory : SiegeEffect
 	data object Defeat : SiegeEffect
+
+	/** Derrota por quedarse sin tropas (`SiegeEvent.AlliesLost`), no por las vidas. */
+	data object Routed : SiegeEffect
 }
 
 data class StepResult(val state: SiegeState, val effects: List<SiegeEffect>)
@@ -82,6 +91,11 @@ object Siege {
 			SiegeEvent.GateRepaired -> {
 				if (!isActive(state.phase) || !state.breached) return StepResult(state, emptyList())
 				StepResult(state.copy(breached = false), listOf(SiegeEffect.GateClosed))
+			}
+
+			SiegeEvent.AlliesLost -> {
+				if (state.phase != Phase.WAVE) return StepResult(state, emptyList())
+				StepResult(state.copy(phase = Phase.DEFEAT, ticksLeft = 0), listOf(SiegeEffect.Routed))
 			}
 
 			SiegeEvent.PlayerDied -> {

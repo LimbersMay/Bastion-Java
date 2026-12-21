@@ -27,6 +27,16 @@ class WallRepairTest {
 	}
 
 	@Test
+	fun `el bloque de dentro tapa el de fuera de su columna`() {
+		// Castillo en x alta: el de dentro (x 11) tapa el de fuera (x 10); el de fuera no tapa nada.
+		assertEquals(Cell(10, 1, 2), WallRepair.behind(Cell(11, 1, 2), box, insideHigh = true))
+		assertEquals(null, WallRepair.behind(Cell(10, 1, 2), box, insideHigh = true))
+		// Castillo en x baja: al revés.
+		assertEquals(Cell(11, 1, 2), WallRepair.behind(Cell(10, 1, 2), box, insideHigh = false))
+		assertEquals(null, WallRepair.behind(Cell(11, 1, 2), box, insideHigh = false))
+	}
+
+	@Test
 	fun `se repara de abajo arriba y de fuera hacia dentro`() {
 		val missing = listOf(Cell(11, 1, 2), Cell(11, 0, 2), Cell(10, 1, 2), Cell(10, 0, 0), Cell(10, 0, 2))
 		val order = WallRepair.order(missing, box, insideHigh = true)

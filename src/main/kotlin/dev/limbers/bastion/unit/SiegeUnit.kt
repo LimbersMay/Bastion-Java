@@ -11,6 +11,7 @@ import dev.limbers.bastion.Bastion
 import dev.limbers.bastion.core.unit.UnitDef
 import dev.limbers.bastion.core.unit.Variation
 import dev.limbers.bastion.director.Battle
+import net.minecraft.core.BlockPos
 import net.minecraft.core.component.DataComponents
 import net.minecraft.core.registries.BuiltInRegistries
 import net.minecraft.network.syncher.EntityDataAccessor
@@ -26,14 +27,17 @@ import net.minecraft.world.entity.PathfinderMob
 import net.minecraft.world.entity.ai.attributes.AttributeModifier
 import net.minecraft.world.entity.ai.attributes.AttributeSupplier
 import net.minecraft.world.entity.ai.attributes.Attributes
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat
 import net.minecraft.world.item.Item
 import net.minecraft.world.item.ItemStack
 import net.minecraft.world.item.Items
 import net.minecraft.world.item.component.ItemAttributeModifiers
 import net.minecraft.world.item.component.SwingAnimation
 import net.minecraft.world.level.Level
+import net.minecraft.world.level.block.DoorBlock
 import net.minecraft.world.level.storage.ValueInput
 import net.minecraft.world.level.storage.ValueOutput
+import kotlin.math.floor
 
 /**
  * Base de las unidades del asedio: modelo humanoide del juego con una skin elegida al azar al nacer, y las cifras de
@@ -63,6 +67,8 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 			// El juego suma el arma de la mano al golpe de cualquier criatura: de base, la ficha menos el arma. Se
 			// calcula aquí y no al registrar porque al arrancar el mod los objetos aún no tienen sus datos.
 			getAttribute(Attributes.ATTACK_DAMAGE)!!.baseValue = (unit.damage - weaponBonus(weapon.item)).coerceAtLeast(0.0)
+			// Las puertas de madera se abren (`openDoorAhead`): la navegación del juego cuenta con pasar por ellas.
+			navigation.setCanOpenDoors(true)
 		}
 		setPersistenceRequired()
 		holdWeapon()
@@ -89,7 +95,7 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 
 	override fun registerControllers(controllers: AnimatableManager.ControllerRegistrar) {
 		controllers.add(AnimationController<SiegeUnit>("base", 3) {
-			it.setAndContinue(if (onClimbable() && !onGround()) CLIMB else if (it.isMoving) WALK else IDLE)
+			it.setAndContinue(if (isPassenger) SIT else if (onClimbable() && !onGround()) CLIMB else if (it.isMoving) WALK else IDLE)
 		})
 		// El equipo que se ve a ratos: las escaleras (en la mano al ponerlas, el juego manda al cliente lo que lleva en la
 		// mano, o a la espalda) y el haz de tablones y el martillo de quien repara el muro.
@@ -125,6 +131,39 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 	}
 
 	protected open fun animateSwing() = triggerAnim(ACTION, SWING)
+
+	override fun aiStep() {
+		super.aiStep()
+		if (!level().isClientSide && tickCount % DOOR_CHECK_TICKS == 0) openDoorAhead()
+	}
+
+	/**
+	 * No se sube sola a ningún barco. El barco del juego sube a cualquier criatura que choca con él; un invasor solo
+	 * embarca cuando su ruta lo pide (`BoatGoal`, que sube sin pasar por aquí), y un aliado no embarca nunca.
+	 */
+	override fun canRide(vehicle: Entity): Boolean = vehicle !is AbstractBoat && super.canRide(vehicle)
+
+	/**
+	 * Abre ella misma la puerta de madera cerrada contra la que va, como un jugador (el brazo y el sonido del juego). Las
+	 * de hierro no: esas solo se abren con un mecanismo. En Bedrock, aliados e invasores abrían puertas (v0.1.21); en
+	 * Stonehill, la sala de la torre, el último reducto del repliegue (docs/planes/moral.md), tiene una. El campo de flujo
+	 * y el buscador de rutas cuentan las puertas de madera como paso (`LevelCells`). Solo si se mueve o choca: quien
+	 * espera en su puesto junto a una puerta no la abre. La deja abierta.
+	 */
+	private fun openDoorAhead() {
+		val motion = deltaMovement
+		if (motion.x * motion.x + motion.z * motion.z < MOVING_SQR && !horizontalCollision) return
+		val box = boundingBox.inflate(DOOR_REACH, 0.0, DOOR_REACH)
+		val y = floor(box.minY + 0.01).toInt()
+		for (pos in BlockPos.betweenClosed(floor(box.minX).toInt(), y, floor(box.minZ).toInt(), floor(box.maxX).toInt(), y + 1, floor(box.maxZ).toInt())) {
+			val state = level().getBlockState(pos)
+			val door = state.block as? DoorBlock ?: continue
+			if (!DoorBlock.isWoodenDoor(state) || door.isOpen(state)) continue
+			door.setOpen(this, level(), state, pos.immutable(), true)
+			swingForAttack(InteractionHand.MAIN_HAND)
+			return
+		}
+	}
 
 	/**
 	 * Caída máxima que acepta al buscar camino: 3, como `RoutePlanner`. El juego deja a una criatura con objetivo y
@@ -164,11 +203,21 @@ abstract class SiegeUnit(type: EntityType<out SiegeUnit>, level: Level, val unit
 		private val SKIN: EntityDataAccessor<Int> = SynchedEntityData.defineId(SiegeUnit::class.java, EntityDataSerializers.INT)
 		private val HIT_VARIATION: Identifier = Bastion.id("hit_variation")
 
+		/** Cada cuánto mira si va contra una puerta, y a qué distancia de su caja. */
+		private const val DOOR_CHECK_TICKS = 4
+		private const val DOOR_REACH = 0.35
+
+		/** Por debajo de este movimiento por tick (al cuadrado, en horizontal) está quieto. */
+		private const val MOVING_SQR = 1.0e-4
+
 		private const val ACTION = "action"
 		private const val SWING = "swing"
 		private val IDLE = RawAnimation.begin().thenLoop("misc.idle")
 		private val WALK = RawAnimation.begin().thenLoop("move.walk")
 		private val CLIMB = RawAnimation.begin().thenLoop("move.climb")
+
+		/** Sentado en un barco (solo los invasores embarcan: las demás animaciones no la tienen). */
+		private val SIT = RawAnimation.begin().thenLoop("misc.sit")
 		private val LADDER_HOLD = RawAnimation.begin().thenLoop("misc.ladder_hold")
 		private val LADDER_PACK = RawAnimation.begin().thenLoop("misc.ladder_pack")
 		private val REPAIR = RawAnimation.begin().thenLoop("misc.repair")

@@ -38,23 +38,53 @@ data class MapDef(
 	val invaderSpawns: List<Pos>,
 	/** Otros frentes: parte de los soldados sale por aquí y se abre paso picando. Requiere `digZones`. */
 	val flankSpawns: List<Pos> = emptyList(),
+	/**
+	 * Dónde salen los grupos que cruzan en barco (`UnitCount.boat`; docs/planes/old-fallen-castle.md): en la orilla, junto
+	 * al agua. Vacío: salen donde los demás (`invaderSpawns`).
+	 */
+	val boatSpawns: List<Pos> = emptyList(),
 	/** Donde los invasores pueden picar (regla de Limbers: solo en la zona del castillo, ni puentes ni orillas). */
 	val digZones: List<BlockBox> = emptyList(),
 	/** Puestos de defensa: cada aliado ocupa uno con la orden de retirada. */
 	val defensePosts: List<DefensePost> = emptyList(),
 	/** El patio: quien no cabe en un puesto espera aquí. */
 	val rallyPoints: List<Pos> = emptyList(),
-	/** La torre: el último reducto del repliegue. */
-	val keep: Pos? = null,
+	/**
+	 * La torre, el último reducto del repliegue: un punto por piso, del primero al último (docs/planes/torre-por-pisos.md).
+	 * Los replegados se reparten entre todos; los invasores van al último, así que suben piso a piso. Vacía: sin torre.
+	 */
+	val keep: List<Pos> = emptyList(),
 	/** Con la orden de ataque, adónde marchan los soldados si no alcanzan a nadie: junto a la puerta, por dentro. */
 	val sortiePoint: Pos? = null,
+	/** Cómo se llama la base principal en los avisos, con su artículo. */
+	val baseName: String = "el castillo",
+	/**
+	 * Los demás lugares del mapa (aldeas, torres de vigía...; docs/planes/lugares.md). Los datos de arriba (aliados,
+	 * puestos, patio, torre y salida) son los de la base principal. Vacío: un mapa con un solo lugar.
+	 */
+	val places: List<Place> = emptyList(),
 	val reinforcements: Reinforcements? = null,
 	val waves: List<Wave>,
 	/** Vidas del equipo: cada muerte de un jugador gasta una. */
 	val lives: Int,
+	/**
+	 * Cómo salen las oleadas (Limbers, 2026-12-15, docs/planes/fase-7.md): por etapas (escaramuza, choque, respiro y
+	 * empuje) o seguidas, tanda tras tanda, como antes de la Fase 7.
+	 */
+	val pacing: Pacing = Pacing.STAGES,
+	/** El presupuesto de cada oleada se ajusta, como mucho un 20 %, por los jugadores y los aliados vivos (`WaveBudget`). */
+	val adjustBudget: Boolean = true,
+	/** Tope de unidades de cada bando en el campo a la vez; nulo, el de `FieldCap.DEFAULT`. Lo que no cabe espera. */
+	val fieldCap: Int? = null,
 	val countdownSeconds: Double,
 	val intermissionSeconds: Double,
 ) {
+	/** Todos los lugares del mapa: el primero (`Places.BASE`), la base principal. */
+	val sites: List<Place> get() = listOf(Place("base", baseName, allies, defensePosts, rallyPoints, keep, sortiePoint)) + places
+
+	/** Aliados con los que empieza el mapa, en todos sus lugares. */
+	val garrison: Int get() = allies.size + places.sumOf { it.allies.size }
+
 	/**
 	 * Los puntos donde se pone de pie una unidad o un jugador, con su nombre en el mapa (`allies[3]`). Sirven para
 	 * comprobar el mapa sobre el mundo: en cada uno debe caber alguien de pie.
@@ -69,12 +99,49 @@ data class MapDef(
 		allies.forEachIndexed { i, a -> add("allies[$i] (${a.unit})" to a.at) }
 		add("invaderSpawns", invaderSpawns)
 		add("flankSpawns", flankSpawns)
+		add("boatSpawns", boatSpawns)
 		defensePosts.forEachIndexed { i, p -> add("defensePosts[$i] (${p.kind.name.lowercase()})" to p.at) }
 		add("rallyPoints", rallyPoints)
-		keep?.let { add("keep" to it) }
+		add("keep", keep)
 		sortiePoint?.let { add("sortiePoint" to it) }
+		for (place in places) {
+			val label = "places.${place.id}"
+			place.allies.forEachIndexed { i, a -> add("$label.allies[$i] (${a.unit})" to a.at) }
+			place.defensePosts.forEachIndexed { i, p -> add("$label.defensePosts[$i] (${p.kind.name.lowercase()})" to p.at) }
+			add("$label.rallyPoints", place.rallyPoints)
+			add("$label.keep", place.keep)
+			place.sortiePoint?.let { add("$label.sortiePoint" to it) }
+		}
 		reinforcements?.let { add("reinforcements.spawns", it.spawns) }
 	}
+}
+
+/**
+ * Un lugar del mapa que defienden sus propios aliados (docs/planes/lugares.md): la base principal o una aldea, una torre
+ * de vigía... Sus datos son los mismos que los de la base en `MapDef`.
+ */
+@Serializable
+data class Place(
+	val id: String,
+	/** Cómo se llama en los avisos, con su artículo: «la aldea», «el molino». */
+	val name: String,
+	/** Su guarnición al empezar. */
+	val allies: List<UnitSpawn> = emptyList(),
+	val defensePosts: List<DefensePost> = emptyList(),
+	/** Su punto de reunión: donde aguantan los replegados y adonde van los invasores. */
+	val rallyPoints: List<Pos> = emptyList(),
+	/** Su último reducto, si lo tiene: un punto por piso, del primero al último. */
+	val keep: List<Pos> = emptyList(),
+	val sortiePoint: Pos? = null,
+) {
+	/** «a la aldea», «al castillo». */
+	val toName: String get() = if (name.startsWith("el ")) "al " + name.drop(3) else "a $name"
+
+	/** «de la aldea», «del castillo». */
+	val ofName: String get() = if (name.startsWith("el ")) "del " + name.drop(3) else "de $name"
+
+	/** Los puntos de lo que se defiende aquí. */
+	fun points(): List<Pos> = allies.map { it.at } + defensePosts.map { it.at } + rallyPoints + listOfNotNull(sortiePoint) + keep
 }
 
 /** Un punto del mundo. En el JSON, `[x, y, z]`. */
@@ -117,6 +184,8 @@ data class Gate(
 	 * mapa, como el resto (Limbers, 2026-12-06); en Bedrock aparecían dentro, detrás del muro (`breachSpawns`).
 	 */
 	val breachTroops: List<UnitCount> = emptyList(),
+	/** Cómo se la nombra en los avisos, con su artículo («la puerta del oeste»): hace falta con más de una. */
+	val name: String = "la puerta",
 )
 
 /**
@@ -141,10 +210,12 @@ data class Replace(val from: Pos, val to: Pos, val blocks: List<String>) {
 
 /**
  * Un grupo de unidades iguales. `ladders`: tramos de escalera de mano que lleva cada una (solo sirven a los invasores
- * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno.
+ * cuerpo a cuerpo, que son los que las ponen); cada tramo que coloca se gasta. Por defecto, ninguno. `boat`: cruzan el
+ * agua en barco (docs/planes/barcos.md): cada cuerpo a cuerpo lleva el suyo y lo rema; los arqueros y magos van de
+ * pasajeros en el de un soldado (docs/planes/pasajeros.md).
  */
 @Serializable
-data class UnitCount(val unit: String, val count: Int, val ladders: Int = 0)
+data class UnitCount(val unit: String, val count: Int, val ladders: Int = 0, val boat: Boolean = false)
 
 @Serializable
 data class UnitSpawn(val unit: String, val at: Pos)
@@ -181,9 +252,23 @@ data class Reinforcements(
 	val everySeconds: Double,
 )
 
-/** Una oleada: sus grupos salen por tandas de `batchSize`, con `batchIntervalTicks` entre tandas (20 = 1 s). */
+/**
+ * Una oleada: sus grupos salen por tandas de `batchSize`, con `batchIntervalTicks` entre tandas (20 = 1 s). `budget`:
+ * los puntos que gasta (`WaveBudget`); nulo, lo que cuestan sus grupos. Los grupos dan la mezcla: qué parte del
+ * presupuesto va a cada uno.
+ */
 @Serializable
-data class Wave(val name: String = "", val groups: List<UnitCount>, val batchSize: Int, val batchIntervalTicks: Int)
+data class Wave(val name: String = "", val groups: List<UnitCount>, val batchSize: Int, val batchIntervalTicks: Int, val budget: Int? = null)
+
+/** Cómo salen las oleadas. */
+@Serializable
+enum class Pacing {
+	/** Escaramuza, choque fuerte, respiro y nuevo empuje (`core.wave.WaveRelease`). */
+	@SerialName("stages") STAGES,
+
+	/** Tanda tras tanda hasta acabar, sin pausas (como hasta la Fase 6). */
+	@SerialName("steady") STEADY,
+}
 
 /** `[x, y, z]` en el JSON, más cómodo de escribir a mano que `{"x": ..., "y": ..., "z": ...}`. */
 object PosSerializer : KSerializer<Pos> {

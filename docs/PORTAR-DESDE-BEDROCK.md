@@ -39,6 +39,13 @@ Ya portado:
 - **Fase 2:** `units/catalog.ts` (`core.unit.Units`, con la variación de `tools/units/generate.ts`) y
   `maps/types.ts` y `maps/validate.ts` (`core.map`), sin los campos de los parches. Stonehill, en
   `data/bastion/maps/stonehill.json`. `ally_wizard` pasa a llamarse `ally_pyromancer`.
+- **Fase 5, bloque B:** `rescueLogic` (`core.orders.Rescue`, con sus pruebas) y la cuenta de `rescue.ts`
+  (`core.orders.Escorts`, con 10 pruebas nuevas). De `orders.ts` se rehacen la retirada y la salida sobre los puestos y
+  el «correr» de la moral (`game.AllyOrders`). `stanceLogic` no se porta: no queda caso en Java. Ver
+  [planes/ordenes-y-cuerno.md](planes/ordenes-y-cuerno.md).
+- **Fase 5, bloque A:** `moraleLogic` y la cuenta de `morale.ts` (`core.morale`, con sus 6 pruebas y 5 nuevas) y de
+  `squadLogic` solo `regroup` (`core.squad.Squads`, con sus 5 pruebas). El reparto de objetivos y la reserva, solo si
+  la medida del bloque D dice que hacen falta. Ver [planes/moral.md](planes/moral.md).
 - **Fase 4:** `wallLogic` (`core.wall.WallLogic`, con sus 20 pruebas). De `wall.ts` y `siegeManager.ts` se lee el
   orden (levantar el muro, punto de mira que salta cada 3 s, mordisco y brecha), que rehace `world.GateWalls`. Del
   mapa se quita `breachSpawns`: la tropa de brecha sube desde el valle (Limbers, 2026-12-06).
@@ -54,15 +61,15 @@ pruebas a JUnit, es lo más seguro: las pruebas dicen si la traducción es corre
 | `routeLogic.ts` (404) | Buscador de rutas para unidades de 2 de alto: caminar, saltar, caer, nadar, picar en la zona de asedio y escaleras de hasta 24 bloques. Lee el mundo con una función `cellAt`, así que se prueba sin juego | **Base del buscador de rutas con acciones** (ver [ARQUITECTURA.md](ARQUITECTURA.md)). Su lector de casillas, sobre `Level` |
 | `ladderLogic.ts` (66) | Dónde cabe una escalera y en qué se apoya (`holdsLadder`: bloque macizo y entero, no losas ni trampillas). Prefiere piedra a madera | Reglas para el `Goal` de colocar escalera |
 | `digLogic.ts` (72) | Qué bloque toca picar y cuánto aguanta | `Goal` de picar; la dureza real sale del juego |
-| `squadLogic.ts` (277) | Grupos de hasta 8 por cercanía, un enemigo distinto por grupo, como mucho 1,5 grupos por grupo enemigo y reserva de hasta 30 s. Se rinde con un objetivo si en 15 s no se acerca | Director de grupos, igual |
-| `moraleLogic.ts` (57) | Un grupo superado y castigado se repliega al patio y luego a la torre | Igual |
-| `stanceLogic.ts` (52) | Postura defensiva: con el doble de enemigos que aliados al lado, aguanta en su sitio | Igual |
+| `squadLogic.ts` (277) | Grupos de hasta 8 por cercanía, un enemigo distinto por grupo, como mucho 1,5 grupos por grupo enemigo y reserva de hasta 30 s. Se rinde con un objetivo si en 15 s no se acerca | **`regroup` portado** (2026-12-09, `core.squad.Squads`) para la moral. El reparto y la reserva **no se portan**: medido en Java sin ellos, ya pelea como Bedrock con la reserva de 1,5 (2026-12-10, `docs/planes/bolita.md`) |
+| `moraleLogic.ts` (57) | Un grupo superado y castigado se repliega al patio y luego a la torre | **Portado** (2026-12-09): `core.morale` |
+| `stanceLogic.ts` (52) | Postura defensiva: con el doble de enemigos que aliados al lado, aguanta en su sitio | **No se porta** (2026-12-09): con la orden de defender lo hacen los puestos; con la salida y en la escolta, Bedrock no la aplicaba |
 | `postLogic.ts` (58) | Puestos de defensa: cuerpo a cuerpo al frente o a los lados, tiradores en alto; sin sitio, al patio | Igual |
-| `rescueLogic.ts` (102) | Cuerno: si rodean al jugador, acuden aliados; escolta de 4 en la mano | Igual |
+| `rescueLogic.ts` (102) | Cuerno: si rodean al jugador, acuden aliados; escolta de 4 en la mano | **Portado** (2026-12-09): `core.orders` |
 | `unreachableLogic.ts` (236) | Casos de unidades a las que nadie llega: ruta a pie, guía, bajar a pelear | Portarlo **solo si hace falta**: con rutas con acciones debería sobrar casi todo |
 | `huntLogic.ts` (80) | La caza: a quién perseguir y avance por un rastro | Parte del director de invasores |
 | `wallLogic.ts` (157) | Qué bloques forman el muro, qué se lleva cada proyectil y cuándo hay hueco (brecha) | **Portado** (2026-12-06): `core.wall.WallLogic` |
-| `intruderLogic.ts` (52) | Zona del castillo donde un monstruo del juego es intruso | Igual |
+| `intruderLogic.ts` (52) | Zona del castillo donde un monstruo del juego es intruso | **Portado** (2026-12-10): `core.map.BaseZone` y `game.Intruders`; además, solo a por intrusos a los que se llega andando (`docs/planes/intrusos.md`) |
 | `game/siegeState.ts` | Fases de la partida (cuenta atrás, oleada, descanso, victoria, derrota), brecha y vidas | **Portado** (2026-12-06): `core.game.Siege` |
 | `wavePlan.ts` (62) | Qué sale en cada oleada, por dónde y cuándo | **Portado** (2026-12-06): `core.wave.WavePlan`, con el cálculo de refuerzos de `digLogic` |
 | `raftLogic.ts` (58), `returnLogic.ts` (89) | Balsas en línea recta y regreso del agua con empujones | **No:** en Java, barcos de verdad y navegación anfibia |

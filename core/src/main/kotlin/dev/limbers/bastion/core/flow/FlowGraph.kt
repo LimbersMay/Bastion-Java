@@ -32,6 +32,8 @@ import kotlin.math.roundToInt
  * Los costes se guardan en **medios pasos** (enteros): andar 2, subir un escalón 3.
  *
  * @param ladders altura máxima de las escaleras que se pueden poner; 0, ninguna (solo se trepa por las ya puestas).
+ * @param boats si se cruza el agua en barco (embarcar, remar, desembarcar: `Moves`). Esos pasos no son especiales:
+ *   los da `BoatGoal`, que reconoce las casillas a flote por el agua de debajo.
  */
 class FlowGraph(
 	val box: Box,
@@ -39,13 +41,14 @@ class FlowGraph(
 	private val cellAt: CellAt,
 	private val maxFall: Int = 3,
 	private val ladders: Int = 0,
+	boats: Boolean = false,
 ) {
 	private val size = box.sizeX * box.sizeY * box.sizeZ
 
 	private fun index(x: Int, y: Int, z: Int) = ((x - box.minX) * box.sizeY + (y - box.minY)) * box.sizeZ + (z - box.minZ)
 
 	/** Lectura del mundo, con caché: cada casilla se pregunta muchas veces. La caché dura hasta que la casilla cambia. */
-	private val cache = arrayOfNulls<RouteCell>(size)
+	private val cache = RefPages<RouteCell>(size)
 	private val cached = CellAt { x, y, z ->
 		if (!box.contains(x, y, z)) cellAt.at(x, y, z)
 		else {
@@ -53,17 +56,17 @@ class FlowGraph(
 			cache[i] ?: cellAt.at(x, y, z).also { cache[i] = it }
 		}
 	}
-	private val moves = Moves(cached, maxFall, ladders)
+	private val moves = Moves(cached, maxFall, ladders, boats)
 
 	/** Aristas de cada casilla explorada: pares (casilla de destino, coste en medios pasos × 2 + 1 si es especial). */
-	private val edges = arrayOfNulls<IntArray>(size)
+	private val edges = RefPages<IntArray>(size)
 
 	/** Casillas conocidas (exploradas o en cola), en el orden en que se conocieron: su posición aquí es su número. */
 	private var nodes = IntArray(1024)
 	private var nodeCount = 0
 
 	/** El número de cada casilla conocida; -1, desconocida. */
-	private val idOf = IntArray(size) { -1 }
+	private val idOf = IntPages(size)
 
 	/** Casillas por explorar (una pila: el orden no cambia el resultado). */
 	private var pending = IntArray(1024)
@@ -76,8 +79,8 @@ class FlowGraph(
 
 	/** Un campo con sus tablas, para poder reescribirlo. */
 	private class Buffer(box: Box, size: Int) {
-		val dist = IntArray(size) { -1 }
-		val next = IntArray(size) { -1 }
+		val dist = IntPages(size)
+		val next = IntPages(size)
 		val special = BitSet(size)
 		val field = FlowField(box, dist, next, special)
 	}

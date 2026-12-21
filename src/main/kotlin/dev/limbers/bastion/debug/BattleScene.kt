@@ -32,9 +32,22 @@ import kotlin.math.min
  *  f=86..104  defensores en filas
  *  f=106      meta del campo de flujo (el fondo del patio)
  * ```
+ *
+ * Hasta 200 por bando es esa escena tal cual. Con más (Fase 7, bloque A: el techo, docs/planes/fase-7.md) se ensancha y
+ * no se alarga: como mucho 10 filas por bando, para que los invasores no nazcan encima del muro ni de los defensores, y
+ * una puerta de 6 por cada 20 columnas (cada 40 bloques), para que no se amontonen todos en una sola.
  */
-class BattleScene(private val level: ServerLevel, private val origin: BlockPos, private val facing: Direction) {
+class BattleScene(private val level: ServerLevel, private val origin: BlockPos, private val facing: Direction, perSide: Int = 200) {
 	private val right: Direction = facing.clockWise
+
+	/** Unidades por fila: 20, o las que hagan falta para no pasar de [MAX_ROWS] filas. */
+	private val columns = columnsFor(perSide)
+
+	/** El último bloque a lo ancho: 49 con 20 columnas, como siempre. */
+	private val sMax = sMaxFor(perSide)
+
+	/** Las puertas del muro: una por cada 20 columnas, en el mismo sitio de cada franja de 40 bloques. */
+	private val gates = (0 until (columns + COLUMNS - 1) / COLUMNS).map { band -> (band * 2 * COLUMNS + 21)..(band * 2 * COLUMNS + 26) }
 
 	fun pos(f: Int, y: Int, s: Int): BlockPos = origin.relative(facing, f).relative(right, s).above(y)
 
@@ -43,12 +56,13 @@ class BattleScene(private val level: ServerLevel, private val origin: BlockPos, 
 	 * árboles, agua) y el campo de flujo se calcula sobre él. Sirve para medir en un mapa real.
 	 */
 	fun build(perSide: Int, onTerrain: Boolean = false): Battle {
+		require(columnsFor(perSide) <= columns) { "la escena se preparó para menos unidades por bando" }
 		if (!onTerrain) buildField()
 		val flow = if (onTerrain) computeFlowOnTerrain() else computeFlow()
 		val battle = Battle(level, flow)
-		val rows = (perSide + COLUMNS - 1) / COLUMNS
+		val rows = (perSide + columns - 1) / columns
 		var spawned = 0
-		for (row in 0 until rows) for (col in 0 until COLUMNS) {
+		for (row in 0 until rows) for (col in 0 until columns) {
 			if (spawned >= perSide) break
 			val s = 6 + col * 2 + (row % 2)
 			val invaderPos = if (onTerrain) surface(2 + row * 2, s) else pos(2 + row * 2, 1, s)
@@ -74,13 +88,13 @@ class BattleScene(private val level: ServerLevel, private val origin: BlockPos, 
 		val grass = Blocks.GRASS_BLOCK.defaultBlockState()
 		val bricks = Blocks.STONE_BRICKS.defaultBlockState()
 		val air = Blocks.AIR.defaultBlockState()
-		for (f in F_MIN..F_MAX) for (s in S_MIN..S_MAX) {
+		for (f in F_MIN..F_MAX) for (s in S_MIN..sMax) {
 			set(f, -1, s, stone)
 			set(f, 0, s, grass)
 			for (y in 1..HEIGHT) set(f, y, s, air)
 		}
-		for (y in 1..WALL_HEIGHT) for (s in S_MIN..S_MAX) for (f in WALL_F..WALL_F + 1) {
-			if (s !in GATE) set(f, y, s, bricks)
+		for (y in 1..WALL_HEIGHT) for (s in S_MIN..sMax) for (f in WALL_F..WALL_F + 1) {
+			if (gates.none { s in it }) set(f, y, s, bricks)
 		}
 	}
 
@@ -91,13 +105,13 @@ class BattleScene(private val level: ServerLevel, private val origin: BlockPos, 
 	}
 
 	private fun computeFlowOnTerrain(): FlowField {
-		val heights = (F_MIN..F_MAX).flatMap { f -> (S_MIN..S_MAX).map { s -> surface(f, s).y } }
+		val heights = (F_MIN..F_MAX).flatMap { f -> (S_MIN..sMax).map { s -> surface(f, s).y } }
 		val a = pos(F_MIN, 0, S_MIN)
-		val b = pos(F_MAX, 0, S_MAX)
+		val b = pos(F_MAX, 0, sMax)
 		val box = Box(min(a.x, b.x), heights.min() - 2, min(a.z, b.z), max(a.x, b.x), heights.max() + 3, max(a.z, b.z))
 		// En un mapa real la meta no puede ser una fila: si cae en la orilla de un lago queda aislada (pasó con la semilla
 		// «bastion»: 32 casillas alcanzables). Es toda la franja donde esperan los defensores.
-		val goals = (DEFENDERS_F..GOAL_F).flatMap { f -> (S_MIN..S_MAX).map { s -> surface(f, s).let { Cell(it.x, it.y, it.z) } } }
+		val goals = (DEFENDERS_F..GOAL_F).flatMap { f -> (S_MIN..sMax).map { s -> surface(f, s).let { Cell(it.x, it.y, it.z) } } }
 		return timedFlow(box, goals)
 	}
 
@@ -110,9 +124,9 @@ class BattleScene(private val level: ServerLevel, private val origin: BlockPos, 
 
 	private fun computeFlow(): FlowField {
 		val a = pos(F_MIN, 1, S_MIN)
-		val b = pos(F_MAX, HEIGHT - 2, S_MAX)
+		val b = pos(F_MAX, HEIGHT - 2, sMax)
 		val box = Box(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z), max(a.x, b.x), max(a.y, b.y), max(a.z, b.z))
-		val goals = (S_MIN..S_MAX).map { s -> pos(GOAL_F, 1, s).let { Cell(it.x, it.y, it.z) } }
+		val goals = (S_MIN..sMax).map { s -> pos(GOAL_F, 1, s).let { Cell(it.x, it.y, it.z) } }
 		return timedFlow(box, goals)
 	}
 
@@ -124,15 +138,21 @@ class BattleScene(private val level: ServerLevel, private val origin: BlockPos, 
 		const val F_MIN = -2
 		const val F_MAX = 108
 		const val S_MIN = -2
-		const val S_MAX = 49
 		const val HEIGHT = 8
 		const val WALL_F = 80
 		const val WALL_HEIGHT = 5
-		val GATE = 21..26
 		const val DEFENDERS_F = 86
 		const val GOAL_F = 106
 
-		/** Unidades por fila. */
+		/** Unidades por fila hasta 200 por bando. */
 		const val COLUMNS = 20
+
+		/** Filas por bando como mucho: con 10, los invasores van de f=2 a f=20 y los defensores de 86 a 104. */
+		const val MAX_ROWS = 10
+
+		fun columnsFor(perSide: Int): Int = max(COLUMNS, (perSide + MAX_ROWS - 1) / MAX_ROWS)
+
+		/** El último bloque a lo ancho: tres más allá de la última columna (49 con 20). */
+		fun sMaxFor(perSide: Int): Int = 6 + 2 * columnsFor(perSide) + 3
 	}
 }

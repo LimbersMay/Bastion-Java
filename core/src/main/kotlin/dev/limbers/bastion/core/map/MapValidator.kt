@@ -3,6 +3,7 @@ package dev.limbers.bastion.core.map
 import dev.limbers.bastion.core.unit.Role
 import dev.limbers.bastion.core.unit.Side
 import dev.limbers.bastion.core.unit.Units
+import dev.limbers.bastion.core.wave.FieldCap
 
 /**
  * Comprueba un mapa: devuelve la lista de problemas, vacía si está bien. Viene de `../Bastion/scripts/maps/validate.ts`,
@@ -88,22 +89,42 @@ object MapValidator {
 		points("playerSpawns", map.playerSpawns, required = true)
 		points("invaderSpawns", map.invaderSpawns, required = true)
 		points("flankSpawns", map.flankSpawns)
+		points("boatSpawns", map.boatSpawns)
+		if (map.boatSpawns.isNotEmpty() && (map.waves.flatMap { it.groups } + map.gates.flatMap { it.breachTroops }).none { it.boat })
+			err("boatSpawns: ningún grupo lleva barco (boat), así que nadie sale de ahí")
 		if (map.flankSpawns.isNotEmpty() && map.digZones.isEmpty()) err("flankSpawns: requiere digZones, o esas unidades no tienen por dónde abrirse paso")
 		map.digZones.forEachIndexed { i, z ->
 			point("digZones[$i].from", z.from)
 			point("digZones[$i].to", z.to)
 		}
-		map.allies.forEachIndexed { i, a ->
-			unit("allies[$i].unit", a.unit, Side.ALLY)
-			point("allies[$i].at", a.at)
+		/** Lo que tiene cualquier lugar (docs/planes/lugares.md); `at`, el principio de la etiqueta: vacío en la base. */
+		fun place(at: String, p: Place) {
+			p.allies.forEachIndexed { i, a ->
+				unit("${at}allies[$i].unit", a.unit, Side.ALLY)
+				point("${at}allies[$i].at", a.at)
+			}
+			p.defensePosts.forEachIndexed { i, post ->
+				point("${at}defensePosts[$i].at", post.at)
+				post.capacity?.let { count("${at}defensePosts[$i].capacity", it, 1) }
+			}
+			points("${at}rallyPoints", p.rallyPoints)
+			points("${at}keep", p.keep)
+			p.sortiePoint?.let { point("${at}sortiePoint", it) }
 		}
-		map.defensePosts.forEachIndexed { i, p ->
-			point("defensePosts[$i].at", p.at)
-			p.capacity?.let { count("defensePosts[$i].capacity", it, 1) }
+		val sites = map.sites
+		place("", sites.first())
+		if (map.baseName.isBlank()) err("baseName: falta el nombre")
+		// Con varios lugares, la base también necesita un sitio al que retirarse.
+		if (map.places.isNotEmpty() && map.rallyPoints.isEmpty()) err("rallyPoints: con places hace falta al menos un punto")
+		val placeIds = hashSetOf(sites.first().id)
+		map.places.forEachIndexed { i, p ->
+			val label = "places[$i]"
+			if (!p.id.matches(ID)) err("$label.id: solo minúsculas, números, _ y -")
+			if (!placeIds.add(p.id)) err("$label.id: repetido «${p.id}»")
+			if (p.name.isBlank()) err("$label.name: falta el nombre")
+			if (p.rallyPoints.isEmpty()) err("$label.rallyPoints: hace falta al menos un punto")
+			place("$label.", p)
 		}
-		points("rallyPoints", map.rallyPoints)
-		map.keep?.let { point("keep", it) }
-		map.sortiePoint?.let { point("sortiePoint", it) }
 
 		map.reinforcements?.let { r ->
 			points("reinforcements.spawns", r.spawns, required = true)
@@ -120,6 +141,7 @@ object MapValidator {
 			if (w.groups.isEmpty()) err("waves[$i]: sin grupos")
 			count("waves[$i].batchSize", w.batchSize, 1)
 			count("waves[$i].batchIntervalTicks", w.batchIntervalTicks, 0)
+			w.budget?.let { count("waves[$i].budget", it, 1) }
 			w.groups.forEachIndexed { j, g ->
 				unit("waves[$i].groups[$j].unit", g.unit, Side.INVADER)
 				count("waves[$i].groups[$j].count", g.count, 1)
@@ -128,6 +150,10 @@ object MapValidator {
 		}
 
 		count("lives", map.lives, 1)
+		map.fieldCap?.let { count("fieldCap", it, 1) }
+		// Los aliados del principio salen todos: si no caben bajo el tope, el tope no se cumpliría (revisión de la Fase 7).
+		val cap = map.fieldCap ?: FieldCap.DEFAULT
+		if (map.garrison > cap) err("fieldCap: ${map.garrison} aliados al empezar no caben en un tope de $cap")
 		if (map.countdownSeconds < 0) err("countdownSeconds: no puede ser negativo")
 		if (map.intermissionSeconds < 0) err("intermissionSeconds: no puede ser negativo")
 		return errors

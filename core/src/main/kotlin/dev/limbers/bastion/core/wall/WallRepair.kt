@@ -45,6 +45,19 @@ object WallRepair {
 	}
 
 	/**
+	 * La casilla de la capa siguiente hacia fuera en la misma columna, la que `cell` dejaría tapada desde dentro si se
+	 * pusiera antes; nula si `cell` ya es de la capa de fuera. Con dos soldados reparando a la vez, el que va por delante
+	 * espera a que el de fuera esté puesto: si no, lo emparedaría y nadie podría ponerlo desde dentro.
+	 */
+	fun behind(cell: Cell, box: BlockBox, insideHigh: Boolean): Cell? {
+		val alongZ = WallLogic.thicknessAxis(box) == WallAxis.Z
+		val thickness = if (alongZ) box.maxZ - box.minZ + 1 else box.maxX - box.minX + 1
+		if (depth(cell, box, insideHigh) >= thickness - 1) return null
+		val step = if (insideHigh) -1 else 1
+		return if (alongZ) cell.copy(z = cell.z + step) else cell.copy(x = cell.x + step)
+	}
+
+	/**
 	 * El orden en que se ponen los bloques que faltan: de abajo arriba (cada uno se pega al de debajo) y, en la misma
 	 * fila, de fuera hacia dentro: desde dentro no se ve la cara de fuera de un bloque de la capa del medio, así que la
 	 * capa de fuera va antes. A igualdad, del centro de la puerta hacia los lados.
